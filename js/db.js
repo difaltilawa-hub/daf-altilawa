@@ -1,0 +1,80 @@
+import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js';
+
+export const configured = !SUPABASE_URL.includes('YOUR-PROJECT') && !SUPABASE_ANON_KEY.includes('YOUR-');
+export const sb = configured ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+  auth: { persistSession: true, autoRefreshToken: true },
+}) : null;
+
+/** ترجمة أخطاء قاعدة البيانات والاتصال إلى رسائل عربية واضحة */
+export function arabicError(err) {
+  if (!err) return 'حدث خطأ غير معروف';
+  const msg = err.message || String(err);
+  if (!navigator.onLine || /Failed to fetch|NetworkError|Load failed|fetch failed|ERR_INTERNET/i.test(msg))
+    return 'تعذّر الاتصال بالخادم. تحققي من اتصال الإنترنت ثم أعيدي المحاولة؛ لم يتم حفظ التغيير.';
+  switch (err.code) {
+    case '23505': return 'هذا السجل موجود مسبقًا (قيمة مكررة غير مسموح بها).';
+    case '23503': return 'لا يمكن تنفيذ العملية لارتباط السجل ببيانات أخرى محفوظة.';
+    case '23514': return 'إحدى القيم المدخلة غير صالحة. راجعي الحقول وأعيدي المحاولة.';
+    case '23502': return 'يوجد حقل مطلوب لم يتم تعبئته.';
+    case '42501': return /[؀-ۿ]/.test(msg) ? msg : 'ليست لديك صلاحية لتنفيذ هذه العملية.';
+    case 'PGRST301': case 'PGRST303': return 'انتهت الجلسة. سجّلي الدخول مرة أخرى.';
+  }
+  if (/row-level security/i.test(msg)) return 'ليست لديك صلاحية لتنفيذ هذه العملية.';
+  if (/JWT expired/i.test(msg)) return 'انتهت الجلسة. سجّلي الدخول مرة أخرى.';
+  if (/Invalid login credentials/i.test(msg)) return 'البريد الإلكتروني أو كلمة المرور غير صحيحة.';
+  if (/Email not confirmed/i.test(msg)) return 'لم يتم تأكيد البريد الإلكتروني بعد. افتحي رسالة التأكيد في بريدك.';
+  if (/[؀-ۿ]/.test(msg)) return msg;
+  return 'حدث خطأ: ' + msg;
+}
+
+/** تنفيذ استعلام Supabase وإرجاع البيانات أو رمي خطأ عربي */
+export async function run(query) {
+  let res;
+  try { res = await query; } catch (e) { throw new Error(arabicError(e)); }
+  if (res.error) { const e = new Error(arabicError(res.error)); e.raw = res.error; throw e; }
+  return res.data;
+}
+export const rpc = (fn, args) => run(sb.rpc(fn, args));
+
+/** جلب كل الصفوف (يتجاوز حد 1000 صف لكل طلب) */
+export async function fetchAll(build, pageSize = 1000) {
+  const out = [];
+  for (let from = 0; ; from += pageSize) {
+    const rows = await run(build().range(from, from + pageSize - 1));
+    out.push(...rows);
+    if (rows.length < pageSize) break;
+  }
+  return out;
+}
+
+// ------------------------------------------------------------ ذاكرة مؤقتة للقوائم المرجعية
+const cache = {};
+export function invalidate(...keys) { (keys.length ? keys : Object.keys(cache)).forEach(k => delete cache[k]); }
+async function cached(key, loader) { if (!cache[key]) cache[key] = loader().catch(e => { delete cache[key]; throw e; }); return cache[key]; }
+
+export const getLevels = (all = false) => cached('levels', () => run(sb.from('levels').select('*').order('sort_order')))
+  .then(l => all ? l : l.filter(x => x.is_active));
+export const getCourses = () => cached('courses', () => run(sb.from('courses').select('*').order('course_no')));
+export const getTags = () => cached('tags', () => run(sb.from('tags').select('*, tag_courses(course_id)').order('sort_order').order('name')));
+export const getNoteTypes = () => cached('note_types', () => run(sb.from('note_types').select('*').order('sort_order')));
+export const getReqTypes = () => cached('req_types', () => run(sb.from('requirement_types').select('*').order('sort_order')));
+export const getSettings = () => cached('settings', async () => {
+  const rows = await run(sb.from('app_settings').select('*'));
+  return Object.fromEntries(rows.map(r => [r.key, r.value]));
+});
+
+/** العلامات الظاهرة في دورة معينة */
+export function tagsForCourse(tags, courseId, where = 'list') {
+  return tags.filter(t => !t.is_hidden
+    && (where === 'list' ? t.show_in_list : t.show_in_profile)
+    && (t.scope === 'all' || (t.tag_courses || []).some(tc => tc.course_id === courseId)));
+}
+
+export function currentCourseOf(courses) {
+  const running = courses.filter(c => c.status === 'running').sort((a, b) => b.course_no - a.course_no);
+  return running[0] || [...courses].sort((a, b) => b.course_no - a.course_no)[0] || null;
+}
+
+export const session = { user: null, profile: null };
+export const canEdit = () => ['admin', 'editor'].includes(session.profile?.role);
+export const isAdmin = () => session.profile?.role === 'admin';

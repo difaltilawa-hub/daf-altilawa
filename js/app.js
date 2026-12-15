@@ -1,0 +1,197 @@
+import { sb, configured, session, run, arabicError, invalidate } from './db.js';
+import { icon } from './icons.js';
+import { esc, $, toast, loader } from './ui.js';
+import { ROLES } from './constants.js';
+
+const routes = {
+  '': () => import('./pages/dashboard.js'),
+  students: () => import('./pages/students.js'),
+  student: () => import('./pages/profile.js'),
+  courses: () => import('./pages/courses.js'),
+  course: () => import('./pages/course.js'),
+  import: () => import('./pages/import.js'),
+  attendance: () => import('./pages/attendance.js'),
+  evaluations: () => import('./pages/evaluations.js'),
+  juz: () => import('./pages/juz.js'),
+  actions: () => import('./pages/actions.js'),
+  reports: () => import('./pages/reports.js'),
+  settings: () => import('./pages/settings.js'),
+};
+
+const NAV = [
+  ['', 'home', 'لوحة التحكم'],
+  ['students', 'users', 'الطالبات'],
+  ['courses', 'calendar', 'الدورات'],
+  ['import', 'upload', 'استيراد القوائم'],
+  ['attendance', 'checklist', 'الحضور والإنجاز'],
+  ['evaluations', 'star', 'التقييم والمناهج'],
+  ['juz', 'book', 'إنجاز الأجزاء'],
+  ['actions', 'history', 'الإجراءات والمتابعة'],
+  ['reports', 'chart', 'التقارير'],
+  null,
+  ['settings', 'settings', 'الإعدادات'],
+];
+
+const brand = `<div class="brand"><div class="brand-logo">${icon('book')}</div><div><div class="brand-name">دفء التلاوة</div><div class="brand-sub">إدارة الطالبات والدورات</div></div></div>`;
+
+function parseHash() {
+  const h = location.hash.replace(/^#\/?/, '');
+  const [path, qs] = h.split('?');
+  const [page, id] = path.split('/');
+  return { page: page || '', id: id || null, query: Object.fromEntries(new URLSearchParams(qs || '')) };
+}
+
+// ------------------------------------------------------------ شاشات خاصة
+function renderNotConfigured() {
+  $('#app').innerHTML = `<div class="auth-wrap"><div class="auth-card">${brand}
+    <div class="alert warn">لم يتم ربط الموقع بقاعدة بيانات Supabase بعد.</div>
+    <p>افتحي الملف <code>js/config.js</code> وضعي فيه رابط مشروع Supabase والمفتاح العام (anon key)، ثم نفّذي ملف <code>supabase/schema.sql</code> في محرر SQL. التفاصيل في ملف <code>docs/SUPABASE_SETUP.md</code>.</p>
+  </div></div>`;
+}
+
+function renderLogin() {
+  $('#app').innerHTML = `<div class="auth-wrap"><div class="auth-card">${brand}
+    <form id="login-form" novalidate>
+      <div class="field"><label for="email">البريد الإلكتروني</label><input id="email" name="email" type="email" required autocomplete="username" dir="ltr"></div>
+      <div class="field"><label for="password">كلمة المرور</label><input id="password" name="password" type="password" required minlength="6" autocomplete="current-password" dir="ltr"></div>
+      <div id="login-msg"></div>
+      <button class="btn" style="width:100%" type="submit">${icon('lock')} تسجيل الدخول</button>
+    </form>
+    <div style="display:flex;justify-content:space-between;margin-top:1rem;font-size:.85rem">
+      <a href="#" id="forgot">نسيت كلمة المرور؟</a><a href="#" id="signup">إنشاء حساب جديد</a>
+    </div>
+  </div></div>`;
+  const msg = t => { $('#login-msg').innerHTML = t ? `<div class="alert err">${esc(t)}</div>` : ''; };
+  $('#login-form').addEventListener('submit', async e => {
+    e.preventDefault();
+    const f = e.target; if (!f.reportValidity()) return;
+    const btn = f.querySelector('button'); btn.disabled = true; msg('');
+    const { error } = await sb.auth.signInWithPassword({ email: f.email.value.trim(), password: f.password.value });
+    btn.disabled = false;
+    if (error) msg(arabicError(error));
+  });
+  $('#forgot').addEventListener('click', async e => {
+    e.preventDefault();
+    const email = $('#email').value.trim();
+    if (!email) return msg('اكتبي بريدك الإلكتروني أولًا ثم اضغطي «نسيت كلمة المرور».');
+    const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname });
+    if (error) msg(arabicError(error)); else toast('أُرسل رابط إعادة تعيين كلمة المرور إلى بريدك.');
+  });
+  $('#signup').addEventListener('click', async e => {
+    e.preventDefault();
+    const f = $('#login-form'); if (!f.reportValidity()) return;
+    const { data, error } = await sb.auth.signUp({ email: f.email.value.trim(), password: f.password.value });
+    if (error) return msg(arabicError(error));
+    if (!data.session) toast('تم إنشاء الحساب. افتحي رسالة التأكيد في بريدك ثم سجّلي الدخول.', 'info', 8000);
+  });
+}
+
+function renderPending() {
+  $('#app').innerHTML = `<div class="auth-wrap"><div class="auth-card">${brand}
+    <div class="alert warn">تم إنشاء حسابك (${esc(session.user.email)}) وهو بانتظار تفعيل المديرة وتحديد صلاحياتك.</div>
+    <button class="btn secondary" id="recheck">إعادة التحقق</button> <button class="btn ghost" id="lo">تسجيل الخروج</button>
+  </div></div>`;
+  $('#recheck').onclick = () => boot();
+  $('#lo').onclick = () => sb.auth.signOut();
+}
+
+function renderPasswordReset() {
+  $('#app').innerHTML = `<div class="auth-wrap"><div class="auth-card">${brand}
+    <form id="pw-form"><div class="field"><label>كلمة المرور الجديدة</label><input name="pw" type="password" minlength="8" required dir="ltr"></div>
+    <button class="btn" type="submit">حفظ كلمة المرور</button></form></div></div>`;
+  $('#pw-form').addEventListener('submit', async e => {
+    e.preventDefault(); if (!e.target.reportValidity()) return;
+    const { error } = await sb.auth.updateUser({ password: e.target.pw.value });
+    if (error) toast(arabicError(error), 'error'); else { toast('تم تغيير كلمة المرور'); location.hash = '#/'; boot(); }
+  });
+}
+
+// ------------------------------------------------------------ الهيكل
+function renderShell() {
+  const p = session.profile;
+  $('#app').innerHTML = `<div class="layout">
+    <aside class="sidebar" id="sidebar">${brand}
+      <nav class="nav" id="nav">${NAV.map(n => n ? `<a href="#/${n[0]}" data-page="${n[0]}">${icon(n[1])}<span>${n[2]}</span></a>` : '<div class="nav-sep"></div>').join('')}</nav>
+      <div class="sidebar-foot">
+        <div class="user-chip"><div class="avatar">${esc((p.full_name || p.email || '؟').trim()[0] || '؟')}</div>
+          <div><div style="font-weight:600">${esc(p.full_name || p.email)}</div><small>${esc(ROLES[p.role])}</small></div></div>
+        <button class="btn ghost sm" id="logout">${icon('logout')} تسجيل الخروج</button>
+      </div>
+    </aside>
+    <div class="main">
+      <div class="topbar"><button class="btn ghost icon" id="menu-btn" aria-label="القائمة">${icon('menu')}</button><b style="color:var(--rose-800)">دفء التلاوة</b><span></span></div>
+      <main class="content" id="view"></main>
+    </div>
+  </div>`;
+  $('#logout').onclick = async () => { await sb.auth.signOut(); };
+  $('#menu-btn').onclick = () => toggleSidebar(true);
+  $('#nav').addEventListener('click', () => toggleSidebar(false));
+}
+function toggleSidebar(open) {
+  $('#sidebar').classList.toggle('open', open);
+  let bd = $('.sidebar-backdrop');
+  if (open && !bd) { bd = document.createElement('div'); bd.className = 'sidebar-backdrop'; bd.onclick = () => toggleSidebar(false); document.body.appendChild(bd); }
+  if (!open && bd) bd.remove();
+}
+
+let navToken = 0;
+async function route() {
+  if (!session.profile) return;
+  const { page, id, query } = parseHash();
+  const loaderFn = routes[page] || routes[''];
+  const view = $('#view'); if (!view) return;
+  document.querySelectorAll('#nav a').forEach(a => {
+    const p = a.dataset.page;
+    a.classList.toggle('active', p === page || (p === 'students' && page === 'student') || (p === 'courses' && page === 'course'));
+  });
+  view.innerHTML = loader();
+  const token = ++navToken;
+  try {
+    const mod = await loaderFn();
+    if (token !== navToken) return;
+    await mod.render(view, { id, query });
+  } catch (e) {
+    if (token !== navToken) return;
+    console.error(e);
+    view.innerHTML = `<div class="alert err">${esc(e.message || arabicError(e))}</div><button class="btn secondary" onclick="location.reload()">إعادة المحاولة</button>`;
+  }
+  window.scrollTo(0, 0);
+}
+export const rerender = route;
+
+// ------------------------------------------------------------ التشغيل
+async function boot() {
+  if (!configured) return renderNotConfigured();
+  const { data } = await sb.auth.getSession();
+  session.user = data.session?.user || null;
+  if (!session.user) { session.profile = null; return renderLogin(); }
+  try {
+    const rows = await run(sb.from('profiles').select('*').eq('id', session.user.id));
+    session.profile = rows[0] || null;
+  } catch (e) {
+    $('#app').innerHTML = `<div class="auth-wrap"><div class="auth-card">${brand}<div class="alert err">${esc(e.message)}</div><button class="btn" onclick="location.reload()">إعادة المحاولة</button></div></div>`;
+    return;
+  }
+  if (!session.profile || !session.profile.is_active) { const u = session.user; session.profile = null; session.user = u; return renderPending(); }
+  invalidate();
+  renderShell();
+  route();
+}
+
+window.addEventListener('hashchange', route);
+const offlineBar = () => {
+  let bar = $('.offline-bar');
+  if (!navigator.onLine && !bar) { bar = document.createElement('div'); bar.className = 'offline-bar'; bar.textContent = 'انقطع الاتصال بالإنترنت — لن تُحفظ التعديلات حتى يعود الاتصال.'; document.body.appendChild(bar); }
+  if (navigator.onLine && bar) { bar.remove(); toast('عاد الاتصال بالإنترنت', 'info'); }
+};
+window.addEventListener('online', offlineBar);
+window.addEventListener('offline', offlineBar);
+
+if (sb) {
+  let lastUser = undefined;
+  sb.auth.onAuthStateChange((event, s) => {
+    if (event === 'PASSWORD_RECOVERY') return renderPasswordReset();
+    const uid = s?.user?.id || null;
+    if (uid !== lastUser) { lastUser = uid; setTimeout(boot, 0); }
+  });
+} else boot();

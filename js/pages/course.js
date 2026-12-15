@@ -1,0 +1,239 @@
+import { sb, run, rpc, fetchAll, getLevels, getTags, getNoteTypes, getCourses, tagsForCourse, canEdit, isAdmin, invalidate } from '../db.js';
+import { esc, options, mapOptions, courseBadge, participationBadge, fmtDate, emptyState, debounce, arCompare, formModal, modal, toast, toastError, confirmDialog, today } from '../ui.js';
+import { icon } from '../icons.js';
+import { PARTICIPATION, REQ_KINDS } from '../constants.js';
+import { normalizeName } from '../normalize.js';
+import { openEnrollForm, openLevelChange, openStatusChange, tagButtons, bindTagEvents, notesBlock, bindNoteEvents, openStudentForm } from '../components.js';
+import { openCourseForm } from './courses.js';
+import { exportXlsx } from '../xlsx.js';
+
+export async function render(el, { id }) {
+  const [courseRows, levels, allTags, noteTypes] = await Promise.all([
+    run(sb.from('courses').select('*').eq('id', id)), getLevels(), getTags(), getNoteTypes()]);
+  const course = courseRows[0];
+  if (!course) { el.innerHTML = `<div class="alert err">الدورة غير موجودة</div>`; return; }
+  const tags = tagsForCourse(allTags, course.id, 'list');
+  let enr = [], tagVals = new Map(), notes = new Map();
+  const state = { q: '', level: '', status: '', tag: '' };
+
+  async function load() {
+    const [e, t, n] = await Promise.all([
+      fetchAll(() => sb.from('v_enrollments').select('*').eq('course_id', id).order('full_name')),
+      fetchAll(() => sb.from('enrollment_tags').select('*').eq('course_id', id)),
+      fetchAll(() => sb.from('enrollment_notes').select('*').eq('course_id', id).order('note_date').order('created_at')),
+    ]);
+    enr = e.sort((a, b) => arCompare(a.full_name, b.full_name));
+    tagVals = new Map(); notes = new Map();
+    for (const x of enr) { tagVals.set(x.student_id, new Map()); notes.set(x.student_id, []); }
+    for (const r of t) tagVals.get(r.student_id)?.set(r.tag_id, r);
+    for (const r of n) notes.get(r.student_id)?.push(r);
+  }
+  await load();
+
+  const isActiveTag = (sid, t) => { const v = tagVals.get(sid)?.get(t.id); return !!(v && (v.value_bool || v.value_text)); };
+  const filtered = () => {
+    const q = normalizeName(state.q);
+    return enr.filter(e => (!q || normalizeName(e.full_name).includes(q) || String(e.student_no).includes(q))
+      && (!state.level || e.current_level_id === state.level)
+      && (!state.status || e.participation_status === state.status)
+      && (!state.tag || (state.tag.startsWith('!') ? !isActiveTag(e.student_id, { id: state.tag.slice(1) }) : isActiveTag(e.student_id, { id: state.tag }))));
+  };
+
+  function statsHtml() {
+    const cnt = f => enr.filter(f).length;
+    const s = (l, v, c = '') => `<div class="stat ${c}"><div class="label">${esc(l)}</div><div class="value">${v}</div></div>`;
+    return s('إجمالي المشاركات', enr.length, 'accent')
+      + levels.map(l => s(l.name, cnt(e => e.current_level_id === l.id && e.participation_status !== 'withdrawn'))).join('')
+      + Object.entries(PARTICIPATION).map(([k, v]) => s(v.label, cnt(e => e.participation_status === k), k === 'withdrawn' ? 'err' : k === 'paused' ? 'warn' : '')).join('')
+      + tags.filter(t => t.value_type !== 'text').map(t => s(t.name, cnt(e => isActiveTag(e.student_id, t)))).join('');
+  }
+
+  function rowHtml(e, i) {
+    const withdrawn = e.participation_status === 'withdrawn';
+    return `<tr data-sid="${e.student_id}" ${withdrawn ? 'style="background:#fdf7f8"' : ''}>
+      <td class="num muted">${i + 1}</td>
+      <td style="min-width:170px"><a href="#/student/${e.student_id}"><b>${esc(e.full_name)}</b></a><br><small>رقم ${e.student_no}</small>
+        ${e.level_moves ? `<br><small title="عدد الانتقالات">${icon('swap', 'style="width:13px;height:13px;vertical-align:-2px"')} ${e.level_moves} انتقال</small>` : ''}</td>
+      <td>${canEdit() ? `<select class="inline-input" data-level aria-label="المستوى الحالي">${options(levels.filter(l => l.is_active || l.id === e.current_level_id), e.current_level_id, { empty: e.current_level_id ? null : '—' })}</select>` : esc(e.current_level_name || '—')}</td>
+      <td><span class="${canEdit() ? 'badge clickable' : ''}" data-status style="padding:0;background:none">${participationBadge(e.participation_status)}</span>
+        ${withdrawn ? `<br><small>منذ ${fmtDate(e.withdrawn_on)}</small>` : e.participation_status === 'paused' && e.paused_on ? `<br><small>منذ ${fmtDate(e.paused_on)}</small>` : ''}</td>
+      <td>${tagButtons(tags, tagVals.get(e.student_id), { studentId: e.student_id, courseId: id })}</td>
+      <td class="notes-cell">${notesBlock(notes.get(e.student_id), { studentId: e.student_id, courseId: id, noteTypes, compact: true })}</td>
+      ${isAdmin() ? `<td><button class="btn sm danger icon" data-unenroll title="إلغاء التسجيل (خطأ إدخال)">${icon('x')}</button></td>` : ''}
+    </tr>`;
+  }
+
+  function drawTable() {
+    const list = filtered();
+    el.querySelector('#stats').innerHTML = statsHtml();
+    el.querySelector('#count').textContent = `المعروض: ${list.length} من ${enr.length}`;
+    el.querySelector('#rows').innerHTML = list.length ? list.map(rowHtml).join('')
+      : `<tr><td colspan="7">${emptyState(enr.length ? 'لا توجد نتائج مطابقة' : 'لا توجد طالبات مسجلات في هذه الدورة بعد', 'users')}</td></tr>`;
+  }
+  const redrawRow = sid => {
+    const tr = el.querySelector(`tr[data-sid="${sid}"]`);
+    const e = enr.find(x => x.student_id === sid);
+    if (tr && e) { const i = [...tr.parentNode.children].indexOf(tr); tr.outerHTML = rowHtml(e, i); }
+    el.querySelector('#stats').innerHTML = statsHtml();
+  };
+  const reloadAll = async () => { await load(); drawTable(); };
+
+  el.innerHTML = `
+    <div class="page-head">
+      <div><h1>${esc(course.name)} <small class="muted">(رقم ${course.course_no})</small> ${courseBadge(course.status)}</h1>
+        <div class="sub">${fmtDate(course.start_date)} — ${fmtDate(course.end_date)} · ${course.weeks_count} أسابيع</div></div>
+      <div class="actions">
+        ${canEdit() ? `<button class="btn" id="enroll">${icon('plus')} تسجيل طالبة</button>
+        <button class="btn secondary" id="new-student">${icon('user')} طالبة جديدة</button>
+        <a class="btn secondary" href="#/import?course=${id}">${icon('upload')} استيراد قائمة</a>
+        <button class="btn secondary" id="transfer">${icon('arrowRight')} نقل من دورة سابقة</button>` : ''}
+      </div>
+    </div>
+    <div class="actions no-print" style="margin-bottom:1rem">
+      <a class="btn ghost sm" href="#/attendance?course=${id}">${icon('checklist')} الحضور والإنجاز</a>
+      <a class="btn ghost sm" href="#/evaluations?course=${id}">${icon('star')} التقييم</a>
+      <a class="btn ghost sm" href="#/juz?course=${id}">${icon('book')} الأجزاء</a>
+      <a class="btn ghost sm" href="#/reports?type=enrollments&course=${id}">${icon('chart')} تقرير الدورة</a>
+      ${canEdit() ? `<button class="btn ghost sm" id="reqs">${icon('calendar')} إدارة الاستحقاقات</button><button class="btn ghost sm" id="edit">${icon('edit')} تعديل الدورة</button>` : ''}
+      <button class="btn ghost sm" id="exp">${icon('download')} تصدير القائمة</button>
+    </div>
+    ${course.notes ? `<div class="alert">${esc(course.notes)}</div>` : ''}
+    <div class="stats" id="stats"></div>
+    <div class="card">
+      <div class="filters">
+        <div class="grow"><label>بحث</label><input type="search" id="q" placeholder="الاسم أو الرقم التعريفي"></div>
+        <div><label>المستوى الحالي</label><select id="f-level">${options(levels, '', { empty: 'الكل' })}</select></div>
+        <div><label>حالة المشاركة</label><select id="f-status">${mapOptions(PARTICIPATION, '', 'الكل')}</select></div>
+        <div><label>العلامة</label><select id="f-tag"><option value="">الكل</option>${tags.map(t => `<option value="${t.id}">تحمل: ${esc(t.name)}</option><option value="!${t.id}">لا تحمل: ${esc(t.name)}</option>`).join('')}</select></div>
+      </div>
+      <div id="count" class="muted" style="margin-bottom:.5rem"></div>
+      <div class="table-wrap"><table>
+        <thead><tr><th class="num">#</th><th>الطالبة</th><th>المستوى الحالي</th><th>المشاركة</th><th>العلامات</th><th>ملاحظات هذه الدورة</th>${isAdmin() ? '<th></th>' : ''}</tr></thead>
+        <tbody id="rows"></tbody>
+      </table></div>
+    </div>`;
+  drawTable();
+
+  el.querySelector('#q').addEventListener('input', debounce(e => { state.q = e.target.value; drawTable(); }, 200));
+  el.querySelector('#f-level').addEventListener('change', e => { state.level = e.target.value; drawTable(); });
+  el.querySelector('#f-status').addEventListener('change', e => { state.status = e.target.value; drawTable(); });
+  el.querySelector('#f-tag').addEventListener('change', e => { state.tag = e.target.value; drawTable(); });
+
+  const rows = el.querySelector('#rows');
+  bindTagEvents(rows, { tags, getValues: sid => tagVals.get(sid), onChange: redrawRow });
+  bindNoteEvents(rows, { getNotes: sid => notes.get(sid), noteTypes, onChange: redrawRow });
+  rows.addEventListener('change', e => {
+    const sel = e.target.closest('select[data-level]'); if (!sel) return;
+    const sid = sel.closest('tr').dataset.sid; const en = enr.find(x => x.student_id === sid);
+    openLevelChange({ enrollment: en, newLevelId: sel.value, onSaved: reloadAll, onCancel: () => { sel.value = en.current_level_id || ''; } });
+  });
+  rows.addEventListener('click', async e => {
+    const tr = e.target.closest('tr[data-sid]'); if (!tr) return;
+    const en = enr.find(x => x.student_id === tr.dataset.sid);
+    if (e.target.closest('[data-status]') && canEdit()) openStatusChange({ enrollment: en, onSaved: reloadAll });
+    if (e.target.closest('[data-unenroll]')) {
+      if (!(await confirmDialog(`إلغاء تسجيل «${en.full_name}» من هذه الدورة سيحذف كل بياناتها في هذه الدورة فقط (الحضور، الملاحظات، العلامات، المستويات). استخدميه فقط لتصحيح خطأ إدخال. لتسجيل الانسحاب استخدمي «حالة المشاركة».`, { danger: true, confirmText: 'إلغاء التسجيل', requireText: 'إلغاء' }))) return;
+      try { await run(sb.from('enrollments').delete().eq('id', en.id)); toast('تم إلغاء التسجيل'); reloadAll(); } catch (err) { toastError(err); }
+    }
+  });
+
+  el.querySelector('#enroll')?.addEventListener('click', () => openEnrollForm({ course, onSaved: reloadAll }));
+  el.querySelector('#new-student')?.addEventListener('click', () => openStudentForm(null, s => openEnrollForm({ course, student: s, onSaved: reloadAll })));
+  el.querySelector('#edit')?.addEventListener('click', () => openCourseForm(course, () => { invalidate('courses'); location.reload(); }));
+  el.querySelector('#transfer')?.addEventListener('click', () => openTransfer(course, levels, enr, reloadAll));
+  el.querySelector('#reqs')?.addEventListener('click', () => openRequirements(course));
+  el.querySelector('#exp').addEventListener('click', () => {
+    const rowsX = [['الرقم التعريفي', 'اسم الطالبة', 'المستوى الحالي', 'حالة المشاركة', ...tags.map(t => t.name), 'الملاحظات'],
+      ...filtered().map(e => [e.student_no, e.full_name, e.current_level_name || '', PARTICIPATION[e.participation_status]?.label,
+        ...tags.map(t => { const v = tagVals.get(e.student_id)?.get(t.id); return t.value_type === 'check' ? (v?.value_bool ? '✓' : '') : (v?.value_text || ''); }),
+        (notes.get(e.student_id) || []).map(n => n.body).join(' | ')])];
+    exportXlsx(rowsX, course.name, course.name);
+  });
+}
+
+// ------------------------------------------------------------ نقل من دورة سابقة
+async function openTransfer(course, levels, currentEnr, onDone) {
+  const courses = (await getCourses()).filter(c => c.id !== course.id).sort((a, b) => b.course_no - a.course_no);
+  if (!courses.length) return toast('لا توجد دورات أخرى للنقل منها', 'warn');
+  const already = new Set(currentEnr.map(e => e.student_id));
+  const m = modal({
+    title: `نقل طالبات إلى ${course.name}`, wide: true,
+    body: `<div class="filters"><div><label>الدورة المصدر</label><select id="src">${options(courses, courses.find(c => c.course_no < course.course_no)?.id || courses[0].id)}</select></div>
+      <div><label>حالة المشاركة في الدورة الجديدة</label><select id="st">${options([{ id: 'continuing', name: 'مستمرة' }, { id: 'returned', name: 'عائدة بعد التوقف' }, { id: 'new', name: 'جديدة' }], 'continuing')}</select></div></div>
+      <div class="alert">راجعي القائمة قبل الاعتماد: يمكنك إلغاء تحديد أي طالبة وتعديل مستواها في الدورة الجديدة. لا تتغير بيانات الدورة المصدر.</div>
+      <div id="list">${'<div class="loader"></div>'}</div>`,
+    foot: `<button class="btn" id="go">${icon('check')} اعتماد النقل</button><button class="btn ghost" data-close>إلغاء</button>`,
+  });
+  let src = [];
+  const loadSrc = async () => {
+    src = await fetchAll(() => sb.from('v_enrollments').select('*').eq('course_id', m.el.querySelector('#src').value));
+    src.sort((a, b) => arCompare(a.full_name, b.full_name));
+    m.el.querySelector('#list').innerHTML = src.length ? `<label class="check" style="margin-bottom:.5rem"><input type="checkbox" id="all" checked> تحديد الكل</label>
+      <div class="table-wrap"><table><thead><tr><th></th><th>الطالبة</th><th>الحالة في المصدر</th><th>المستوى في نهاية المصدر</th><th>المستوى في الدورة الجديدة</th></tr></thead><tbody>
+      ${src.map(e => { const dis = already.has(e.student_id); const def = !dis && e.participation_status !== 'withdrawn';
+        return `<tr data-sid="${e.student_id}"><td><input type="checkbox" data-pick ${def ? 'checked' : ''} ${dis ? 'disabled' : ''}></td>
+        <td>${esc(e.full_name)} ${dis ? '<span class="badge grey">مسجلة مسبقًا</span>' : ''}</td><td>${participationBadge(e.participation_status)}</td>
+        <td>${esc(levels.find(l => l.id === e.end_level_id)?.name || e.current_level_name || '—')}</td>
+        <td><select class="inline-input" data-lvl>${options(levels, e.end_level_id || e.current_level_id || levels[0]?.id)}</select></td></tr>`; }).join('')}
+      </tbody></table></div>` : emptyState('لا توجد طالبات في الدورة المصدر');
+    m.el.querySelector('#all')?.addEventListener('change', ev => m.el.querySelectorAll('[data-pick]:not(:disabled)').forEach(cb => { cb.checked = ev.target.checked; }));
+  };
+  m.el.querySelector('#src').addEventListener('change', loadSrc);
+  await loadSrc();
+  m.el.querySelector('#go').addEventListener('click', async ev => {
+    const status = m.el.querySelector('#st').value;
+    const items = [...m.el.querySelectorAll('tr[data-sid]')].filter(tr => tr.querySelector('[data-pick]').checked)
+      .map(tr => ({ name: src.find(s => s.student_id === tr.dataset.sid).full_name, action: 'existing', student_id: tr.dataset.sid, level_id: tr.querySelector('[data-lvl]').value, status }));
+    if (!items.length) return toast('لم تحددي أي طالبة', 'warn');
+    if (!(await confirmDialog(`نقل ${items.length} طالبة إلى ${course.name}؟`, { confirmText: 'اعتماد النقل' }))) return;
+    ev.target.disabled = true;
+    try {
+      const r = await rpc('commit_import', { p_course: course.id, p_items: items, p_source: 'نقل من ' + m.el.querySelector('#src').selectedOptions[0].textContent });
+      toast(`تم تسجيل ${items.length - (r.skipped || 0)} طالبة في الدورة`);
+      m.close(); onDone();
+    } catch (err) { toastError(err); ev.target.disabled = false; }
+  });
+}
+
+// ------------------------------------------------------------ إدارة استحقاقات الدورة
+async function openRequirements(course) {
+  const m = modal({ title: `استحقاقات ${course.name}`, wide: true, body: '<div class="loader"></div>',
+    foot: `<button class="btn secondary" id="gen">${icon('plus')} توليد الاستحقاقات الناقصة من الإعدادات</button><button class="btn ghost" data-close>إغلاق</button>` });
+  const draw = async () => {
+    const reqs = await run(sb.from('course_requirements').select('*, attendance(count)').eq('course_id', course.id).order('week_no').order('sort_order'));
+    m.body.innerHTML = `<div class="alert">تاريخ الاستحقاق يُستخدم لاستبعاد ما يقع بعد تاريخ انسحاب الطالبة. لا يمكن حذف استحقاق سُجّل له حضور.</div>
+      <div class="table-wrap"><table><thead><tr><th>الأسبوع</th><th>الاستحقاق</th><th>النوع</th><th>تاريخ الاستحقاق</th><th class="num">سجلات</th><th></th></tr></thead><tbody>
+      ${reqs.map(r => `<tr data-id="${r.id}"><td>${r.week_no}</td><td><input class="inline-input" data-f="title" value="${esc(r.title)}"></td>
+        <td><select class="inline-input" data-f="kind">${mapOptions(REQ_KINDS, r.kind)}</select></td>
+        <td><input type="date" class="inline-input" data-f="due_date" value="${esc(r.due_date)}"></td>
+        <td class="num">${r.attendance?.[0]?.count || 0}</td>
+        <td>${r.attendance?.[0]?.count ? '' : `<button class="btn sm danger icon" data-del>${icon('trash')}</button>`}</td></tr>`).join('')}
+      </tbody></table></div>
+      <form id="add-req" class="filters" style="margin-top:1rem"><div><label>الأسبوع</label><input type="number" name="week_no" min="1" max="52" required value="1"></div>
+        <div class="grow"><label>اسم الاستحقاق</label><input name="title" required></div>
+        <div><label>النوع</label><select name="kind">${mapOptions(REQ_KINDS, 'meeting')}</select></div>
+        <div><label>التاريخ</label><input type="date" name="due_date"></div>
+        <div style="flex:0"><button class="btn">${icon('plus')} إضافة</button></div></form>`;
+  };
+  await draw();
+  m.body.addEventListener('change', async e => {
+    const inp = e.target.closest('[data-f]'); if (!inp) return;
+    try { await run(sb.from('course_requirements').update({ [inp.dataset.f]: inp.value || null }).eq('id', inp.closest('tr').dataset.id)); toast('تم الحفظ'); }
+    catch (err) { toastError(err); }
+  });
+  m.body.addEventListener('click', async e => {
+    if (!e.target.closest('[data-del]')) return;
+    if (!(await confirmDialog('حذف هذا الاستحقاق من الدورة؟', { danger: true }))) return;
+    try { await run(sb.from('course_requirements').delete().eq('id', e.target.closest('tr').dataset.id)); toast('تم الحذف'); draw(); } catch (err) { toastError(err); }
+  });
+  m.body.addEventListener('submit', async e => {
+    e.preventDefault(); const f = e.target; if (!f.reportValidity()) return;
+    try {
+      await run(sb.from('course_requirements').insert({ course_id: course.id, week_no: +f.week_no.value, title: f.title.value.trim(), kind: f.kind.value, due_date: f.due_date.value || null, sort_order: +f.week_no.value * 100 + 50 }));
+      toast('تمت إضافة الاستحقاق'); draw();
+    } catch (err) { toastError(err); }
+  });
+  m.el.querySelector('#gen').addEventListener('click', async () => {
+    try { const n = await rpc('generate_course_requirements', { p_course: course.id }); toast(n ? `تمت إضافة ${n} استحقاق` : 'لا توجد استحقاقات ناقصة', 'info'); draw(); } catch (err) { toastError(err); }
+  });
+}
