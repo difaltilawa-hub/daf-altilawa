@@ -19,8 +19,8 @@ export function arabicError(err) {
     case '42501': return /[؀-ۿ]/.test(msg) ? msg : 'ليست لديك صلاحية لتنفيذ هذه العملية.';
     case 'PGRST301': case 'PGRST303': return 'انتهت الجلسة. سجّلي الدخول مرة أخرى.';
   }
-  if (['42P01', 'PGRST205', 'PGRST200'].includes(err.code) || /does not exist|Could not find the table/i.test(msg))
-    return /teacher|period_students/i.test(msg) ? 'قسم المعلمات غير مفعّل في قاعدة البيانات بعد: نفّذي ملف التحديث supabase/002_teachers.sql في Supabase.' : 'جدول غير موجود في قاعدة البيانات. تأكدي من تنفيذ ملفات SQL في مجلد supabase.';
+  if (['42P01', '42703', 'PGRST204', 'PGRST205', 'PGRST200'].includes(err.code) || /does not exist|Could not find the (table|column)/i.test(msg))
+    return /teacher|period_students|m[12]_(opt|note)/i.test(msg) ? 'قسم المعلمات غير محدَّث في قاعدة البيانات بعد: نفّذي ملف التحديث supabase/003_teachers_meetings.sql في Supabase.' : 'جدول غير موجود في قاعدة البيانات. تأكدي من تنفيذ ملفات SQL في مجلد supabase.';
   if (/row-level security/i.test(msg)) return 'ليست لديك صلاحية لتنفيذ هذه العملية.';
   if (/JWT expired/i.test(msg)) return 'انتهت الجلسة. سجّلي الدخول مرة أخرى.';
   if (/Invalid login credentials/i.test(msg)) return 'البريد الإلكتروني أو كلمة المرور غير صحيحة.';

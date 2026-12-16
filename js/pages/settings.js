@@ -141,10 +141,10 @@ export async function render(el, { query }) {
   async function teacherFields(p) {
     invalidate('settings', 'field_options');
     const [s, opts] = await Promise.all([getSettings(), getFieldOptions()]);
-    const used = await run(sb.from('period_students').select('field1_option_id, field2_option_id'));
-    const useCount = oid => used.filter(u => u.field1_option_id === oid || u.field2_option_id === oid).length;
-    const names = { 1: s.teacher_field1_name || 'الخانة الأولى', 2: s.teacher_field2_name || 'الخانة الثانية' };
-    p.innerHTML = `<div class="alert">في صفحة كل معلمة تظهر لكل طالبة خانتان منسدلتان، وبعد كل منهما خانة ملاحظات. حددي هنا اسم كل خانة والخيارات التي بداخلها ولون كل خيار.</div>
+    const used = await run(sb.from('period_students').select('m1_opt1_id, m1_opt2_id, m2_opt1_id, m2_opt2_id'));
+    const useCount = oid => used.filter(u => [u.m1_opt1_id, u.m1_opt2_id, u.m2_opt1_id, u.m2_opt2_id].includes(oid)).length;
+    const names = { 1: s.teacher_field1_name || 'القائمة 1', 2: s.teacher_field2_name || 'القائمة 2' };
+    p.innerHTML = `<div class="alert">في صفحة كل معلمة يظهر لكل طالبة لقاءان (اللقاء الأول واللقاء الثاني)، وفي كل لقاء: القائمة المنسدلة 1 والقائمة المنسدلة 2 وخانة ملاحظات. نفس الخيارات تُستخدم في اللقاءين. حددي هنا اسم كل قائمة والخيارات التي بداخلها ولون كل خيار.</div>
       <div class="grid-2">${[1, 2].map(n => `<div class="card" data-field="${n}">
         <div class="card-head"><h2>الخانة المنسدلة ${n === 1 ? 'الأولى' : 'الثانية'}</h2>${admin ? `<button class="btn sm" data-add>${icon('plus')} إضافة خيار</button>` : ''}</div>
         <form data-name class="add-note" style="margin-bottom:1rem"><input name="v" required maxlength="60" value="${esc(names[n])}" aria-label="اسم الخانة" ${admin ? '' : 'disabled'}>${admin ? '<button class="btn sm secondary">حفظ الاسم</button>' : ''}</form>

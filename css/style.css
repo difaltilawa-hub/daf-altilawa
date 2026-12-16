@@ -317,3 +317,10 @@ td.num, th.num { text-align: center; }
   .print-title { display: block !important; }
 }
 .print-title { display: none; margin-bottom: .8rem; }
+
+/* صفحة المعلمة: جدول اللقاءين مضغوط ليتسع للشاشة */
+.tp-table th, .tp-table td { padding: .45rem .3rem; }
+.tp-table select.inline-input { min-width: 0; width: 100px; padding-inline: .3rem; font-size: .8rem; }
+.tp-table select[data-level].inline-input { width: 108px; }
+.tp-table textarea.inline-input { width: 125px; min-width: 100px; resize: vertical; font-size: .8rem; }
+.tp-table .badge { white-space: normal; }

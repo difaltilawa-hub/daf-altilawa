@@ -1,7 +1,8 @@
-import { sb, run, fetchAll, getCourses, getFieldOptions, getSettings, currentCourseOf, canEdit, isAdmin } from '../db.js';
+import { sb, run, fetchAll, getCourses, getFieldOptions, getSettings, getLevels, currentCourseOf, canEdit, isAdmin } from '../db.js';
+import { openLevelChange } from '../components.js';
 import { esc, options, emptyState, formModal, modal, toast, toastError, confirmDialog, arCompare, debounce, participationBadge } from '../ui.js';
 import { icon } from '../icons.js';
-import { normalizeName } from '../normalize.js';
+import { normalizeName, parseNameList, matchEntries } from '../normalize.js';
 import { exportXlsx } from '../xlsx.js';
 import { openTeacherForm } from './teachers.js';
 
@@ -15,35 +16,42 @@ export function colorSelect(opts, selected, attrs = '', disabled = false) {
 export const optionChip = o => o ? `<span class="badge" style="background:${o.color}22;color:${o.color};border:1px solid ${o.color}55">${esc(o.label)}</span>` : '—';
 
 export async function render(el, { id, query }) {
-  const [tRows, courses, allOpts, settings] = await Promise.all([run(sb.from('teachers').select('*').eq('id', id)), getCourses(), getFieldOptions(), getSettings()]);
+  const [tRows, courses, allOpts, settings, levels] = await Promise.all([run(sb.from('teachers').select('*').eq('id', id)), getCourses(), getFieldOptions(), getSettings(), getLevels()]);
   const teacher = tRows[0];
   if (!teacher) { el.innerHTML = '<div class="alert err">المعلمة غير موجودة</div>'; return; }
   if (!courses.length) { el.innerHTML = `<div class="alert">لا توجد دورات بعد. <a href="#/courses">أنشئي دورة</a> أولًا.</div>`; return; }
   const course = courses.find(c => c.id === query.course) || currentCourseOf(courses);
-  const f1 = settings.teacher_field1_name || 'الخانة الأولى', f2 = settings.teacher_field2_name || 'الخانة الثانية';
+  const f1 = settings.teacher_field1_name || 'القائمة 1', f2 = settings.teacher_field2_name || 'القائمة 2';
+  const M = [['m1', 'اللقاء الأول'], ['m2', 'اللقاء الثاني']];
   const opts1 = allOpts.filter(o => o.field_no === 1), opts2 = allOpts.filter(o => o.field_no === 2);
   const ro = !canEdit();
-  let periods = [], rows = [], enr = [];
-  const state = { period: query.period || '', q: '', o1: '', o2: '' };
+  let periods = [], rows = [], enr = [], courseAssign = [];
+  const state = { period: query.period || '', q: '', o1: '', o2: '', level: '' };
 
   async function load() {
     [periods, enr] = await Promise.all([
       run(sb.from('teacher_periods').select('*').eq('teacher_id', id).eq('course_id', course.id).order('sort_order').order('name')),
-      fetchAll(() => sb.from('v_enrollments').select('student_id, full_name, student_no, participation_status').eq('course_id', course.id)),
+      fetchAll(() => sb.from('v_enrollments').select('student_id, course_id, full_name, student_no, participation_status, current_level_id, current_level_name').eq('course_id', course.id)),
     ]);
     const pids = periods.map(p => p.id);
     rows = pids.length ? await fetchAll(() => sb.from('period_students').select('*').in('period_id', pids)) : [];
+    courseAssign = await fetchAll(() => sb.from('period_students').select('id, student_id, period_id, teacher_periods(name, teacher_id, teachers(full_name))').eq('course_id', course.id));
     if (state.period && !periods.some(p => p.id === state.period)) state.period = '';
     if (!state.period && periods.length) state.period = periods[0].id;
   }
   await load();
   const enrOf = sid => enr.find(e => e.student_id === sid) || {};
+  const label = a => `${a.teacher_periods?.teacher_id === id ? 'هذه المعلمة' : 'المعلمة ' + (a.teacher_periods?.teachers?.full_name || '')} / ${a.teacher_periods?.name || ''}`;
+  /** أماكن توزيع الطالبة الأخرى في نفس الدورة (غير الفترة المحددة) */
+  const otherPlaces = (sid, exceptPeriod) => courseAssign.filter(a => a.student_id === sid && a.period_id !== exceptPeriod);
+  const dupNote = r => { const o = otherPlaces(r.student_id, r.period_id); return o.length ? `<br><span class="badge warn" title="${esc(o.map(label).join('، '))}">⚠ مكررة: ${esc(o.map(label).join('، '))}</span>` : ''; };
 
   function visibleRows() {
     const q = normalizeName(state.q);
     return rows.filter(r => (state.period === 'all' || r.period_id === state.period)
       && (!q || normalizeName(enrOf(r.student_id).full_name).includes(q))
-      && (!state.o1 || r.field1_option_id === state.o1) && (!state.o2 || r.field2_option_id === state.o2))
+      && (!state.o1 || r.m1_opt1_id === state.o1 || r.m2_opt1_id === state.o1) && (!state.o2 || r.m1_opt2_id === state.o2 || r.m2_opt2_id === state.o2)
+      && (!state.level || enrOf(r.student_id).current_level_id === state.level))
       .sort((a, b) => arCompare(enrOf(a.student_id).full_name, enrOf(b.student_id).full_name));
   }
 
@@ -70,18 +78,20 @@ export async function render(el, { id, query }) {
       </div>
       ${!all && p.notes ? `<div class="alert">${esc(p.notes)}</div>` : ''}
       ${!opts1.length && !opts2.length ? `<div class="alert warn">لم تُحدَّد خيارات الخانتين المنسدلتين بعد. ${isAdmin() ? 'أضيفيها من <a href="#/settings?tab=teacherFields">الإعدادات ← خانات المعلمات</a>.' : ''}</div>` : ''}
-      <div class="table-wrap"><table>
-        <thead><tr><th class="num">#</th><th>الطالبة</th>${all ? '<th>الفترة</th>' : ''}<th>${esc(f1)}</th><th>ملاحظات ${esc(f1)}</th><th>${esc(f2)}</th><th>ملاحظات ${esc(f2)}</th>${ro ? '' : '<th></th>'}</tr></thead>
+      <div class="table-wrap"><table class="tp-table">
+        <thead><tr><th class="num" rowspan="2">#</th><th rowspan="2">الطالبة</th>${all ? '<th rowspan="2">الفترة</th>' : ''}<th rowspan="2">المستوى</th>
+          ${M.map(([, l]) => `<th colspan="3" style="text-align:center;border-inline-start:2px solid var(--rose-200)">${l}</th>`).join('')}${ro ? '' : '<th rowspan="2"></th>'}</tr>
+          <tr>${M.map(() => `<th style="border-inline-start:2px solid var(--rose-200)">${esc(f1)}</th><th>${esc(f2)}</th><th>ملاحظات</th>`).join('')}</tr></thead>
         <tbody>${list.length ? list.map((r, i) => { const e = enrOf(r.student_id); return `<tr data-row="${r.id}">
           <td class="num muted">${i + 1}</td>
-          <td style="min-width:150px"><a href="#/student/${r.student_id}">${esc(e.full_name)}</a>${e.participation_status === 'withdrawn' ? ' <span class="badge err">منسحبة</span>' : ''}</td>
+          <td style="min-width:115px"><a href="#/student/${r.student_id}">${esc(e.full_name)}</a>${e.participation_status === 'withdrawn' ? ' <span class="badge err">منسحبة</span>' : ''}${dupNote(r)}</td>
           ${all ? `<td>${esc(periods.find(x => x.id === r.period_id)?.name)}</td>` : ''}
-          <td>${colorSelect(opts1, r.field1_option_id, 'data-f="field1_option_id"', ro)}</td>
-          <td><textarea class="inline-input" data-f="field1_note" rows="1" style="min-height:34px;min-width:170px" maxlength="2000" ${ro ? 'disabled' : ''}>${esc(r.field1_note)}</textarea></td>
-          <td>${colorSelect(opts2, r.field2_option_id, 'data-f="field2_option_id"', ro)}</td>
-          <td><textarea class="inline-input" data-f="field2_note" rows="1" style="min-height:34px;min-width:170px" maxlength="2000" ${ro ? 'disabled' : ''}>${esc(r.field2_note)}</textarea></td>
+          <td>${ro ? esc(e.current_level_name || '—') : `<select class="inline-input" data-level>${options(levels.filter(l => l.is_active || l.id === e.current_level_id), e.current_level_id, { empty: e.current_level_id ? null : '—' })}</select>`}</td>
+          ${M.map(([m]) => `<td style="border-inline-start:2px solid var(--rose-100)">${colorSelect(opts1, r[m + '_opt1_id'], `data-f="${m}_opt1_id"`, ro)}</td>
+            <td>${colorSelect(opts2, r[m + '_opt2_id'], `data-f="${m}_opt2_id"`, ro)}</td>
+            <td><textarea class="inline-input" data-f="${m}_note" rows="1" style="min-height:34px" maxlength="2000" ${ro ? 'disabled' : ''}>${esc(r[m + '_note'])}</textarea></td>`).join('')}
           ${ro ? '' : `<td><button class="btn sm danger icon" data-remove title="إزالة من الفترة">${icon('x')}</button></td>`}</tr>`; }).join('')
-          : `<tr><td colspan="8">${emptyState(rows.length ? 'لا توجد نتائج مطابقة' : 'لم تُضف طالبات لهذه الفترة بعد', 'users')}</td></tr>`}</tbody>
+          : `<tr><td colspan="12">${emptyState(rows.length ? 'لا توجد نتائج مطابقة' : 'لم تُضف طالبات لهذه الفترة بعد', 'users')}</td></tr>`}</tbody>
       </table></div>`;
     box.querySelector('#add-st')?.addEventListener('click', () => openAddStudents(p));
     box.querySelector('#edit-p')?.addEventListener('click', () => periodForm(p));
@@ -106,6 +116,7 @@ export async function render(el, { id, query }) {
       <div class="filters no-print" style="margin-top:1rem">
         <div class="grow"><label>بحث</label><input type="search" id="q" placeholder="اسم الطالبة"></div>
         <div><label>${esc(f1)}</label><select id="o1">${options(opts1.map(o => ({ id: o.id, name: o.label })), '', { empty: 'الكل' })}</select></div>
+        <div><label>المستوى</label><select id="lv">${options(levels, '', { empty: 'الكل' })}</select></div>
         <div><label>${esc(f2)}</label><select id="o2">${options(opts2.map(o => ({ id: o.id, name: o.label })), '', { empty: 'الكل' })}</select></div>
       </div>
       <div id="table"></div>
@@ -117,6 +128,7 @@ export async function render(el, { id, query }) {
   el.querySelector('#q').addEventListener('input', debounce(e => { state.q = e.target.value; drawTable(); }));
   el.querySelector('#o1').addEventListener('change', e => { state.o1 = e.target.value; drawTable(); });
   el.querySelector('#o2').addEventListener('change', e => { state.o2 = e.target.value; drawTable(); });
+  el.querySelector('#lv').addEventListener('change', e => { state.level = e.target.value; drawTable(); });
   el.querySelector('#add-p')?.addEventListener('click', () => periodForm(null));
   el.querySelector('#edit-t')?.addEventListener('click', () => openTeacherForm(teacher, () => render(el, { id, query })));
 
@@ -134,7 +146,15 @@ export async function render(el, { id, query }) {
     } catch (err) { toastError(err); inp.value = r[f] || ''; }
     inp.classList.remove('saving');
   }
-  table.addEventListener('change', e => { const inp = e.target.closest('[data-f]'); if (inp) saveField(inp); });
+  table.addEventListener('change', e => {
+    const lv = e.target.closest('select[data-level]');
+    if (lv) {
+      const en = enrOf(lv.closest('tr').dataset.sid || rows.find(x => x.id === lv.closest('tr').dataset.row).student_id);
+      openLevelChange({ enrollment: en, newLevelId: lv.value, onSaved: refresh, onCancel: () => { lv.value = en.current_level_id || ''; } });
+      return;
+    }
+    const inp = e.target.closest('[data-f]'); if (inp) saveField(inp);
+  });
   table.addEventListener('click', async e => {
     if (!e.target.closest('[data-remove]')) return;
     const r = rows.find(x => x.id === e.target.closest('tr').dataset.row);
@@ -142,59 +162,119 @@ export async function render(el, { id, query }) {
     try { await run(sb.from('period_students').delete().eq('id', r.id)); toast('تمت الإزالة'); await refresh(); } catch (err) { toastError(err); }
   });
 
+  const NAMES_FIELD = `<div class="field"><label>أسماء الطالبات (اختياري) — اسم في كل سطر، يمكن اللصق من Excel أو Word</label>
+    <textarea name="names" rows="7" placeholder="أسماء الجناحي&#10;سارة محمد"></textarea>
+    <div class="help">تُطابق الأسماء مع الطالبات المسجلات في «${esc(course.name)}»، وتُعرض عليك قبل الحفظ مع تنبيه إن كانت الطالبة في فترة أخرى أو عند معلمة أخرى.</div></div>`;
+
   function periodForm(p) {
     formModal({
-      title: p ? `تعديل الفترة: ${p.name}` : `فترة جديدة — ${course.name}`,
+      title: p ? `تعديل الفترة: ${p.name}` : `فترة جديدة — ${course.name}`, wide: !p,
       fields: `<div class="form-grid"><div class="field"><label>اسم الفترة *</label><input name="name" required maxlength="80" value="${esc(p?.name)}" placeholder="مثال: الفترة الصباحية"></div>
         <div class="field"><label>الوقت (اختياري)</label><input name="time_text" maxlength="80" value="${esc(p?.time_text)}" placeholder="مثال: 4 - 6 مساءً"></div>
         <div class="field"><label>الترتيب</label><input type="number" name="sort_order" value="${p?.sort_order ?? periods.length + 1}"></div></div>
-        <div class="field"><label>ملاحظات</label><textarea name="notes" maxlength="1000">${esc(p?.notes)}</textarea></div>`,
+        ${p ? '' : NAMES_FIELD}
+        <div class="field"><label>ملاحظات</label><textarea name="notes" maxlength="1000" style="min-height:60px">${esc(p?.notes)}</textarea></div>`,
       onSubmit: async d => {
         const payload = { name: d.name.trim(), time_text: d.time_text.trim() || null, notes: d.notes.trim() || null, sort_order: +d.sort_order || 0 };
         const row = p ? await run(sb.from('teacher_periods').update(payload).eq('id', p.id).select().single())
           : await run(sb.from('teacher_periods').insert({ ...payload, teacher_id: id, course_id: course.id }).select().single());
         toast('تم حفظ الفترة'); state.period = row.id; await refresh();
+        if (!p && d.names && d.names.trim()) reviewNames(row, d.names);
       },
     });
   }
 
+  /** مطابقة الأسماء الملصوقة مع طالبات الدورة ثم عرضها للمراجعة */
+  function reviewNames(p, text) {
+    const entries = parseNameList(text);
+    if (!entries.length) return toast('لم يتم العثور على أسماء صالحة', 'warn');
+    const students = enr.map(e => ({ id: e.student_id, full_name: e.full_name, student_no: e.student_no }));
+    const inThis = new Set(rows.filter(r => r.period_id === p.id).map(r => r.student_id));
+    const res = matchEntries(entries, students, [], inThis, { threshold: 0.75 });
+    const m = modal({
+      title: `مراجعة الأسماء — ${p.name}`, wide: true,
+      body: `<div class="alert">راجعي النتيجة ثم اضغطي «إضافة المحددات». الأسماء غير الموجودة في الدورة لن تُضاف؛ سجّليها في الدورة أولًا من صفحة الدورة أو الاستيراد.</div>
+        <div class="table-wrap" style="max-height:55vh"><table><thead><tr><th></th><th>الاسم كما كُتب</th><th>الطالبة في الدورة</th><th>تنبيه</th></tr></thead><tbody>
+        ${res.map((r, i) => {
+          let sel = '', pick = '', warn = '';
+          if (r.kind === 'dup') warn = '<span class="badge grey">مكرر داخل القائمة</span>';
+          else if (r.kind === 'match') { sel = `<b>${esc(r.student.full_name)}</b> <small class="muted">${r.student.student_no}</small>`; pick = r.alreadyEnrolled ? '' : r.student.id; }
+          else if (r.kind === 'review') sel = `<select class="inline-input" data-choose><option value="">— اختاري (تشابه غير مؤكد) —</option>${r.candidates.map(c => `<option value="${c.student.id}">${esc(c.student.full_name)} (${Math.round(c.score * 100)}%)</option>`).join('')}</select>`;
+          else warn = '<span class="badge err">غير مسجلة في هذه الدورة</span>';
+          if (r.alreadyEnrolled) warn = '<span class="badge grey">موجودة في هذه الفترة</span>';
+          const sid = pick || '';
+          const others = sid ? otherPlaces(sid, p.id) : [];
+          if (others.length) warn = `<span class="badge warn">⚠ موجودة عند: ${esc(others.map(label).join('، '))}</span>`;
+          return `<tr data-i="${i}" data-sid="${sid}"><td><input type="checkbox" data-pick ${sid && !others.length ? 'checked' : ''} ${r.kind === 'match' && !r.alreadyEnrolled || r.kind === 'review' ? '' : 'disabled'}></td>
+            <td>${esc(r.name)}</td><td>${sel || '—'}</td><td data-warn>${warn}</td></tr>`; }).join('')}
+        </tbody></table></div>`,
+      foot: `<button class="btn" id="n-go">${icon('check')} إضافة المحددات</button><button class="btn ghost" data-close>إلغاء</button>`,
+    });
+    m.el.addEventListener('change', e => {
+      const ch = e.target.closest('[data-choose]'); if (!ch) return;
+      const tr = ch.closest('tr'); tr.dataset.sid = ch.value;
+      const others = ch.value ? otherPlaces(ch.value, p.id) : [];
+      const inP = ch.value && inThis.has(ch.value);
+      tr.querySelector('[data-warn]').innerHTML = inP ? '<span class="badge grey">موجودة في هذه الفترة</span>' : others.length ? `<span class="badge warn">⚠ موجودة عند: ${esc(others.map(label).join('، '))}</span>` : '';
+      tr.querySelector('[data-pick]').checked = !!ch.value && !inP;
+    });
+    m.el.querySelector('#n-go').addEventListener('click', async ev => {
+      const ids = [...new Set([...m.el.querySelectorAll('tr[data-i]')].filter(tr => tr.querySelector('[data-pick]').checked && tr.dataset.sid && !inThis.has(tr.dataset.sid)).map(tr => tr.dataset.sid))];
+      ev.target.disabled = true;
+      if (await insertStudents(p, ids)) m.close(); else ev.target.disabled = false;
+    });
+  }
+
+  /** إضافة طالبات لفترة مع تأكيد عند وجودهن في فترة أخرى أو عند معلمة أخرى */
+  async function insertStudents(p, ids) {
+    if (!ids.length) { toast('لم تحددي أي طالبة', 'warn'); return false; }
+    const conflicts = ids.map(sid => ({ sid, o: otherPlaces(sid, p.id) })).filter(x => x.o.length);
+    if (conflicts.length && !(await confirmDialog(`تنبيه: ${conflicts.length} من الطالبات المحددات موجودات في فترة أخرى في نفس الدورة:\n${conflicts.map(c => `• ${enrOf(c.sid).full_name}: ${c.o.map(label).join('، ')}`).join('\n')}\n\nهل تريدين إضافتهن إلى «${p.name}» أيضًا؟`, { title: 'طالبات مكررات', confirmText: 'نعم، أضيفيهن' }))) return false;
+    try {
+      await run(sb.from('period_students').insert(ids.map(sid => ({ period_id: p.id, student_id: sid, course_id: course.id }))));
+      toast(`تمت إضافة ${ids.length} طالبة إلى ${p.name}`); await refresh(); return true;
+    } catch (err) { toastError(err); return false; }
+  }
+
   async function openAddStudents(p) {
     const inThis = new Set(rows.filter(r => r.period_id === p.id).map(r => r.student_id));
-    const otherAssign = await fetchAll(() => sb.from('period_students').select('student_id, teacher_periods(name, teachers(full_name))').eq('course_id', course.id));
-    const where = sid => otherAssign.filter(a => a.student_id === sid).map(a => `${a.teacher_periods?.teachers?.full_name} / ${a.teacher_periods?.name}`);
+    const where = sid => otherPlaces(sid, p.id).map(label);
     const cands = enr.filter(e => !inThis.has(e.student_id)).sort((a, b) => arCompare(a.full_name, b.full_name));
     const m = modal({
       title: `إضافة طالبات إلى ${p.name}`, wide: true,
-      body: cands.length ? `<div class="filters"><div class="grow"><label>بحث</label><input type="search" id="s-q"></div>
+      body: `<div class="tabs"><button class="active" data-t="list">اختيار من القائمة</button><button data-t="paste">كتابة / لصق الأسماء</button></div>
+        <div data-pane="list">${cands.length ? `<div class="filters"><div class="grow"><label>بحث</label><input type="search" id="s-q"></div>
           <div style="flex:0;align-self:flex-end"><label class="check"><input type="checkbox" id="s-free"> غير الموزعات فقط</label></div></div>
         <div class="muted" style="margin-bottom:.4rem">الطالبات المسجلات في «${esc(course.name)}». لإضافة طالبة غير مسجلة سجّليها في الدورة أولًا.</div>
-        <div class="table-wrap" style="max-height:55vh"><table><thead><tr><th><input type="checkbox" id="s-all" aria-label="تحديد الكل"></th><th>الطالبة</th><th>المشاركة</th><th>موزعة حاليًا على</th></tr></thead><tbody>
+        <div class="table-wrap" style="max-height:50vh"><table><thead><tr><th><input type="checkbox" id="s-all" aria-label="تحديد الكل"></th><th>الطالبة</th><th>المشاركة</th><th>موزعة حاليًا على</th></tr></thead><tbody>
         ${cands.map(e => { const w = where(e.student_id); return `<tr data-sid="${e.student_id}" data-name="${esc(normalizeName(e.full_name))}" data-free="${w.length ? 0 : 1}"><td><input type="checkbox" data-pick></td>
-          <td>${esc(e.full_name)} <small class="muted">${e.student_no}</small></td><td>${participationBadge(e.participation_status)}</td><td><small>${w.map(esc).join('، ') || '—'}</small></td></tr>`; }).join('')}
-        </tbody></table></div>` : emptyState('كل الطالبات المسجلات في الدورة موجودات في هذه الفترة، أو لا توجد طالبات مسجلات'),
-      foot: `<button class="btn" id="s-go">${icon('check')} إضافة المحددات</button><button class="btn ghost" data-close>إلغاء</button>`,
+          <td>${esc(e.full_name)} <small class="muted">${e.student_no}</small></td><td>${participationBadge(e.participation_status)}</td><td>${w.length ? `<span class="badge warn">⚠ ${esc(w.join('، '))}</span>` : '—'}</td></tr>`; }).join('')}
+        </tbody></table></div>` : emptyState('كل الطالبات المسجلات في الدورة موجودات في هذه الفترة، أو لا توجد طالبات مسجلات')}</div>
+        <div data-pane="paste" class="hidden">${NAMES_FIELD}</div>`,
+      foot: `<button class="btn" id="s-go">${icon('check')} متابعة</button><button class="btn ghost" data-close>إلغاء</button>`,
     });
+    let tab = 'list';
+    m.el.querySelectorAll('[data-t]').forEach(b => b.addEventListener('click', () => { tab = b.dataset.t;
+      m.el.querySelectorAll('[data-t]').forEach(x => x.classList.toggle('active', x === b)); m.el.querySelectorAll('[data-pane]').forEach(x => x.classList.toggle('hidden', x.dataset.pane !== tab)); }));
     const filt = () => { const q = normalizeName(m.el.querySelector('#s-q')?.value || ''); const free = m.el.querySelector('#s-free')?.checked;
       m.el.querySelectorAll('tr[data-sid]').forEach(tr => { tr.hidden = (q && !tr.dataset.name.includes(q)) || (free && tr.dataset.free === '0'); }); };
     m.el.querySelector('#s-q')?.addEventListener('input', filt);
     m.el.querySelector('#s-free')?.addEventListener('change', filt);
     m.el.querySelector('#s-all')?.addEventListener('change', e => m.el.querySelectorAll('tr[data-sid]:not([hidden]) [data-pick]').forEach(cb => { cb.checked = e.target.checked; }));
     m.el.querySelector('#s-go').addEventListener('click', async ev => {
+      if (tab === 'paste') { const t = m.el.querySelector('[name=names]').value; if (!t.trim()) return toast('اكتبي الأسماء أولًا', 'warn'); m.close(); reviewNames(p, t); return; }
       const ids = [...m.el.querySelectorAll('tr[data-sid]')].filter(tr => tr.querySelector('[data-pick]').checked).map(tr => tr.dataset.sid);
-      if (!ids.length) return toast('لم تحددي أي طالبة', 'warn');
       ev.target.disabled = true;
-      try {
-        await run(sb.from('period_students').insert(ids.map(sid => ({ period_id: p.id, student_id: sid, course_id: course.id }))));
-        toast(`تمت إضافة ${ids.length} طالبة إلى ${p.name}`); m.close(); await refresh();
-      } catch (err) { toastError(err); ev.target.disabled = false; }
+      if (await insertStudents(p, ids)) m.close(); else ev.target.disabled = false;
     });
   }
 
   el.querySelector('#exp').addEventListener('click', () => {
     const optLabel = oid => allOpts.find(o => o.id === oid)?.label || '';
     const list = state.period ? visibleRows() : [];
-    exportXlsx([['الرقم', 'الطالبة', 'الفترة', f1, `ملاحظات ${f1}`, f2, `ملاحظات ${f2}`],
-      ...list.map(r => [enrOf(r.student_id).student_no, enrOf(r.student_id).full_name, periods.find(x => x.id === r.period_id)?.name, optLabel(r.field1_option_id), r.field1_note || '', optLabel(r.field2_option_id), r.field2_note || ''])],
+    exportXlsx([['الرقم', 'الطالبة', 'الفترة', 'المستوى', ...M.flatMap(([, l]) => [`${l} - ${f1}`, `${l} - ${f2}`, `${l} - ملاحظات`])],
+      ...list.map(r => [enrOf(r.student_id).student_no, enrOf(r.student_id).full_name, periods.find(x => x.id === r.period_id)?.name, enrOf(r.student_id).current_level_name || '',
+        ...M.flatMap(([mm]) => [optLabel(r[mm + '_opt1_id']), optLabel(r[mm + '_opt2_id']), r[mm + '_note'] || ''])])],
       `${teacher.full_name} - ${course.name}`, teacher.full_name);
   });
 }

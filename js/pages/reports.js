@@ -199,9 +199,11 @@ export async function render(el, { query }) {
       const em = await enrMap(f.course);
       const list = rows.map(r => ({ r, e: em.get(r.student_id + '|' + r.course_id) })).filter(x => x.e && qMatch(x.e.full_name))
         .sort((a, b) => arCompare(a.r.teacher_periods.teachers?.full_name, b.r.teacher_periods.teachers?.full_name) || arCompare(a.r.teacher_periods.name, b.r.teacher_periods.name) || arCompare(a.e.full_name, b.e.full_name));
-      const f1 = st.teacher_field1_name || 'الخانة الأولى', f2 = st.teacher_field2_name || 'الخانة الثانية';
-      return { summary: `عدد الطالبات: ${list.length}`, columns: ['المعلمة', 'الفترة', 'الدورة', 'الرقم', 'اسم الطالبة', f1, `ملاحظات ${f1}`, f2, `ملاحظات ${f2}`],
-        rows: list.map(({ r, e }) => [r.teacher_periods.teachers?.full_name, r.teacher_periods.name, e.course_name, e.student_no, e.full_name, lbl(r.field1_option_id), r.field1_note || '', lbl(r.field2_option_id), r.field2_note || '']) };
+      const f1 = st.teacher_field1_name || 'القائمة 1', f2 = st.teacher_field2_name || 'القائمة 2';
+      const cols = []; for (const l of ['اللقاء 1', 'اللقاء 2']) cols.push(`${l}: ${f1}`, `${l}: ${f2}`, `${l}: ملاحظات`);
+      return { summary: `عدد الطالبات: ${list.length}`, columns: ['المعلمة', 'الفترة', 'الدورة', 'الرقم', 'اسم الطالبة', 'المستوى', ...cols],
+        rows: list.map(({ r, e }) => [r.teacher_periods.teachers?.full_name, r.teacher_periods.name, e.course_name, e.student_no, e.full_name, e.current_level_name || '',
+          ...['m1', 'm2'].flatMap(m => [lbl(r[m + '_opt1_id']), lbl(r[m + '_opt2_id']), r[m + '_note'] || ''])]) };
     }
     if (t === 'compare') {
       const [stats, att, lv, prog, tests, certs] = await Promise.all([
