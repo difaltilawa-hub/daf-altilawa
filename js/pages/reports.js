@@ -1,4 +1,4 @@
-import { sb, run, rpc, fetchAll, getCourses, getLevels, getTags, currentCourseOf } from '../db.js';
+import { sb, run, rpc, fetchAll, getCourses, getLevels, getTags, getFieldOptions, getSettings, currentCourseOf } from '../db.js';
 import { esc, options, mapOptions, emptyState, fmtDate, toast, toastError, arCompare, today } from '../ui.js';
 import { icon } from '../icons.js';
 import { PARTICIPATION, GENERAL_STATUS, TEST_RESULTS, ACTION_TYPES, juzLabel } from '../constants.js';
@@ -21,6 +21,7 @@ const REPORTS = {
   tests: { label: 'تقرير اختبارات الأجزاء', filters: ['courseAll', 'juz', 'testResult', 'level', 'q'] },
   certificates: { label: 'الطالبات الحاصلات على شهادات', filters: ['courseAll', 'juz', 'q'] },
   year_juz: { label: 'الأجزاء التي أنجزتها كل طالبة خلال عام', filters: ['year', 'q'] },
+  teachers: { label: 'طالبات المعلمات حسب الفترة', filters: ['courseAll', 'teacher', 'q'] },
   compare: { label: 'مقارنة نتائج الدورات', filters: [] },
   journey: { label: 'تقرير شامل لمسيرة طالبة', filters: ['student'] },
 };
@@ -29,9 +30,9 @@ export async function render(el, { query }) {
   const [courses, levels, tags] = await Promise.all([getCourses(), getLevels(true), getTags()]);
   const cur = currentCourseOf(courses);
   const coursesDesc = [...courses].reverse();
-  let students = null;
+  let students = null, teachersList = null;
   const f = { type: query.type || 'enrollments', course: query.course || cur?.id || '', status: '', level: '', tag: '', direction: '', date: today(),
-    juz: '', completion: '', testResult: '', gstatus: '', q: '', year: String(new Date().getFullYear()), student: query.student || '' };
+    juz: '', completion: '', testResult: '', gstatus: '', q: '', year: String(new Date().getFullYear()), student: query.student || '', teacher: '' };
   let result = null;
 
   el.innerHTML = `
@@ -47,6 +48,7 @@ export async function render(el, { query }) {
 
   async function drawFilters() {
     const defs = REPORTS[f.type].filters;
+    if (defs.includes('teacher') && !teachersList) teachersList = (await run(sb.from('teachers').select('id, full_name'))).sort((a, b) => arCompare(a.full_name, b.full_name));
     if (defs.includes('student') && !students) students = (await fetchAll(() => sb.from('students').select('id, full_name, student_no'))).sort((a, b) => arCompare(a.full_name, b.full_name));
     const H = {
       course: () => `<div><label>الدورة</label><select data-f="course">${options(coursesDesc, f.course)}</select></div>`,
@@ -63,6 +65,7 @@ export async function render(el, { query }) {
       testResult: () => `<div><label>حالة الاختبار</label><select data-f="testResult">${mapOptions(TEST_RESULTS, f.testResult, 'الكل')}</select></div>`,
       year: () => `<div><label>العام</label><input type="number" data-f="year" min="2000" max="2100" value="${f.year}"></div>`,
       student: () => `<div class="grow"><label>الطالبة</label><select data-f="student">${options(students.map(s => ({ id: s.id, name: `${s.full_name} — ${s.student_no}` })), f.student, { empty: 'اختاري الطالبة' })}</select></div>`,
+      teacher: () => `<div><label>المعلمة</label><select data-f="teacher">${options(teachersList.map(t => ({ id: t.id, name: t.full_name })), f.teacher, { empty: 'كل المعلمات' })}</select></div>`,
       q: () => `<div class="grow"><label>بحث باسم الطالبة</label><input type="search" data-f="q" value="${esc(f.q)}"></div>`,
     };
     el.querySelector('#filters').innerHTML = defs.map(d => H[d]()).join('');
@@ -188,6 +191,17 @@ export async function render(el, { query }) {
       const list = [...by.values()].filter(x => qMatch(x.s.full_name)).sort((a, b) => b.juz.size - a.juz.size || arCompare(a.s.full_name, b.s.full_name));
       return { title: `العام ${y}`, summary: `إجمالي الأجزاء المنجزة (دون تكرار): ${list.reduce((a, x) => a + x.juz.size, 0)}`,
         columns: ['الرقم', 'اسم الطالبة', 'عدد الأجزاء المنجزة', 'الأجزاء', 'اجتازت اختبار'], rows: list.map(x => [x.s.student_no, x.s.full_name, x.juz.size, [...x.juz].sort((a, b) => a - b).join('، '), [...x.passed].sort((a, b) => a - b).join('، ')]) };
+    }
+    if (t === 'teachers') {
+      const [fo, st] = await Promise.all([getFieldOptions(), getSettings()]);
+      const lbl = oid => fo.find(o => o.id === oid)?.label || '';
+      const rows = await fetchAll(() => { let q = sb.from('period_students').select('*, teacher_periods!inner(name, time_text, teacher_id, teachers(full_name))'); if (f.course) q = q.eq('course_id', f.course); if (f.teacher) q = q.eq('teacher_periods.teacher_id', f.teacher); return q; });
+      const em = await enrMap(f.course);
+      const list = rows.map(r => ({ r, e: em.get(r.student_id + '|' + r.course_id) })).filter(x => x.e && qMatch(x.e.full_name))
+        .sort((a, b) => arCompare(a.r.teacher_periods.teachers?.full_name, b.r.teacher_periods.teachers?.full_name) || arCompare(a.r.teacher_periods.name, b.r.teacher_periods.name) || arCompare(a.e.full_name, b.e.full_name));
+      const f1 = st.teacher_field1_name || 'الخانة الأولى', f2 = st.teacher_field2_name || 'الخانة الثانية';
+      return { summary: `عدد الطالبات: ${list.length}`, columns: ['المعلمة', 'الفترة', 'الدورة', 'الرقم', 'اسم الطالبة', f1, `ملاحظات ${f1}`, f2, `ملاحظات ${f2}`],
+        rows: list.map(({ r, e }) => [r.teacher_periods.teachers?.full_name, r.teacher_periods.name, e.course_name, e.student_no, e.full_name, lbl(r.field1_option_id), r.field1_note || '', lbl(r.field2_option_id), r.field2_note || '']) };
     }
     if (t === 'compare') {
       const [stats, att, lv, prog, tests, certs] = await Promise.all([

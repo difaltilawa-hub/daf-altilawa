@@ -8,7 +8,7 @@
 
 ## البدء السريع
 
-1. أنشئي مشروع Supabase ونفّذي الملف [`supabase/schema.sql`](supabase/schema.sql) — التفاصيل في [`docs/SUPABASE_SETUP.md`](docs/SUPABASE_SETUP.md).
+1. أنشئي مشروع Supabase ونفّذي الملف [`supabase/schema.sql`](supabase/schema.sql) ثم ملف التحديث [`supabase/002_teachers.sql`](supabase/002_teachers.sql) — التفاصيل في [`docs/SUPABASE_SETUP.md`](docs/SUPABASE_SETUP.md).
 2. ضعي رابط المشروع والمفتاح العام في [`js/config.js`](js/config.js).
 3. ارفعي المشروع إلى GitHub وفعّلي GitHub Pages — التفاصيل في [`docs/GITHUB_DEPLOY.md`](docs/GITHUB_DEPLOY.md).
 4. افتحي الرابط وأنشئي حسابك الأول: **أول حساب يُنشأ يصبح «مديرة» تلقائيًا**، وأي حساب بعده ينتظر تفعيلك.
@@ -35,6 +35,8 @@ js/pages/                صفحات النظام:
   attendance.js  الحضور والإنجاز       evaluations.js التقييم والمناهج
   juz.js         الأجزاء والاختبارات    actions.js   الإجراءات والمتابعة
   reports.js     التقارير              settings.js  الإعدادات
+  teachers.js    قائمة المعلمات        teacher.js   صفحة المعلمة (الفترات وطالباتها والخانات)
+supabase/002_teachers.sql تحديث قسم المعلمات (يُنفَّذ بعد schema.sql)
 supabase/schema.sql      الجداول والعلاقات والفهارس والدوال وسياسات RLS والإعدادات الأولية
 docs/                    أدلة الإعداد والنشر وتقرير الاختبار
 tests/db_scenarios.sql   اختبار سيناريوهات قاعدة البيانات
@@ -58,6 +60,7 @@ tests/local/             بيئة اختبار محلية (PostgreSQL + PostgRES
 | `student_actions` | السجل التاريخي للإجراءات |
 | `profiles` | المستخدمات والصلاحيات (مديرة / مُدخلة بيانات / اطلاع فقط) |
 | `app_settings`, `levels`, `note_types`, `requirement_types` | الإعدادات القابلة للتعديل من الواجهة |
+| `teachers`, `teacher_periods`, `period_students`, `teacher_field_options` | المعلمات، فتراتهن في كل دورة، طالبات كل فترة مع خانتين منسدلتين وخانتي ملاحظات، وخيارات الخانتين (النص واللون) |
 | `import_batches`, `audit_log` | سجل عمليات الاستيراد وسجل تدقيق لكل التعديلات |
 
 كل الجداول التابعة لدورة مرتبطة بالمفتاح المركّب (`student_id`, `course_id`) مع جدول المشاركات، فلا يمكن تسجيل بيانات لطالبة في دورة لم تُسجَّل فيها، ولا تختلط بيانات دورة بأخرى.

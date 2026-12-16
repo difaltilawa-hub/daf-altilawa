@@ -19,6 +19,8 @@ export function arabicError(err) {
     case '42501': return /[؀-ۿ]/.test(msg) ? msg : 'ليست لديك صلاحية لتنفيذ هذه العملية.';
     case 'PGRST301': case 'PGRST303': return 'انتهت الجلسة. سجّلي الدخول مرة أخرى.';
   }
+  if (['42P01', 'PGRST205', 'PGRST200'].includes(err.code) || /does not exist|Could not find the table/i.test(msg))
+    return /teacher|period_students/i.test(msg) ? 'قسم المعلمات غير مفعّل في قاعدة البيانات بعد: نفّذي ملف التحديث supabase/002_teachers.sql في Supabase.' : 'جدول غير موجود في قاعدة البيانات. تأكدي من تنفيذ ملفات SQL في مجلد supabase.';
   if (/row-level security/i.test(msg)) return 'ليست لديك صلاحية لتنفيذ هذه العملية.';
   if (/JWT expired/i.test(msg)) return 'انتهت الجلسة. سجّلي الدخول مرة أخرى.';
   if (/Invalid login credentials/i.test(msg)) return 'البريد الإلكتروني أو كلمة المرور غير صحيحة.';
@@ -58,6 +60,7 @@ export const getCourses = () => cached('courses', () => run(sb.from('courses').s
 export const getTags = () => cached('tags', () => run(sb.from('tags').select('*, tag_courses(course_id)').order('sort_order').order('name')));
 export const getNoteTypes = () => cached('note_types', () => run(sb.from('note_types').select('*').order('sort_order')));
 export const getReqTypes = () => cached('req_types', () => run(sb.from('requirement_types').select('*').order('sort_order')));
+export const getFieldOptions = () => cached('field_options', () => run(sb.from('teacher_field_options').select('*').order('field_no').order('sort_order').order('label')));
 export const getSettings = () => cached('settings', async () => {
   const rows = await run(sb.from('app_settings').select('*'));
   return Object.fromEntries(rows.map(r => [r.key, r.value]));

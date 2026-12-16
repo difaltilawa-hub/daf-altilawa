@@ -14,6 +14,8 @@ const routes = {
   evaluations: () => import('./pages/evaluations.js'),
   juz: () => import('./pages/juz.js'),
   actions: () => import('./pages/actions.js'),
+  teachers: () => import('./pages/teachers.js'),
+  teacher: () => import('./pages/teacher.js'),
   reports: () => import('./pages/reports.js'),
   settings: () => import('./pages/settings.js'),
 };
@@ -23,6 +25,7 @@ const NAV = [
   ['students', 'users', 'الطالبات'],
   ['courses', 'calendar', 'الدورات'],
   ['import', 'upload', 'استيراد القوائم'],
+  ['teachers', 'user', 'المعلمات'],
   ['attendance', 'checklist', 'الحضور والإنجاز'],
   ['evaluations', 'star', 'التقييم والمناهج'],
   ['juz', 'book', 'إنجاز الأجزاء'],
@@ -142,7 +145,7 @@ async function route() {
   const view = $('#view'); if (!view) return;
   document.querySelectorAll('#nav a').forEach(a => {
     const p = a.dataset.page;
-    a.classList.toggle('active', p === page || (p === 'students' && page === 'student') || (p === 'courses' && page === 'course'));
+    a.classList.toggle('active', p === page || (p === 'students' && page === 'student') || (p === 'courses' && page === 'course') || (p === 'teachers' && page === 'teacher'));
   });
   view.innerHTML = loader();
   const token = ++navToken;

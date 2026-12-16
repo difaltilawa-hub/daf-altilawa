@@ -1,4 +1,5 @@
-import { sb, run, fetchAll, getLevels, getTags, getNoteTypes, getCourses, tagsForCourse, canEdit } from '../db.js';
+import { sb, run, fetchAll, getLevels, getTags, getNoteTypes, getCourses, getFieldOptions, getSettings, tagsForCourse, canEdit } from '../db.js';
+import { optionChip } from './teacher.js';
 import { esc, fmtDate, fmtDateTime, pct, generalBadge, participationBadge, courseBadge, emptyState, badge } from '../ui.js';
 import { icon } from '../icons.js';
 import { ACTION_TYPES, TEST_RESULTS, juzLabel } from '../constants.js';
@@ -85,6 +86,9 @@ export async function render(el, { id }) {
   async function loadCourse(d, e) {
     const body = d.querySelector('.course-body');
     const cid = e.course_id;
+    // قسم المعلمات (تحديث 002) — لا يتعطل الملف إن لم يُنفَّذ التحديث بعد
+    const [fopts, sets, ps] = await Promise.all([getFieldOptions().catch(() => []), getSettings(),
+      run(sb.from('period_students').select('*, teacher_periods(name, time_text, teacher_id, teachers(full_name))').eq('student_id', id).eq('course_id', e.course_id)).catch(() => [])]);
     const [lc, ev, tv, th, nt, reqs, at] = await Promise.all([
       run(sb.from('level_changes').select('*').eq('student_id', id).eq('course_id', cid).order('changed_on').order('created_at')),
       run(sb.from('evaluations').select('*').eq('student_id', id).eq('course_id', cid)),
@@ -132,6 +136,11 @@ export async function render(el, { id }) {
             <ul style="font-size:.8rem;margin:.3rem 0;padding-inline-start:1.1rem">${th.map(h => `<li>${esc(tagName(h.tag_id))}: ${h.new_bool ? 'تفعيل' : h.new_text ? 'القيمة «' + esc(h.new_text) + '»' : 'إلغاء'} — ${fmtDateTime(h.changed_at)}</li>`).join('')}</ul></details>` : ''}
         </div>
       </div>
+      <div class="section-title">${icon('user')} المعلمة والفترة في هذه الدورة</div>
+      ${ps.length ? `<div class="table-wrap"><table><thead><tr><th>المعلمة</th><th>الفترة</th><th>${esc(sets.teacher_field1_name || 'الخانة الأولى')}</th><th>ملاحظات</th><th>${esc(sets.teacher_field2_name || 'الخانة الثانية')}</th><th>ملاحظات</th></tr></thead><tbody>
+        ${ps.map(x => `<tr><td><a href="#/teacher/${x.teacher_periods?.teacher_id}?course=${cid}&period=${x.period_id}">${esc(x.teacher_periods?.teachers?.full_name)}</a></td><td>${esc(x.teacher_periods?.name)}${x.teacher_periods?.time_text ? ` <small>(${esc(x.teacher_periods.time_text)})</small>` : ''}</td>
+          <td>${optionChip(fopts.find(o => o.id === x.field1_option_id))}</td><td>${esc(x.field1_note || '—')}</td><td>${optionChip(fopts.find(o => o.id === x.field2_option_id))}</td><td>${esc(x.field2_note || '—')}</td></tr>`).join('')}
+      </tbody></table></div>` : '<div class="muted">لم تُوزَّع على معلمة في هذه الدورة.</div>'}
       <div class="section-title">${icon('pen')} ملاحظات هذه الدورة</div>
       <div data-notes-wrap>${notesBlock(nt, { studentId: id, courseId: cid, noteTypes })}</div>
       <div class="section-title">${icon('checklist')} الحضور والإنجاز</div>
