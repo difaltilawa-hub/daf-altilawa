@@ -8,7 +8,7 @@
 
 ## البدء السريع
 
-1. أنشئي مشروع Supabase ونفّذي الملف [`supabase/schema.sql`](supabase/schema.sql) ثم ملف التحديث [`supabase/003_teachers_meetings.sql`](supabase/003_teachers_meetings.sql) (يغني عن 002) ثم [`supabase/004_supervisors.sql`](supabase/004_supervisors.sql) لقسم المشرفات — التفاصيل في [`docs/SUPABASE_SETUP.md`](docs/SUPABASE_SETUP.md).
+1. أنشئي مشروع Supabase ونفّذي الملف [`supabase/schema.sql`](supabase/schema.sql) ثم ملف التحديث [`supabase/003_teachers_meetings.sql`](supabase/003_teachers_meetings.sql) (يغني عن 002) ثم [`supabase/004_supervisors.sql`](supabase/004_supervisors.sql) و[`supabase/005_supervisors_challenge.sql`](supabase/005_supervisors_challenge.sql) لقسم المشرفات — التفاصيل في [`docs/SUPABASE_SETUP.md`](docs/SUPABASE_SETUP.md).
 2. ضعي رابط المشروع والمفتاح العام في [`js/config.js`](js/config.js).
 3. ارفعي المشروع إلى GitHub وفعّلي GitHub Pages — التفاصيل في [`docs/GITHUB_DEPLOY.md`](docs/GITHUB_DEPLOY.md).
 4. افتحي الرابط وأنشئي حسابك الأول: **أول حساب يُنشأ يصبح «مديرة» تلقائيًا**، وأي حساب بعده ينتظر تفعيلك.
@@ -39,6 +39,7 @@ js/pages/                صفحات النظام:
 supabase/002_teachers.sql تحديث قسم المعلمات (قديم)
 supabase/003_teachers_meetings.sql قسم المعلمات بلقاءين (يُنفَّذ بعد schema.sql، سواء نُفّذ 002 أم لا)
 supabase/004_supervisors.sql قسم المشرفات والمتابعة اليومية بالرموز
+supabase/005_supervisors_challenge.sql الرموز الأساسية وغير الأساسية + رمز التحدي
 supabase/schema.sql      الجداول والعلاقات والفهارس والدوال وسياسات RLS والإعدادات الأولية
 docs/                    أدلة الإعداد والنشر وتقرير الاختبار
 tests/db_scenarios.sql   اختبار سيناريوهات قاعدة البيانات

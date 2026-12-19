@@ -379,3 +379,11 @@ td.num, th.num { text-align: center; }
   .sg-btn { font-size: .8rem; padding: .28rem .55rem; }
   .sg-row { padding: .5rem; }
 }
+.sg-btn.nb { border-style: dashed; }
+.sg-btn.nb.sel { border-style: solid; }
+.sg-chl { background: #fff8e8; border-radius: 10px; padding: .2rem .4rem; }
+.sg-chl-box { margin-top: 1rem; padding: .8rem; border: 1.5px solid #e9cf8f; background: #fffaf0; border-radius: 12px; }
+.sg-chl-box h3 { margin-top: 0; }
+.sg-switch { display: inline-flex; gap: .4rem; align-items: center; margin-bottom: .5rem; }
+.sg-nonbasic { border-style: dashed; }
+.sg-chl-box select { flex: 0 1 220px; }
