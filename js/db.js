@@ -79,6 +79,6 @@ export function currentCourseOf(courses) {
 }
 
 export const session = { user: null, profile: null };
-export const canEdit = () => ['admin', 'editor'].includes(session.profile?.role);
-export const isAdmin = () => session.profile?.role === 'admin';
+export const canEdit = () => ['admin', 'general_supervisor', 'editor'].includes(session.profile?.role);
+export const isAdmin = () => ['admin', 'general_supervisor'].includes(session.profile?.role);
 export const isSupervisor = () => session.profile?.role === 'supervisor';

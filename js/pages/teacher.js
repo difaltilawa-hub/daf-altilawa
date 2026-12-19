@@ -1,4 +1,4 @@
-import { sb, run, fetchAll, getCourses, getFieldOptions, getSettings, getLevels, currentCourseOf, canEdit, isAdmin } from '../db.js';
+import { sb, run, fetchAll, getCourses, getFieldOptions, getSettings, getLevels, currentCourseOf, canEdit, isAdmin, isSupervisor } from '../db.js';
 import { openLevelChange } from '../components.js';
 import { esc, options, emptyState, formModal, modal, toast, toastError, confirmDialog, arCompare, debounce, participationBadge } from '../ui.js';
 import { icon } from '../icons.js';
@@ -84,7 +84,7 @@ export async function render(el, { id, query }) {
           <tr>${M.map(() => `<th style="border-inline-start:2px solid var(--rose-200)">${esc(f1)}</th><th>${esc(f2)}</th><th>ملاحظات</th>`).join('')}</tr></thead>
         <tbody>${list.length ? list.map((r, i) => { const e = enrOf(r.student_id); return `<tr data-row="${r.id}">
           <td class="num muted">${i + 1}</td>
-          <td style="min-width:115px"><a href="#/student/${r.student_id}">${esc(e.full_name)}</a>${e.participation_status === 'withdrawn' ? ' <span class="badge err">منسحبة</span>' : ''}${dupNote(r)}</td>
+          <td style="min-width:115px">${isSupervisor() ? `<b>${esc(e.full_name)}</b>` : `<a href="#/student/${r.student_id}">${esc(e.full_name)}</a>`}${e.participation_status === 'withdrawn' ? ' <span class="badge err">منسحبة</span>' : ''}${dupNote(r)}</td>
           ${all ? `<td>${esc(periods.find(x => x.id === r.period_id)?.name)}</td>` : ''}
           <td>${ro ? esc(e.current_level_name || '—') : `<select class="inline-input" data-level>${options(levels.filter(l => l.is_active || l.id === e.current_level_id), e.current_level_id, { empty: e.current_level_id ? null : '—' })}</select>`}</td>
           ${M.map(([m]) => `<td style="border-inline-start:2px solid var(--rose-100)">${colorSelect(opts1, r[m + '_opt1_id'], `data-f="${m}_opt1_id"`, ro)}</td>

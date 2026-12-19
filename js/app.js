@@ -38,7 +38,7 @@ const NAV = [
   ['settings', 'settings', 'الإعدادات'],
 ];
 
-const SUP_NAV = [['supervision', 'flower', 'مجموعاتي']];
+const SUP_NAV = [['supervision', 'flower', 'مجموعاتي'], ['teachers', 'user', 'المعلمات (اطلاع)']];
 const navFor = role => role === 'supervisor' ? SUP_NAV : NAV;
 
 const brand = `<div class="brand"><div class="brand-logo">${icon('book')}</div><div><div class="brand-name">دفء التلاوة</div><div class="brand-sub">إدارة الطالبات والدورات</div></div></div>`;
@@ -148,7 +148,7 @@ async function route() {
   if (!session.profile) return;
   let { page, id, query } = parseHash();
   // المشرفة لا ترى إلا صفحات المتابعة
-  if (session.profile.role === 'supervisor' && !['supervision', 'sgroup'].includes(page)) { page = 'supervision'; id = null; }
+  if (session.profile.role === 'supervisor' && !['supervision', 'sgroup', 'teachers', 'teacher'].includes(page)) { page = 'supervision'; id = null; }
   const loaderFn = routes[page] || routes[''];
   const view = $('#view'); if (!view) return;
   document.querySelectorAll('#nav a').forEach(a => {

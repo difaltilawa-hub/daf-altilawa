@@ -50,7 +50,7 @@ export async function render(el) {
           : emptyState('لم تُضَف لأي مجموعة بعد. تواصلي مع المديرة لإضافتك.', 'flower')}`;
       return;
     }
-    el.innerHTML = `<div class="page-head"><div><h1>المشرفات والمتابعة</h1><div class="sub">لكل مشرفة مجموعة فيها طالباتها ومتابعتهن اليومية بالرموز والتقارير. المشرفة ترى مجموعاتها فقط.</div></div>
+    el.innerHTML = `<div class="page-head"><div><h1>المشرفات والمتابعة</h1><div class="sub">لكل مشرفة مجموعة فيها طالباتها ومتابعتهن اليومية بالرموز والتقارير. المشرفة ترى مجموعاتها وطالباتها، وصفحات المعلمات للاطلاع فقط. المشرفة العامة لها كل الصلاحيات.</div></div>
         <div class="actions">${canEdit() ? `<button class="btn" id="add">${icon('plus')} إضافة مجموعة</button>` : ''}</div></div>
       <div class="card"><div class="table-wrap"><table>
         <thead><tr><th>المجموعة</th><th>الدورة</th><th>المشرفات</th><th class="num">الطالبات</th><th class="num">الأسابيع × اللقاءات</th><th>الحالة</th><th></th></tr></thead>

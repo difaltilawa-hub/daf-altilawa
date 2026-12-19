@@ -40,6 +40,7 @@ supabase/002_teachers.sql تحديث قسم المعلمات (قديم)
 supabase/003_teachers_meetings.sql قسم المعلمات بلقاءين (يُنفَّذ بعد schema.sql، سواء نُفّذ 002 أم لا)
 supabase/004_supervisors.sql قسم المشرفات والمتابعة اليومية بالرموز
 supabase/005_supervisors_challenge.sql الرموز الأساسية وغير الأساسية + رمز التحدي
+supabase/006_roles.sql صلاحية «مشرفة عامة» وتوسيع صلاحية «مشرفة»
 supabase/schema.sql      الجداول والعلاقات والفهارس والدوال وسياسات RLS والإعدادات الأولية
 docs/                    أدلة الإعداد والنشر وتقرير الاختبار
 tests/db_scenarios.sql   اختبار سيناريوهات قاعدة البيانات

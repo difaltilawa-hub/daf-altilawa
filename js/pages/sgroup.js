@@ -1,6 +1,7 @@
 // صفحة مجموعة المشرفة: المتابعة اليومية بالرموز + التقارير (الأسبوعي، الغيابات، نهاية الدورة، اليومي، الناقص) + الإعداد
-import { sb, run, rpc, fetchAll, canEdit, isSupervisor } from '../db.js';
-import { esc, modal, toast, toastError, confirmDialog, arCompare, emptyState, debounce } from '../ui.js';
+import { sb, run, rpc, fetchAll, canEdit, isSupervisor, getFieldOptions, getSettings } from '../db.js';
+import { optionChip } from './teacher.js';
+import { esc, modal, toast, toastError, confirmDialog, arCompare, emptyState, debounce, participationBadge } from '../ui.js';
 import { icon } from '../icons.js';
 import { matchKey, matchEntries } from '../normalize.js';
 
@@ -285,9 +286,9 @@ export async function render(el, { id, query }) {
             <textarea data-names rows="6" placeholder="اسم طالبة في كل سطر" ${ro ? 'disabled' : ''}>${esc(memByPeriod.get(p.id).map(sid => stById.get(sid).full_name).sort(arCompare).join('\n'))}</textarea></div>`).join('')}</div></div>`; }).join('') || emptyState('لم تُضف معلمات بعد', 'users')}
       </div>
       <div class="grid-2" style="margin-top:1.2rem">
-        <div class="card"><div class="card-head"><h2>الطالبات (${R.length})</h2>${canEdit() && G.course_id ? `<button class="btn sm secondary" id="link">${icon('link')} ربط الأسماء بسجل الطالبات</button>` : ''}</div>
-          <div class="muted" style="margin-bottom:.5rem">القائمة تُبنى تلقائيًا من أسماء كل الفترات. فعّلي 🪑 للطالبة التي تريدين ظهور علامة مميزة بجانب اسمها في تقرير الغياب.</div>
-          <div class="sg-roster">${R.map(s => `<label data-seat="${s.id}"><input type="checkbox" ${s.seat_flag ? 'checked' : ''} ${ro ? 'disabled' : ''}> 🪑 <span>${esc(s.full_name)}</span>${s.student_id && !isSupervisor() ? ` <a href="#/student/${s.student_id}" title="سجل الطالبة">${icon('link')}</a>` : ''}</label>`).join('') || '<span class="muted">لا توجد طالبات بعد</span>'}</div></div>
+        <div class="card"><div class="card-head"><h2>الطالبات (${R.length})</h2>${!ro && G.course_id ? `<button class="btn sm secondary" id="link">${icon('link')} ربط الأسماء بسجل الطالبات</button>` : ''}</div>
+          <div class="muted" style="margin-bottom:.5rem">القائمة تُبنى تلقائيًا من أسماء كل الفترات. بعد «ربط الأسماء» يظهر زر «البيانات» لعرض بيانات الطالبة وتقييمها عند المعلمة. فعّلي 🪑 للطالبة التي تريدين ظهور علامة مميزة بجانب اسمها في تقرير الغياب.</div>
+          <div class="sg-roster">${R.map(s => `<label data-seat="${s.id}"><input type="checkbox" ${s.seat_flag ? 'checked' : ''} ${ro ? 'disabled' : ''}> 🪑 <span>${esc(s.full_name)}</span>${s.student_id ? ` <button class="btn sm ghost" data-info="${s.student_id}" title="بيانات الطالبة وتقييمها عند المعلمة">${icon('user')} البيانات</button>` : ''}</label>`).join('') || '<span class="muted">لا توجد طالبات بعد</span>'}</div></div>
         <div class="card"><h2>الدورة</h2>
           <div class="field"><label>عدد أسابيع الدورة</label><input type="number" min="1" max="52" data-g="total_weeks" value="${G.total_weeks}" ${ro ? 'disabled' : ''}></div>
           <div class="field"><label>عدد لقاءات (أيام) كل أسبوع</label><input type="number" min="1" max="7" data-g="sessions_per_week" value="${G.sessions_per_week}" ${ro ? 'disabled' : ''}></div>
@@ -340,8 +341,44 @@ export async function render(el, { id, query }) {
     if (dupNow.length) toast(`تنبيه: ${dupNow.length} من الأسماء موجودة في فترة أخرى أيضًا`, 'warn', 6000);
   }
 
+  async function openStudentInfo(sid) {
+    const [st, enr, ps, ev, fopts, sets] = await Promise.all([
+      run(sb.from('students').select('*').eq('id', sid)).then(r => r[0]),
+      G.course_id ? run(sb.from('v_enrollments').select('*').eq('student_id', sid).eq('course_id', G.course_id)).then(r => r[0]) : null,
+      G.course_id ? run(sb.from('period_students').select('*, teacher_periods(name, time_text, teacher_id, teachers(full_name))').eq('student_id', sid).eq('course_id', G.course_id)).catch(() => []) : [],
+      G.course_id ? run(sb.from('evaluations').select('*').eq('student_id', sid).eq('course_id', G.course_id)).then(r => r[0]).catch(() => null) : null,
+      getFieldOptions().catch(() => []), getSettings()]);
+    if (!st) return toast('لا يمكن عرض بيانات هذه الطالبة', 'warn');
+    const f1 = sets.teacher_field1_name || 'القائمة 1', f2 = sets.teacher_field2_name || 'القائمة 2';
+    const chip = oid => optionChip(fopts.find(o => o.id === oid));
+    const canWrite = canEdit() || isSupervisor();
+    const m = modal({ title: `بيانات الطالبة — ${st.full_name}`, wide: true, body: `
+      <form id="st-f" class="grid-2" style="gap:.6rem">
+        <div class="field"><label>الاسم</label><input name="full_name" required minlength="2" maxlength="120" value="${esc(st.full_name)}" ${canWrite ? '' : 'disabled'}></div>
+        <div class="field"><label>الجوال</label><input name="phone" dir="ltr" maxlength="20" value="${esc(st.phone)}" ${canWrite ? '' : 'disabled'}></div>
+        <div class="field" style="grid-column:1/-1"><label>ملاحظات</label><textarea name="notes" maxlength="2000" ${canWrite ? '' : 'disabled'}>${esc(st.notes)}</textarea></div>
+      </form>
+      ${canWrite ? '<button class="btn sm" id="st-save">حفظ بيانات الطالبة</button>' : ''}
+      <dl class="kv" style="margin-top:1rem"><dt>رقم الطالبة</dt><dd>${st.student_no}</dd>
+        ${enr ? `<dt>المستوى في الدورة</dt><dd>${esc(enr.current_level_name || '—')}</dd><dt>حالة المشاركة</dt><dd>${participationBadge(enr.participation_status)}</dd>` : ''}</dl>
+      <div class="section-title">${icon('user')} عند المعلمة (اطلاع فقط)</div>
+      ${ps.length ? `<div class="table-wrap"><table><thead><tr><th rowspan="2">المعلمة / الفترة</th><th colspan="3">اللقاء الأول</th><th colspan="3">اللقاء الثاني</th></tr>
+        <tr>${[1, 2].map(() => `<th>${esc(f1)}</th><th>${esc(f2)}</th><th>ملاحظات</th>`).join('')}</tr></thead><tbody>
+        ${ps.map(x => `<tr><td>${esc(x.teacher_periods?.teachers?.full_name)} / ${esc(x.teacher_periods?.name)}</td>${['m1', 'm2'].map(k => `<td>${chip(x[k + '_opt1_id'])}</td><td>${chip(x[k + '_opt2_id'])}</td><td>${esc(x[k + '_note'] || '—')}</td>`).join('')}</tr>`).join('')}
+        </tbody></table></div>` : '<div class="muted">لم تُوزَّع على معلمة في هذه الدورة.</div>'}
+      ${ev ? `<div class="section-title">${icon('star')} التقييم</div><dl class="kv"><dt>المقرر</dt><dd>${esc(ev.curriculum || '—')}</dd><dt>حالة التلاوة</dt><dd>${esc(ev.recitation_status || '—')}</dd>
+        <dt>اللحون الجلية</dt><dd>${esc(ev.clear_errors || '—')}</dd><dt>الملاحظات</dt><dd>${esc(ev.notes || '—')}</dd><dt>التوصية</dt><dd>${esc(ev.recommendation || '—')}</dd></dl>` : ''}`, foot: '<button class="btn ghost" data-close>إغلاق</button>' });
+    m.el.querySelector('#st-save')?.addEventListener('click', async () => {
+      const f = m.el.querySelector('#st-f'); if (!f.reportValidity()) return;
+      const phone = f.phone.value.trim();
+      if (phone && !/^[0-9+()\- ]{5,20}$/.test(phone)) return toast('رقم الجوال غير صالح', 'warn');
+      try { await run(sb.from('students').update({ full_name: f.full_name.value.trim().replace(/\s+/g, ' '), phone: phone || null, notes: f.notes.value.trim() || null }).eq('id', sid)); toast('تم حفظ بيانات الطالبة'); m.close(); }
+      catch (e) { toastError(e); }
+    });
+  }
+
   async function linkStudents() {
-    const enr = await fetchAll(() => sb.from('v_enrollments').select('student_id, full_name, student_no').eq('course_id', G.course_id).order('student_id'));
+    const enr = await rpc('sup_course_roster', { p_group: id });
     const R = roster(); const res = matchEntries(R.map(s => ({ name: s.full_name })), enr.map(e => ({ id: e.student_id, full_name: e.full_name })), [], new Set(), { threshold: 0.85 });
     let ok = 0; const miss = [];
     for (let i = 0; i < R.length; i++) {
@@ -430,6 +467,7 @@ export async function render(el, { id, query }) {
         syms = syms.filter(x => x.id !== s.id); marks = marks.filter(m => m.symbol_id !== s.id); acts = acts.filter(a => a.activity_id !== s.id); build(); toast('تم الحذف'); return drawSetup();
       }
       if (b.id === 'link') { b.disabled = true; return await linkStudents(); }
+      if (b.dataset.info) { e.preventDefault(); return await openStudentInfo(b.dataset.info); }
     } catch (err) { toastError(err); try { await load(); drawPane(); } catch {} }
   });
 
