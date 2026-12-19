@@ -387,3 +387,6 @@ td.num, th.num { text-align: center; }
 .sg-switch { display: inline-flex; gap: .4rem; align-items: center; margin-bottom: .5rem; }
 .sg-nonbasic { border-style: dashed; }
 .sg-chl-box select { flex: 0 1 220px; }
+.sg-tline { display: flex; flex-wrap: wrap; gap: .3rem .8rem; margin: .1rem 0 .2rem; font-size: .8rem; }
+.sg-tinfo { background: var(--rose-50); border-radius: 8px; padding: .15rem .5rem; color: var(--grey-pink); }
+.sg-tinfo .badge { font-size: .72rem; }
