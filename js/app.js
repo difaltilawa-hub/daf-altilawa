@@ -16,6 +16,8 @@ const routes = {
   actions: () => import('./pages/actions.js'),
   teachers: () => import('./pages/teachers.js'),
   teacher: () => import('./pages/teacher.js'),
+  supervision: () => import('./pages/supervision.js'),
+  sgroup: () => import('./pages/sgroup.js'),
   reports: () => import('./pages/reports.js'),
   settings: () => import('./pages/settings.js'),
 };
@@ -26,6 +28,7 @@ const NAV = [
   ['courses', 'calendar', 'الدورات'],
   ['import', 'upload', 'استيراد القوائم'],
   ['teachers', 'user', 'المعلمات'],
+  ['supervision', 'flower', 'المشرفات والمتابعة'],
   ['attendance', 'checklist', 'الحضور والإنجاز'],
   ['evaluations', 'star', 'التقييم والمناهج'],
   ['juz', 'book', 'إنجاز الأجزاء'],
@@ -34,6 +37,9 @@ const NAV = [
   null,
   ['settings', 'settings', 'الإعدادات'],
 ];
+
+const SUP_NAV = [['supervision', 'flower', 'مجموعاتي']];
+const navFor = role => role === 'supervisor' ? SUP_NAV : NAV;
 
 const brand = `<div class="brand"><div class="brand-logo">${icon('book')}</div><div><div class="brand-name">دفء التلاوة</div><div class="brand-sub">إدارة الطالبات والدورات</div></div></div>`;
 
@@ -114,7 +120,7 @@ function renderShell() {
   const p = session.profile;
   $('#app').innerHTML = `<div class="layout">
     <aside class="sidebar" id="sidebar">${brand}
-      <nav class="nav" id="nav">${NAV.map(n => n ? `<a href="#/${n[0]}" data-page="${n[0]}">${icon(n[1])}<span>${n[2]}</span></a>` : '<div class="nav-sep"></div>').join('')}</nav>
+      <nav class="nav" id="nav">${navFor(p.role).map(n => n ? `<a href="#/${n[0]}" data-page="${n[0]}">${icon(n[1])}<span>${n[2]}</span></a>` : '<div class="nav-sep"></div>').join('')}</nav>
       <div class="sidebar-foot">
         <div class="user-chip"><div class="avatar">${esc((p.full_name || p.email || '؟').trim()[0] || '؟')}</div>
           <div><div style="font-weight:600">${esc(p.full_name || p.email)}</div><small>${esc(ROLES[p.role])}</small></div></div>
@@ -140,12 +146,14 @@ function toggleSidebar(open) {
 let navToken = 0;
 async function route() {
   if (!session.profile) return;
-  const { page, id, query } = parseHash();
+  let { page, id, query } = parseHash();
+  // المشرفة لا ترى إلا صفحات المتابعة
+  if (session.profile.role === 'supervisor' && !['supervision', 'sgroup'].includes(page)) { page = 'supervision'; id = null; }
   const loaderFn = routes[page] || routes[''];
   const view = $('#view'); if (!view) return;
   document.querySelectorAll('#nav a').forEach(a => {
     const p = a.dataset.page;
-    a.classList.toggle('active', p === page || (p === 'students' && page === 'student') || (p === 'courses' && page === 'course') || (p === 'teachers' && page === 'teacher'));
+    a.classList.toggle('active', p === page || (p === 'students' && page === 'student') || (p === 'courses' && page === 'course') || (p === 'teachers' && page === 'teacher') || (p === 'supervision' && page === 'sgroup'));
   });
   view.innerHTML = loader();
   const token = ++navToken;

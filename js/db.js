@@ -20,7 +20,7 @@ export function arabicError(err) {
     case 'PGRST301': case 'PGRST303': return 'انتهت الجلسة. سجّلي الدخول مرة أخرى.';
   }
   if (['42P01', '42703', 'PGRST204', 'PGRST205', 'PGRST200'].includes(err.code) || /does not exist|Could not find the (table|column)/i.test(msg))
-    return /teacher|period_students|m[12]_(opt|note)/i.test(msg) ? 'قسم المعلمات غير محدَّث في قاعدة البيانات بعد: نفّذي ملف التحديث supabase/003_teachers_meetings.sql في Supabase.' : 'جدول غير موجود في قاعدة البيانات. تأكدي من تنفيذ ملفات SQL في مجلد supabase.';
+    return /sup_/i.test(msg) ? 'قسم المشرفات غير مفعّل في قاعدة البيانات بعد: نفّذي ملف التحديث supabase/004_supervisors.sql في Supabase.' : /teacher|period_students|m[12]_(opt|note)/i.test(msg) ? 'قسم المعلمات غير محدَّث في قاعدة البيانات بعد: نفّذي ملف التحديث supabase/003_teachers_meetings.sql في Supabase.' : 'جدول غير موجود في قاعدة البيانات. تأكدي من تنفيذ ملفات SQL في مجلد supabase.';
   if (/row-level security/i.test(msg)) return 'ليست لديك صلاحية لتنفيذ هذه العملية.';
   if (/JWT expired/i.test(msg)) return 'انتهت الجلسة. سجّلي الدخول مرة أخرى.';
   if (/Invalid login credentials/i.test(msg)) return 'البريد الإلكتروني أو كلمة المرور غير صحيحة.';
@@ -81,3 +81,4 @@ export function currentCourseOf(courses) {
 export const session = { user: null, profile: null };
 export const canEdit = () => ['admin', 'editor'].includes(session.profile?.role);
 export const isAdmin = () => session.profile?.role === 'admin';
+export const isSupervisor = () => session.profile?.role === 'supervisor';
