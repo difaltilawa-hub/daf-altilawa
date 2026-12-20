@@ -127,6 +127,13 @@ export async function render(el, { query }) {
     const next = STATES[(STATES.indexOf(cur) + 1) % STATES.length];
     b.classList.add('saving'); b.disabled = true;
     try { await setState(sid, rid, next); } catch (err) { toastError(err); }
+    // غياب التلاوة يجعل بطاقة نفس اليوم «غياب تابع» تلقائيًا (من قاعدة البيانات) — نحدّث الصف
+    if (reqs.find(x => x.id === rid)?.kind === 'meeting') {
+      try { const rows = await run(sb.from('attendance').select('*').eq('course_id', course.id).eq('student_id', sid));
+        for (const k of [...map.keys()]) if (k.startsWith(sid + '|')) map.delete(k);
+        rows.forEach(x => map.set(x.student_id + '|' + x.requirement_id, x)); } catch {}
+      drawGrid(); return;
+    }
     const tr = b.closest('tr'); const en = enr.find(x => x.student_id === sid); const s = summary(en, visibleReqs());
     const st = stateOf(map.get(sid + '|' + rid));
     b.className = `att-cell ${st}`; b.textContent = SYM[st]; b.disabled = false; b.title = TXT[st];
