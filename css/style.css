@@ -503,3 +503,20 @@ button.badge { border: 0; font: inherit; }
 .att-cell.partial { background: #eef6e9; color: #5b7d3a; border-color: #cfe0bf; }
 .att-cell.followup { background: #f3f0f2; color: var(--grey-pink); border-color: var(--grey-pink-light); }
 .att-cell:disabled:not(.locked) { cursor: default; opacity: 1; }
+
+/* 024: رسائل المديرة */
+.msg-card .msg-list { display: flex; flex-direction: column; gap: .7rem; }
+.msg-item { border: 1px solid var(--grey-pink-light); border-radius: var(--radius-sm); padding: .7rem .9rem; background: #fff; }
+.msg-item.unread { border-color: var(--rose-400); background: var(--rose-50); }
+.msg-item summary { cursor: pointer; list-style: none; }
+.msg-item summary::-webkit-details-marker { display: none; }
+.msg-item[open] summary { margin-bottom: .5rem; }
+.msg-meta { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin-bottom: .4rem; }
+.msg-meta .muted { font-size: .82rem; }
+.msg-title { font-weight: 700; color: var(--rose-800); margin-bottom: .25rem; }
+.msg-body { line-height: 1.8; white-space: normal; }
+.msg-img { display: block; max-width: min(100%, 480px); max-height: 420px; border-radius: 10px; margin: .5rem 0; }
+.msg-file { margin-top: .4rem; }
+.msg-aud { display: flex; flex-wrap: wrap; gap: 1rem; }
+.msg-readers { margin: 0; padding-inline-start: 1.2rem; line-height: 2; }
+.nav a .nav-count { margin-inline-start: auto; background: #d64a6a; color: #fff; border-radius: 999px; font-size: .72rem; min-width: 1.3rem; height: 1.3rem; display: inline-flex; align-items: center; justify-content: center; padding: 0 .35rem; }

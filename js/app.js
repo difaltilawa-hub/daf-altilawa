@@ -89,7 +89,8 @@ async function renderPublic() {
     const { publicHomeHtml } = await import('./pages/dashboard.js');
     const { data, error } = await sb.rpc('public_home'); if (error) throw error;
     if (data?.branding && (data.branding.logo || null) !== LOGO) applyBranding(data.branding.logo || null);
-    const html = publicHomeHtml(data || {});
+    const { publicMessagesHtml } = await import('./messages.js');
+    const html = (await publicMessagesHtml()) + publicHomeHtml(data || {});
     $('#pub').innerHTML = html.trim() ? html : `<div class="card" style="text-align:center"><h2>أهلًا بك في دفء التلاوة</h2></div>`;
   } catch (e) {
     // قبل تنفيذ تحديث 011 تظهر صفحة الدخول مباشرة
@@ -233,6 +234,7 @@ async function boot() {
   if (/^#\/?login/.test(location.hash)) history.replaceState(null, '', '#/');
   renderShell();
   route();
+  if (['supervisor', 'teacher'].includes(session.profile.role)) import('./messages.js').then(m => m.refreshMsgBadge()).catch(() => {});
 }
 
 window.addEventListener('hashchange', () => { if (sb && !session.user) return showAnon(); route(); });

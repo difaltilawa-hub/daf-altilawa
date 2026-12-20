@@ -52,7 +52,10 @@ export async function render(el, { query }) {
     const tid = session.profile?.teacher_id;
     el.innerHTML = `<div class="page-head"><div><h1>الصفحة الرئيسية</h1><div class="sub">أهلًا بك في دفء التلاوة</div></div>
       <div class="actions">${isSupervisor() ? `<a class="btn" href="#/supervision">${icon('flower')} مجموعاتي</a>` : tid ? `<a class="btn" href="#/teacher/${tid}">${icon('user')} صفحتي</a>` : ''}</div></div>
-      ${isTeacher() && !tid ? '<div class="alert warn">لم يُربط حسابك بسجل معلمة بعد. تواصلي مع الإدارة.</div>' : ''}${publicHomeHtml(d)}`;
+      ${isTeacher() && !tid ? '<div class="alert warn">لم يُربط حسابك بسجل معلمة بعد. تواصلي مع الإدارة.</div>' : ''}<div id="inbox"></div><div id="pubmsg"></div>${publicHomeHtml(d)}`;
+    const M = await import('../messages.js');
+    await M.mountInbox(el.querySelector('#inbox'));
+    el.querySelector('#pubmsg').innerHTML = await M.publicMessagesHtml();
     return;
   }
   const courses = await getCourses();
@@ -76,6 +79,7 @@ export async function render(el, { query }) {
       </div>
     </div>
     ${!courses.length ? `<div class="alert">لا توجد دورات بعد. ابدئي بـ <a href="#/courses">إنشاء دورة</a> ثم <a href="#/import">استيراد قائمة الطالبات</a>.</div>` : ''}
+    ${isAdmin() ? '<div id="msg-box"></div>' : ''}
     ${on('announcements') ? announcementsHtml(anns) : ''}
     ${on('quick_links') ? `<div class="quick-links">${QUICK.map(([h, ic, l]) => `<a class="btn secondary" href="#/${h}">${icon(ic)} ${l}</a>`).join('')}</div>` : ''}
     ${on('stats') ? `<div class="stats">
@@ -127,4 +131,5 @@ export async function render(el, { query }) {
       </table></div>
     </div>` : ''}`;
   el.querySelector('#course-sel')?.addEventListener('change', e => { location.hash = `#/?course=${e.target.value}`; });
+  if (isAdmin()) (await import('../messages.js')).mountAdminMessages(el.querySelector('#msg-box'));
 }
