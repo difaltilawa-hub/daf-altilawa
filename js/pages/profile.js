@@ -3,6 +3,7 @@ import { optionChip } from './teacher.js';
 import { esc, fmtDate, fmtDateTime, pct, generalBadge, participationBadge, courseBadge, emptyState, badge } from '../ui.js';
 import { icon } from '../icons.js';
 import { ACTION_TYPES, TEST_RESULTS, juzLabel } from '../constants.js';
+import { juzChips, juzShort, openCertFile } from '../juzpick.js';
 import { openStudentForm, openEnrollForm, openLevelChange, openStatusChange, tagButtons, bindTagEvents, notesBlock, bindNoteEvents } from '../components.js';
 
 export async function render(el, { id }) {
@@ -22,6 +23,9 @@ export async function render(el, { id }) {
   ]);
   enr.sort((a, b) => (a.start_date || a.enrolled_on || '').localeCompare(b.start_date || b.enrolled_on || '') || a.course_no - b.course_no);
 
+  // ملفات الشهادات (تحديث 014) — بدون محتوى الملف
+  const cfiles = new Map((await run(sb.from('certificate_files').select('certificate_id, file_name').eq('student_id', id)).catch(() => [])).map(f => [f.certificate_id, f]));
+  const failedJuz = new Set(juzT.filter(t => t.result === 'failed').map(t => t.juz_no));
   const doneJuz = new Set(juzP.filter(j => j.completed).map(j => j.juz_no));
   const passedJuz = new Set(juzT.filter(t => t.result === 'passed').map(t => t.juz_no));
   const certJuz = new Set(certs.filter(c => c.issued).map(c => c.juz_no));
@@ -54,6 +58,13 @@ export async function render(el, { id }) {
         </div>
         <div class="juz-grid">${Array.from({ length: 30 }, (_, i) => i + 1).map(n => `<div class="juz-box ${passedJuz.has(n) ? 'passed' : doneJuz.has(n) ? 'done' : ''}" title="${esc(juzLabel(n))}${doneJuz.has(n) ? ' — أتمّته' : ''}${passedJuz.has(n) ? ' — اجتازت الاختبار' : ''}${certJuz.has(n) ? ' — صدرت الشهادة' : ''}">${n}${certJuz.has(n) ? '★' : ''}</div>`).join('')}</div>
         <div class="legend" style="margin-top:.5rem"><span><span class="juz-box done" style="padding:0 .4rem">ن</span> أتمّت الجزء</span><span><span class="juz-box passed" style="padding:0 .4rem">ن</span> اجتازت الاختبار</span><span>★ صدرت الشهادة</span></div>
+        <div class="jz-summary">
+          <div><b>الأجزاء المنجزة:</b> ${juzChips(doneJuz)}</div>
+          <div><b>اجتازت الاختبار:</b> ${juzChips(passedJuz, 'ok')}</div>
+          <div><b>لم تجتز الاختبار:</b> ${juzChips(failedJuz, 'err')}</div>
+          <div><b>الشهادات:</b> ${juzChips(certJuz, 'info')}</div>
+          ${cfiles.size ? `<div><b>ملفات الشهادات:</b> ${certs.filter(c => cfiles.has(c.id)).sort((a, b) => a.juz_no - b.juz_no).map(c => `<button type="button" class="badge info clickable" data-cfile="${c.id}" title="${esc(cfiles.get(c.id).file_name)}">📄 شهادة الجزء ${esc(juzShort(c.juz_no))}</button>`).join(' ')}</div>` : ''}
+        </div>
       </div>
     </div>
     <div class="card"><div class="card-head"><h2>الدورات التي شاركت فيها <small class="muted">(مرتبة زمنيًا — اضغطي على الدورة لعرض تفاصيلها)</small></h2></div>
@@ -72,6 +83,7 @@ export async function render(el, { id }) {
         <div class="t-date">${fmtDate(a.action_date)}${a.note ? ` · ${esc(a.note)}` : ''}</div></li>`).join('')}</ul>` : emptyState('لا توجد إجراءات', 'history')}
     </div>`;
 
+  if (!window.__cfBound) { window.__cfBound = true; document.addEventListener('click', e => { const b = e.target.closest('[data-cfile]'); if (b && location.hash.startsWith('#/student/')) openCertFile(b.dataset.cfile); }); }
   el.querySelector('#edit')?.addEventListener('click', () => openStudentForm(st, () => render(el, { id })));
   el.querySelector('#enroll-course')?.addEventListener('change', e => {
     const c = courses.find(x => x.id === e.target.value); e.target.value = '';
@@ -163,7 +175,7 @@ export async function render(el, { id }) {
         ${juzNos.map(n => { const p = jp.find(x => x.juz_no === n), t = jt.find(x => x.juz_no === n), c = jc.find(x => x.juz_no === n);
           return `<tr><td>${esc(juzLabel(n))}</td><td>${p?.completed ? `<span class="badge ok">أتمّته</span> ${fmtDate(p.completed_on)}` : '<span class="badge grey">لم تُتمّه</span>'}</td>
           <td>${t ? `${badge(TEST_RESULTS, t.result)} ${t.tested_on ? fmtDate(t.tested_on) : ''} ${t.score ? '· ' + esc(t.score) : ''}` : '<span class="badge grey">لم تختبر</span>'}</td>
-          <td>${c?.issued ? `<span class="badge ok">صدرت</span> ${fmtDate(c.issued_on)}` : '<span class="badge grey">لم تصدر</span>'}</td>
+          <td>${c?.issued ? `<span class="badge ok">صدرت</span> ${fmtDate(c.issued_on)}${cfiles.has(c.id) ? ` <button type="button" class="badge info clickable" data-cfile="${c.id}">📄 عرض الشهادة</button>` : ''}` : '<span class="badge grey">لم تصدر</span>'}</td>
           <td>${esc([p?.notes, t?.notes, c?.notes].filter(Boolean).join(' | ') || '—')}</td></tr>`; }).join('')}
       </tbody></table></div>` : '<div class="muted">لا توجد سجلات أجزاء في هذه الدورة. <a href="#/juz?course=' + cid + '">تسجيل إنجاز</a></div>'}
       <div class="section-title">${icon('history')} إجراءات هذه الدورة</div>

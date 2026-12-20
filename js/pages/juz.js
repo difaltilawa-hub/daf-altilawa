@@ -1,5 +1,6 @@
-import { sb, run, fetchAll, getCourses, currentCourseOf, canEdit } from '../db.js';
-import { esc, options, emptyState, toast, toastError, arCompare, debounce, today, fmtDate, badge } from '../ui.js';
+import { sb, run, fetchAll, getCourses, currentCourseOf, canEdit, isAdmin } from '../db.js';
+import { juzMulti, juzChips, checkedJuz, bindJuzMulti, uploadCertModal, openCertFile, juzShort } from '../juzpick.js';
+import { esc, options, emptyState, toast, toastError, arCompare, debounce, today, fmtDate, badge, confirmDialog } from '../ui.js';
 import { icon } from '../icons.js';
 import { TEST_RESULTS, juzLabel } from '../constants.js';
 import { normalizeName } from '../normalize.js';
@@ -10,7 +11,7 @@ export async function render(el, { query }) {
   const courses = await getCourses();
   if (!courses.length) { el.innerHTML = `<div class="alert">لا توجد دورات بعد.</div>`; return; }
   const course = courses.find(c => c.id === query.course) || currentCourseOf(courses);
-  let enr, prog, tests, certs;
+  let enr, prog, tests, certs, files = new Map(), teachersById = new Map();
   const load = async () => {
     [enr, prog, tests, certs] = await Promise.all([
       fetchAll(() => sb.from('v_enrollments').select('student_id, full_name, student_no, participation_status, current_level_name').eq('course_id', course.id)),
@@ -18,6 +19,12 @@ export async function render(el, { query }) {
       fetchAll(() => sb.from('juz_tests').select('*').eq('course_id', course.id)),
       fetchAll(() => sb.from('certificates').select('*').eq('course_id', course.id)),
     ]);
+    // ملفات الشهادات (بدون محتوى الملف) + أسماء المعلمات اللواتي سجّلن الإنجاز
+    files = new Map();
+    const cids = certs.map(c => c.id);
+    for (let i = 0; i < cids.length; i += 150) for (const f of await fetchAll(() => sb.from('certificate_files').select('certificate_id, file_name').in('certificate_id', cids.slice(i, i + 150))).catch(() => [])) files.set(f.certificate_id, f);
+    const tids = [...new Set(prog.map(p => p.teacher_id).filter(Boolean))];
+    teachersById = new Map(tids.length ? (await run(sb.from('teachers').select('id, full_name').in('id', tids)).catch(() => [])).map(t => [t.id, t.full_name]) : []);
     enr.sort((a, b) => arCompare(a.full_name, b.full_name));
   };
   await load();
@@ -80,19 +87,58 @@ export async function render(el, { query }) {
         : `<tr><td colspan="10">${emptyState('لا توجد طالبات مطابقة')}</td></tr>`}</tbody></table></div>`;
   }
 
+  // ملخص الدورة: صف لكل طالبة، وأربع قوائم متعددة الاختيار
+  const K = {
+    done: { label: 'الأجزاء المنجزة', cls: '', get: sid => prog.filter(x => x.student_id === sid && x.completed).map(x => x.juz_no) },
+    passed: { label: 'اجتازت الاختبار', cls: 'ok', get: sid => tests.filter(x => x.student_id === sid && x.result === 'passed').map(x => x.juz_no) },
+    failed: { label: 'لم تجتز الاختبار', cls: 'err', get: sid => tests.filter(x => x.student_id === sid && x.result === 'failed').map(x => x.juz_no) },
+    cert: { label: 'الشهادة', cls: 'info', get: sid => certs.filter(x => x.student_id === sid && x.issued).map(x => x.juz_no) },
+  };
   function drawSummary() {
     const q = normalizeName(state.q);
     const list = enr.filter(e => !q || normalizeName(e.full_name).includes(q));
-    el.querySelector('#body').innerHTML = `<div class="alert">اختاري جزءًا من القائمة لتسجيل الإتمام والاختبار والشهادة. يعرض الجدول التالي ملخص إنجازات كل طالبة في هذه الدورة.</div>
-      <div class="table-wrap"><table><thead><tr><th>الطالبة</th><th>الأجزاء المنجزة</th><th>اجتازت اختبار</th><th>لم تجتز</th><th>الشهادات</th></tr></thead><tbody>
-      ${list.length ? list.map(e => { const P = prog.filter(x => x.student_id === e.student_id && x.completed).map(x => x.juz_no).sort((a, b) => a - b);
-        const T = tests.filter(x => x.student_id === e.student_id); const C = certs.filter(x => x.student_id === e.student_id && x.issued).map(x => x.juz_no);
-        return `<tr><td><a href="#/student/${e.student_id}">${esc(e.full_name)}</a></td><td>${P.length ? P.map(n => `<span class="badge">${n}</span>`).join(' ') : '—'}</td>
-          <td>${T.filter(x => x.result === 'passed').map(x => `<span class="badge ok">${x.juz_no}</span>`).join(' ') || '—'}</td>
-          <td>${T.filter(x => x.result === 'failed').map(x => `<span class="badge err">${x.juz_no}</span>`).join(' ') || '—'}</td>
-          <td>${C.map(n => `<span class="badge info">${n}</span>`).join(' ') || '—'}</td></tr>`; }).join('') : `<tr><td colspan="5">${emptyState('لا توجد طالبات')}</td></tr>`}
+    const ed = canEdit();
+    const certCell = e => {
+      const mine = certs.filter(x => x.student_id === e.student_id && x.issued && files.has(x.id));
+      const fl = mine.length ? `<div class="jz-files">${mine.sort((a, b) => a.juz_no - b.juz_no).map(c => `<button type="button" class="badge info clickable" data-cfile="${c.id}" title="فتح ملف شهادة ${esc(juzLabel(c.juz_no))}">📄 ${esc(juzShort(c.juz_no))}</button>`).join(' ')}</div>` : '';
+      return `${juzMulti('cert', K.cert.get(e.student_id), { cls: 'info', disabled: !ed, label: 'الشهادة — ' + e.full_name })}${fl}${ed ? `<button type="button" class="btn sm ghost" data-upcert style="margin-top:.3rem">📎 رفع شهادة</button>` : ''}`;
+    };
+    const doneTitle = sid => prog.filter(x => x.student_id === sid && x.completed && x.teacher_id).map(x => `${juzShort(x.juz_no)}: ${teachersById.get(x.teacher_id) || 'معلمة'}`).join('، ');
+    el.querySelector('#body').innerHTML = `<div class="alert">اضغطي على أي خانة لتفتح قائمة الأجزاء، واختاري أكثر من جزء، ثم «حفظ». الأجزاء المختارة تظهر هنا وفي صفحة الطالبة. لتفاصيل جزء واحد (التواريخ والدرجة) اختاريه من قائمة «الجزء» بالأعلى.</div>
+      <div class="table-wrap jz-table"><table><thead><tr><th>الطالبة</th><th>الأجزاء المنجزة</th><th>اجتازت الاختبار</th><th>لم تجتز الاختبار</th><th>الشهادة</th></tr></thead><tbody>
+      ${list.length ? list.map(e => { const dt = doneTitle(e.student_id);
+        return `<tr data-sid="${e.student_id}"><td style="min-width:140px"><a href="#/student/${e.student_id}">${esc(e.full_name)}</a>${e.participation_status === 'withdrawn' ? ' <span class="badge err">منسحبة</span>' : ''}</td>
+          <td ${dt ? `title="سجّلته المعلمة — ${esc(dt)}"` : ''}>${juzMulti('done', K.done.get(e.student_id), { disabled: !ed, label: 'الأجزاء المنجزة — ' + e.full_name })}${dt ? '<div class="muted" style="font-size:.75rem">👩‍🏫 بعضها سجّلته المعلمة</div>' : ''}</td>
+          <td>${juzMulti('passed', K.passed.get(e.student_id), { cls: 'ok', disabled: !ed, label: 'اجتازت الاختبار — ' + e.full_name })}</td>
+          <td>${juzMulti('failed', K.failed.get(e.student_id), { cls: 'err', disabled: !ed, label: 'لم تجتز الاختبار — ' + e.full_name })}</td>
+          <td>${certCell(e)}</td></tr>`; }).join('') : `<tr><td colspan="5">${emptyState('لا توجد طالبات')}</td></tr>`}
       </tbody></table></div>`;
   }
+
+  // حفظ الاختيار المتعدد: الإضافات والحذف
+  async function saveMulti(sid, kind, want) {
+    const cur = new Set(K[kind].get(sid));
+    const add = [...want].filter(n => !cur.has(n)), del = [...cur].filter(n => !want.has(n));
+    if (!add.length && !del.length) return false;
+    const base = n => ({ student_id: sid, course_id: course.id, juz_no: n });
+    const admin = isAdmin();
+    if (kind === 'done') {
+      if (add.length) await run(sb.from('juz_progress').upsert(add.map(n => ({ ...base(n), completed: true, completed_on: find(prog, sid, n)?.completed_on || today() })), { onConflict: 'student_id,course_id,juz_no' }));
+      for (const n of del) { const p = find(prog, sid, n); if (admin) await run(sb.from('juz_progress').delete().eq('id', p.id)); else await run(sb.from('juz_progress').update({ completed: false, completed_on: null }).eq('id', p.id)); }
+    } else if (kind === 'passed' || kind === 'failed') {
+      const r = kind;
+      if (add.length) await run(sb.from('juz_tests').upsert(add.map(n => { const t = find(tests, sid, n); return { ...base(n), result: r, tested_on: t?.tested_on || today(), score: t?.score || null }; }), { onConflict: 'student_id,course_id,juz_no' }));
+      for (const n of del) { const t = find(tests, sid, n); if (!t || t.result !== r) continue; if (admin && !t.score && !t.notes) await run(sb.from('juz_tests').delete().eq('id', t.id)); else await run(sb.from('juz_tests').update({ result: 'not_tested', tested_on: null }).eq('id', t.id)); }
+    } else if (kind === 'cert') {
+      const withFile = del.filter(n => files.has(find(certs, sid, n)?.id));
+      if (withFile.length && !await confirmDialog(`الشهادة ${withFile.map(juzShort).join('، ')} فيها ملف مرفوع، وسيُحذف الملف. متابعة؟`, { danger: true, confirmText: 'حذف' })) return false;
+      if (add.length) await run(sb.from('certificates').upsert(add.map(n => ({ ...base(n), issued: true, issued_on: today() })), { onConflict: 'student_id,course_id,juz_no' }));
+      for (const n of del) { const c = find(certs, sid, n); if (files.has(c.id)) await run(sb.from('certificate_files').delete().eq('certificate_id', c.id)); if (admin) await run(sb.from('certificates').delete().eq('id', c.id)); else await run(sb.from('certificates').update({ issued: false, issued_on: null }).eq('id', c.id)); }
+    }
+    // تنبيه: اجتياز ورسوب لنفس الجزء لا يجتمعان (upsert يستبدل النتيجة)
+    return true;
+  }
+
   const draw = () => { drawStats(); state.juz ? drawJuz() : drawSummary(); el.querySelector('#filter').disabled = !state.juz; };
   draw();
 
@@ -101,6 +147,17 @@ export async function render(el, { query }) {
   el.querySelector('#filter').addEventListener('change', e => { state.filter = e.target.value; draw(); });
   el.querySelector('#q').addEventListener('input', debounce(e => { state.q = e.target.value; draw(); }));
 
+  bindJuzMulti(el.querySelector('#body'));
+  el.querySelector('#body').addEventListener('click', async e => {
+    const cf = e.target.closest('[data-cfile]'); if (cf) return openCertFile(cf.dataset.cfile);
+    const up = e.target.closest('[data-upcert]');
+    if (up) { const sid = up.closest('tr').dataset.sid; return uploadCertModal({ student: enr.find(x => x.student_id === sid), courseId: course.id, certs: certs.filter(c => c.student_id === sid), files, onSaved: async () => { await load(); draw(); } }); }
+    const ms = e.target.closest('[data-msave]'); if (!ms) return;
+    const d = ms.closest('details.jz-ms'); const sid = d.closest('tr').dataset.sid; const kind = d.dataset.k;
+    ms.disabled = true;
+    try { const changed = await saveMulti(sid, kind, checkedJuz(d, 'jz-' + kind)); d.open = false; if (changed) { await load(); toast('تم الحفظ'); } draw(); }
+    catch (err) { toastError(err); ms.disabled = false; }
+  });
   el.querySelector('#body').addEventListener('change', e => {
     const tr = e.target.closest('tr[data-sid]'); if (!tr) return;
     const f = n => tr.querySelector(`[name=${n}]`);

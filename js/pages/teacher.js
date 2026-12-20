@@ -1,3 +1,4 @@
+import { juzChips, juzDoneModal } from '../juzpick.js';
 import { sb, run, fetchAll, getCourses, getFieldOptions, getSettings, getLevels, currentCourseOf, canEdit, isAdmin, isSupervisor, isTeacher, invalidate } from '../db.js';
 import { openLevelChange } from '../components.js';
 import { esc, options, emptyState, formModal, modal, toast, toastError, confirmDialog, arCompare, debounce, participationBadge } from '../ui.js';
@@ -28,7 +29,7 @@ export async function render(el, { id, query }) {
   const opts1 = allOpts.filter(o => o.field_no === 1), opts2 = allOpts.filter(o => o.field_no === 2);
   const ro = !canEdit();
   const canEval = canEdit() || isTeacher(); // المعلمة تقيّم طالباتها فقط، ولا تدير الفترات
-  let periods = [], rows = [], enr = [], courseAssign = [], blocks = new Map(), evals = new Map();
+  let periods = [], rows = [], enr = [], courseAssign = [], blocks = new Map(), evals = new Map(), juzP = [];
   // أسابيع الدورة: لكل أسبوع لقاءان. الأسبوع الافتراضي = الأسبوع الحالي حسب تاريخ بداية الدورة
   const WEEKS = Math.max(1, course.weeks_count || 5);
   const weekNow = () => { if (!course.start_date) return 1; const d = Math.floor((Date.now() - new Date(course.start_date + 'T00:00:00').getTime()) / 864e5); return Math.min(WEEKS, Math.max(1, Math.floor(d / 7) + 1)); };
@@ -55,6 +56,8 @@ export async function render(el, { id, query }) {
     // الطالبات الموقوفات عن التصحيح (بطاقة غير منجزة لم تُعوَّض عند المشرفة)
     blocks = new Map();
     try { for (const b of await run(sb.rpc('card_blocks', { p_course: course.id }))) if (!blocks.has(b.student_id)) blocks.set(b.student_id, b); } catch { /* قبل تحديث 012 */ }
+    // الأجزاء المنجزة لطالبات الدورة (تحديث 014)
+    juzP = await fetchAll(() => sb.from('juz_progress').select('student_id, juz_no, completed, teacher_id').eq('course_id', course.id)).catch(() => []);
     courseAssign = await fetchAll(() => sb.from('period_students').select('id, student_id, period_id, teacher_periods(name, teacher_id, teachers(full_name))').eq('course_id', course.id));
     if (state.period && !periods.some(p => p.id === state.period)) state.period = '';
     if (!state.period && periods.length) state.period = periods[0].id;
@@ -105,7 +108,7 @@ export async function render(el, { id, query }) {
           <tr>${M.map(() => `<th style="border-inline-start:2px solid var(--rose-200)">${esc(f1)}</th><th>${esc(f2)}</th><th>ملاحظات</th>`).join('')}</tr></thead>
         <tbody>${list.length ? list.map((r, i) => { const e = enrOf(r.student_id); return `<tr data-row="${r.id}">
           <td class="num muted">${i + 1}</td>
-          <td style="min-width:115px">${isSupervisor() || isTeacher() ? `<b>${esc(e.full_name)}</b>` : `<a href="#/student/${r.student_id}">${esc(e.full_name)}</a>`}${e.participation_status === 'withdrawn' ? ' <span class="badge err">منسحبة</span>' : ''}${dupNote(r)}${(b => b && (lockedMeeting(r, 1) || lockedMeeting(r, 2)) ? `<div class="badge err tp-block" title="${esc(b.group_name)}">🚫 لا تدخل التصحيح — لم تنجز بطاقة الأسبوع ${b.week_no} اللقاء ${b.day_no} (${esc(b.emoji)} ${esc(b.label)}) حتى تعوّض</div>` : '')(blocks.get(r.student_id))}</td>
+          <td style="min-width:115px">${isSupervisor() || isTeacher() ? `<b>${esc(e.full_name)}</b>` : `<a href="#/student/${r.student_id}">${esc(e.full_name)}</a>`}${e.participation_status === 'withdrawn' ? ' <span class="badge err">منسحبة</span>' : ''}${dupNote(r)}${(d => d.length ? `<div class="tp-juz" title="الأجزاء المنجزة">📖 ${juzChips(d)}</div>` : '')(juzP.filter(j => j.student_id === r.student_id && j.completed).map(j => j.juz_no))}${(b => b && (lockedMeeting(r, 1) || lockedMeeting(r, 2)) ? `<div class="badge err tp-block" title="${esc(b.group_name)}">🚫 لا تدخل التصحيح — لم تنجز بطاقة الأسبوع ${b.week_no} اللقاء ${b.day_no} (${esc(b.emoji)} ${esc(b.label)}) حتى تعوّض</div>` : '')(blocks.get(r.student_id))}</td>
           ${all ? `<td>${esc(periods.find(x => x.id === r.period_id)?.name)}</td>` : ''}
           <td>${ro ? esc(e.current_level_name || '—') : `<select class="inline-input" data-level>${options(levels.filter(l => l.is_active || l.id === e.current_level_id), e.current_level_id, { empty: e.current_level_id ? null : '—' })}</select>`}</td>
           ${M.map(([m], mi) => { const lk = !canEval || lockedMeeting(r, mi + 1), v = ev(r); return `<td style="border-inline-start:2px solid var(--rose-100)" ${lockedMeeting(r, mi + 1) ? 'class="tp-locked" title="مقفل حتى تعوّض البطاقة"' : ''}>${colorSelect(opts1, v[m + '_opt1_id'], `data-f="${m}_opt1_id"`, lk)}</td>
@@ -130,6 +133,7 @@ export async function render(el, { id, query }) {
       <div class="sub">صفحة المعلمة — اختاري الدورة ثم الفترة لعرض طالباتها</div></div>
       <div class="actions"><select id="course" style="width:auto">${options([...courses].reverse(), course.id)}</select>
         ${ro ? '' : `<button class="btn" id="add-p">${icon('plus')} إضافة فترة</button><button class="btn ghost" id="edit-t">${icon('edit')} بيانات المعلمة</button>`}
+        ${canEval ? `<button class="btn" id="juz-done">📖 إنجاز جزء</button>` : ''}
         <button class="btn ghost" id="exp">${icon('download')} تصدير</button><button class="btn ghost" onclick="window.print()">${icon('printer')} طباعة</button></div></div>
     <div class="print-title"><h2>${esc(teacher.full_name)} — ${esc(course.name)}</h2></div>
     <div class="card">
@@ -144,6 +148,12 @@ export async function render(el, { id, query }) {
     </div>`;
   drawPeriods(); drawTable();
 
+  el.querySelector('#juz-done')?.addEventListener('click', () => {
+    const sids = [...new Set(rows.map(r => r.student_id))];
+    const students = sids.map(sid => ({ student_id: sid, full_name: enrOf(sid).full_name || '—' })).sort((a, b) => arCompare(a.full_name, b.full_name));
+    if (!students.length) return toast('لا توجد طالبات في فترات هذه المعلمة', 'warn');
+    juzDoneModal({ students, courseId: course.id, teacherId: id, progress: juzP, onSaved: refresh });
+  });
   el.querySelector('#course').addEventListener('change', e => { location.hash = `#/teacher/${id}?course=${e.target.value}`; });
   el.querySelector('#periods').addEventListener('click', e => { const b = e.target.closest('[data-period]'); if (!b) return; state.period = b.dataset.period; drawPeriods(); drawTable(); });
   el.querySelector('#q').addEventListener('input', debounce(e => { state.q = e.target.value; drawTable(); }));
