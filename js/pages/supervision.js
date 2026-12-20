@@ -2,6 +2,8 @@
 import { sb, run, rpc, canEdit, isAdmin, isSupervisor, getCourses } from '../db.js';
 import { esc, emptyState, formModal, toast, toastError, confirmDialog, options } from '../ui.js';
 import { icon } from '../icons.js';
+import { avatarHtml } from '../imagepick.js';
+import { announcementsHtml, loadAnnouncements } from './dashboard.js';
 
 async function supervisorsList() {
   const rows = await run(sb.from('profiles').select('id, email, full_name, role, is_active').eq('role', 'supervisor'));
@@ -42,11 +44,15 @@ export async function openGroupForm(g, groups, onSaved) {
 
 export async function render(el) {
   let groups = await rpc('sup_my_groups');
+  let icons = new Map();
+  try { icons = new Map((await run(sb.from('sup_groups').select('id, icon'))).map(r => [r.id, r.icon])); } catch { /* قبل تحديث 010 */ }
+  const anns = isSupervisor() ? await loadAnnouncements() : [];
   const draw = () => {
     if (isSupervisor()) {
       el.innerHTML = `<div class="page-head"><div><h1>مجموعاتي</h1><div class="sub">اختاري المجموعة لفتح المتابعة</div></div></div>
+        ${announcementsHtml(anns)}
         ${groups.length ? `<div class="sg-home">${groups.filter(g => g.is_active).map(g => `<a class="sg-card" href="#/sgroup/${g.id}">
-          <span class="sg-card-icon">${icon('flower')}</span><b>${esc(g.name)}</b><small>${esc(g.course_name || '')}${g.course_name ? ' · ' : ''}${g.students_count} طالبة</small></a>`).join('')}</div>`
+          <span class="sg-card-icon">${icons.get(g.id) ? avatarHtml(icons.get(g.id), g.name, 44) : icon('flower')}</span><b>${esc(g.name)}</b><small>${esc(g.course_name || '')}${g.course_name ? ' · ' : ''}${g.students_count} طالبة</small></a>`).join('')}</div>`
           : emptyState('لم تُضَف لأي مجموعة بعد. تواصلي مع المديرة لإضافتك.', 'flower')}`;
       return;
     }
@@ -55,7 +61,7 @@ export async function render(el) {
       <div class="card"><div class="table-wrap"><table>
         <thead><tr><th>المجموعة</th><th>الدورة</th><th>المشرفات</th><th class="num">الطالبات</th><th class="num">الأسابيع × اللقاءات</th><th>الحالة</th><th></th></tr></thead>
         <tbody>${groups.length ? groups.map(g => `<tr data-id="${g.id}" ${g.is_active ? '' : 'style="opacity:.6"'}>
-          <td><a href="#/sgroup/${g.id}"><b>${esc(g.name)}</b></a></td><td>${esc(g.course_name || '—')}</td><td>${esc(g.members || '—')}</td>
+          <td>${avatarHtml(icons.get(g.id) || '🌸', g.name, 28)} <a href="#/sgroup/${g.id}"><b>${esc(g.name)}</b></a></td><td>${esc(g.course_name || '—')}</td><td>${esc(g.members || '—')}</td>
           <td class="num">${g.students_count}</td><td class="num">${g.total_weeks} × ${g.sessions_per_week}</td>
           <td>${g.is_active ? '<span class="badge ok">نشطة</span>' : '<span class="badge grey">مؤرشفة</span>'}</td>
           <td style="white-space:nowrap"><a class="btn sm secondary" href="#/sgroup/${g.id}">فتح المتابعة</a>

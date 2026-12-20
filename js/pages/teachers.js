@@ -1,6 +1,7 @@
 import { sb, run, canEdit, isAdmin } from '../db.js';
 import { esc, emptyState, formModal, toast, toastError, confirmDialog, arCompare } from '../ui.js';
 import { icon } from '../icons.js';
+import { avatarHtml } from '../imagepick.js';
 
 export function openTeacherForm(t, onSaved) {
   const v = t || {};
@@ -31,7 +32,7 @@ export async function render(el) {
           const periods = t.teacher_periods || [];
           const studs = periods.reduce((a, p) => a + (p.period_students?.[0]?.count || 0), 0);
           return `<tr data-id="${t.id}" ${t.is_active ? '' : 'style="opacity:.6"'}>
-            <td><a href="#/teacher/${t.id}"><b>${esc(t.full_name)}</b></a>${t.notes ? `<br><small>${esc(t.notes)}</small>` : ''}</td>
+            <td>${avatarHtml(t.avatar, t.full_name, 30)} <a href="#/teacher/${t.id}"><b>${esc(t.full_name)}</b></a>${t.notes ? `<br><small>${esc(t.notes)}</small>` : ''}</td>
             <td dir="ltr" style="text-align:end">${esc(t.phone || '—')}</td><td class="num">${periods.length}</td><td class="num">${studs}</td>
             <td>${t.is_active ? '<span class="badge ok">نشطة</span>' : '<span class="badge grey">موقوفة</span>'}</td>
             <td style="white-space:nowrap"><a class="btn sm secondary" href="#/teacher/${t.id}">صفحة المعلمة</a>

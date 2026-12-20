@@ -1,6 +1,7 @@
 // صفحة مجموعة المشرفة: المتابعة اليومية بالرموز + التقارير (الأسبوعي، الغيابات، نهاية الدورة، اليومي، الناقص) + الإعداد
 import { sb, run, rpc, fetchAll, canEdit, isAdmin, isSupervisor, getFieldOptions, getSettings, invalidate } from '../db.js';
 import { RS_KEY, rsMerge, sameActivity } from '../supreport.js';
+import { avatarHtml, iconPicker } from '../imagepick.js';
 import { optionChip } from './teacher.js';
 import { esc, modal, toast, toastError, confirmDialog, arCompare, emptyState, debounce, participationBadge } from '../ui.js';
 import { icon } from '../icons.js';
@@ -129,7 +130,7 @@ export async function render(el, { id, query }) {
     const W = G.total_weeks || 1;
     if (nav.week > W || nav.week < 1) nav.week = 1;
     if (nav.day > spw() || nav.day < 1) nav.day = 1;
-    root.innerHTML = `<div class="page-head"><div><h1>${esc(G.name)}</h1><div class="sub">${courseName ? esc(courseName) + ' · ' : ''}${roster().length} طالبة · ${W} أسابيع × ${spw()} لقاء${ro ? ' · عرض فقط' : ''}</div></div>
+    root.innerHTML = `<div class="page-head"><div><h1>${ro ? avatarHtml(G.icon || '🌸', G.name, 40) : `<button class="av-btn" id="g-icon" title="تغيير أيقونة المجموعة" style="background:none;border:0;padding:0;cursor:pointer">${avatarHtml(G.icon || '🌸', G.name, 40)}</button>`} ${esc(G.name)}</h1><div class="sub">${courseName ? esc(courseName) + ' · ' : ''}${roster().length} طالبة · ${W} أسابيع × ${spw()} لقاء${ro ? ' · عرض فقط' : ''}</div></div>
         <div class="actions"><button class="btn secondary" id="daily">📄 التقرير اليومي</button><button class="btn secondary" id="incomplete">⏸️ الناقص اليوم</button>
         <a class="btn ghost" href="#/supervision">${isSupervisor() ? 'مجموعاتي' : 'كل المجموعات'}</a></div></div>
       <div class="sg-bar"><div class="sg-weeks"><span class="muted">الأسبوع</span>${Array.from({ length: W }, (_, i) => `<button class="sg-chip ${i + 1 === nav.week ? 'active' : ''}" data-week="${i + 1}">${i + 1}</button>`).join('')}</div>
@@ -446,6 +447,9 @@ export async function render(el, { id, query }) {
       if (b.dataset.view) { nav.view = b.dataset.view; saveNav(); return drawTrack(); }
       if (b.dataset.tid && b.closest('.sg-ttabs')) { nav.tid = b.dataset.tid; nav.pid = null; saveNav(); return drawTrack(); }
       if (b.dataset.pid && b.closest('.sg-ptabs')) { nav.pid = b.dataset.pid; saveNav(); return drawTrack(); }
+      if (b.id === 'g-icon') return iconPicker({ title: 'أيقونة المجموعة', current: G.icon, name: G.name, onSave: async v => {
+        await run(sb.from('sup_groups').update({ icon: v }).eq('id', id)); G.icon = v; b.innerHTML = avatarHtml(v || '🌸', G.name, 40); toast('تم حفظ أيقونة المجموعة');
+      } });
       if (b.id === 'daily') return openDaily();
       if (b.id === 'incomplete') return openIncomplete();
       if (b.hasAttribute('data-copy')) return copyText(b.closest('.sg-out').querySelector('textarea').value);

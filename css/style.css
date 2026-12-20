@@ -390,3 +390,30 @@ td.num, th.num { text-align: center; }
 .sg-tline { display: flex; flex-wrap: wrap; gap: .3rem .8rem; margin: .1rem 0 .2rem; font-size: .8rem; }
 .sg-tinfo { background: var(--rose-50); border-radius: 8px; padding: .15rem .5rem; color: var(--grey-pink); }
 .sg-tinfo .badge { font-size: .72rem; }
+
+/* ---------- تحديث 010: الأيقونات والصفحة الرئيسية ---------- */
+.av { display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; overflow: hidden; flex-shrink: 0;
+  background: var(--rose-200); color: var(--rose-800); font-weight: 700; vertical-align: middle; line-height: 1; }
+.av.emo { background: var(--rose-50, #fff5f8); }
+.av img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.brand-logo img { width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
+.brand-logo .emo-logo { font-size: 1.5rem; line-height: 1; }
+.auth-card .brand-logo .emo-logo { font-size: 2rem; }
+.user-chip button.av-btn { background: none; border: 0; padding: 0; cursor: pointer; border-radius: 50%; }
+.user-chip button.av-btn:focus-visible { outline: 2px solid var(--rose-600, #b04a72); outline-offset: 2px; }
+.ip-quick { display: flex; flex-wrap: wrap; gap: .3rem; }
+.ann-list { display: grid; gap: 1rem; margin-bottom: 1.2rem; }
+.ann { display: flex; gap: 1rem; align-items: stretch; background: #fff; border: 1px solid var(--rose-100, #f6dbe5); border-radius: 18px; overflow: hidden; box-shadow: 0 4px 16px rgba(160, 60, 100, .06); }
+.ann.has-img.wide { flex-direction: column; }
+.ann img { display: block; max-width: 100%; }
+.ann.has-img.wide img { width: 100%; max-height: 420px; object-fit: cover; }
+.ann .ann-body { padding: 1rem 1.2rem; flex: 1; }
+.ann .ann-body h3 { margin: 0 0 .3rem; color: var(--rose-800); }
+.ann .ann-body p { margin: 0 0 .5rem; white-space: pre-line; }
+.quick-links { display: flex; flex-wrap: wrap; gap: .6rem; margin-bottom: 1.2rem; }
+.home-toggles { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: .4rem 1rem; }
+.ann-admin { display: grid; grid-template-columns: 120px 1fr auto; gap: .8rem; align-items: start; padding: .8rem 0; border-bottom: 1px solid var(--rose-100, #f6dbe5); }
+.ann-admin .thumb { width: 120px; height: 80px; border-radius: 10px; background: var(--rose-50, #fff5f8); display: flex; align-items: center; justify-content: center; overflow: hidden; color: var(--muted, #999); font-size: .8rem; }
+.ann-admin .thumb img { width: 100%; height: 100%; object-fit: cover; }
+@media (max-width: 640px) { .ann { flex-direction: column; } .ann-admin { grid-template-columns: 1fr; } }
+.sg-card-icon .av { width: 44px; height: 44px; }

@@ -2,6 +2,7 @@ import { sb, configured, session, run, arabicError, invalidate } from './db.js';
 import { icon } from './icons.js';
 import { esc, $, toast, loader } from './ui.js';
 import { ROLES } from './constants.js';
+import { avatarHtml, iconPicker } from './imagepick.js';
 
 const routes = {
   '': () => import('./pages/dashboard.js'),
@@ -25,7 +26,7 @@ const routes = {
 };
 
 const NAV = [
-  ['', 'home', 'لوحة التحكم'],
+  ['', 'home', 'الصفحة الرئيسية'],
   ['students', 'users', 'الطالبات'],
   ['courses', 'calendar', 'الدورات'],
   ['import', 'upload', 'استيراد القوائم'],
@@ -44,7 +45,27 @@ const NAV = [
 const SUP_NAV = [['supervision', 'flower', 'مجموعاتي'], ['teachers', 'user', 'المعلمات (اطلاع)']];
 const navFor = role => role === 'supervisor' ? SUP_NAV : NAV.filter(n => !n || n[3] !== 'admin' || ['admin', 'general_supervisor'].includes(role));
 
-const brand = `<div class="brand"><div class="brand-logo">${icon('book')}</div><div><div class="brand-name">دفء التلاوة</div><div class="brand-sub">إدارة الطالبات والدورات</div></div></div>`;
+// أيقونة الموقع (تُحدَّد من «إعدادات الإدارة ← الصفحة الرئيسية والأيقونات»)
+let LOGO = null, brandingLoaded = false;
+const logoHtml = () => !LOGO ? icon('book') : LOGO.startsWith('data:image/') ? `<img src="${LOGO}" alt="">` : `<span class="emo-logo">${esc(LOGO)}</span>`;
+const brandHtml = () => `<div class="brand"><div class="brand-logo">${logoHtml()}</div><div><div class="brand-name">دفء التلاوة</div><div class="brand-sub">إدارة الطالبات والدورات</div></div></div>`;
+function setFavicon() {
+  const link = document.querySelector('link[rel=icon]'); if (!link) return;
+  if (!LOGO) { link.href = 'favicon.svg'; link.type = 'image/svg+xml'; return; }
+  if (LOGO.startsWith('data:image/')) { link.href = LOGO; link.type = LOGO.slice(5, LOGO.indexOf(';')); return; }
+  link.type = 'image/svg+xml';
+  link.href = 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><text y=".9em" font-size="85">${LOGO.replace(/[<>&]/g, '')}</text></svg>`);
+}
+/** تحديث الأيقونة في كل مكان (بعد تغييرها من صفحة الإدارة) */
+export function applyBranding(logo) {
+  if (logo !== undefined) LOGO = logo || null;
+  document.querySelectorAll('.brand-logo').forEach(e => { e.innerHTML = logoHtml(); });
+  setFavicon();
+}
+async function loadBranding() {
+  try { const { data } = await sb.rpc('get_site_branding'); LOGO = data?.logo || null; } catch { LOGO = null; }
+  setFavicon();
+}
 
 function parseHash() {
   const h = location.hash.replace(/^#\/?/, '');
@@ -55,14 +76,14 @@ function parseHash() {
 
 // ------------------------------------------------------------ شاشات خاصة
 function renderNotConfigured() {
-  $('#app').innerHTML = `<div class="auth-wrap"><div class="auth-card">${brand}
+  $('#app').innerHTML = `<div class="auth-wrap"><div class="auth-card">${brandHtml()}
     <div class="alert warn">لم يتم ربط الموقع بقاعدة بيانات Supabase بعد.</div>
     <p>افتحي الملف <code>js/config.js</code> وضعي فيه رابط مشروع Supabase والمفتاح العام (anon key)، ثم نفّذي ملف <code>supabase/schema.sql</code> في محرر SQL. التفاصيل في ملف <code>docs/SUPABASE_SETUP.md</code>.</p>
   </div></div>`;
 }
 
 function renderLogin() {
-  $('#app').innerHTML = `<div class="auth-wrap"><div class="auth-card">${brand}
+  $('#app').innerHTML = `<div class="auth-wrap"><div class="auth-card">${brandHtml()}
     <form id="login-form" novalidate>
       <div class="field"><label for="email">البريد الإلكتروني</label><input id="email" name="email" type="email" required autocomplete="username" dir="ltr"></div>
       <div class="field"><label for="password">كلمة المرور</label><input id="password" name="password" type="password" required minlength="6" autocomplete="current-password" dir="ltr"></div>
@@ -99,7 +120,7 @@ function renderLogin() {
 }
 
 function renderPending() {
-  $('#app').innerHTML = `<div class="auth-wrap"><div class="auth-card">${brand}
+  $('#app').innerHTML = `<div class="auth-wrap"><div class="auth-card">${brandHtml()}
     <div class="alert warn">تم إنشاء حسابك (${esc(session.user.email)}) وهو بانتظار تفعيل المديرة وتحديد صلاحياتك.</div>
     <button class="btn secondary" id="recheck">إعادة التحقق</button> <button class="btn ghost" id="lo">تسجيل الخروج</button>
   </div></div>`;
@@ -108,7 +129,7 @@ function renderPending() {
 }
 
 function renderPasswordReset() {
-  $('#app').innerHTML = `<div class="auth-wrap"><div class="auth-card">${brand}
+  $('#app').innerHTML = `<div class="auth-wrap"><div class="auth-card">${brandHtml()}
     <form id="pw-form"><div class="field"><label>كلمة المرور الجديدة</label><input name="pw" type="password" minlength="8" required dir="ltr"></div>
     <button class="btn" type="submit">حفظ كلمة المرور</button></form></div></div>`;
   $('#pw-form').addEventListener('submit', async e => {
@@ -122,10 +143,10 @@ function renderPasswordReset() {
 function renderShell() {
   const p = session.profile;
   $('#app').innerHTML = `<div class="layout">
-    <aside class="sidebar" id="sidebar">${brand}
+    <aside class="sidebar" id="sidebar">${brandHtml()}
       <nav class="nav" id="nav">${navFor(p.role).map(n => n ? `<a href="#/${n[0]}" data-page="${n[0]}">${icon(n[1])}<span>${n[2]}</span></a>` : '<div class="nav-sep"></div>').join('')}</nav>
       <div class="sidebar-foot">
-        <div class="user-chip"><div class="avatar">${esc((p.full_name || p.email || '؟').trim()[0] || '؟')}</div>
+        <div class="user-chip"><button class="av-btn" id="my-avatar" title="تغيير أيقونة حسابي">${avatarHtml(p.avatar, p.full_name || p.email, 34)}</button>
           <div><div style="font-weight:600">${esc(p.full_name || p.email)}</div><small>${esc(ROLES[p.role])}</small></div></div>
         <button class="btn ghost sm" id="logout">${icon('logout')} تسجيل الخروج</button>
       </div>
@@ -136,6 +157,10 @@ function renderShell() {
     </div>
   </div>`;
   $('#logout').onclick = async () => { await sb.auth.signOut(); };
+  $('#my-avatar').onclick = () => iconPicker({ title: 'أيقونة حسابي', current: p.avatar, name: p.full_name || p.email, onSave: async v => {
+    const { error } = await sb.rpc('set_my_avatar', { p_avatar: v }); if (error) throw new Error(arabicError(error));
+    p.avatar = v; $('#my-avatar').innerHTML = avatarHtml(v, p.full_name || p.email, 34); toast('تم حفظ الأيقونة');
+  } });
   $('#menu-btn').onclick = () => toggleSidebar(true);
   $('#nav').addEventListener('click', () => toggleSidebar(false));
 }
@@ -176,6 +201,7 @@ export const rerender = route;
 // ------------------------------------------------------------ التشغيل
 async function boot() {
   if (!configured) return renderNotConfigured();
+  if (!brandingLoaded) { brandingLoaded = true; await loadBranding(); }
   const { data } = await sb.auth.getSession();
   session.user = data.session?.user || null;
   if (!session.user) { session.profile = null; return renderLogin(); }
@@ -183,7 +209,7 @@ async function boot() {
     const rows = await run(sb.from('profiles').select('*').eq('id', session.user.id));
     session.profile = rows[0] || null;
   } catch (e) {
-    $('#app').innerHTML = `<div class="auth-wrap"><div class="auth-card">${brand}<div class="alert err">${esc(e.message)}</div><button class="btn" onclick="location.reload()">إعادة المحاولة</button></div></div>`;
+    $('#app').innerHTML = `<div class="auth-wrap"><div class="auth-card">${brandHtml()}<div class="alert err">${esc(e.message)}</div><button class="btn" onclick="location.reload()">إعادة المحاولة</button></div></div>`;
     return;
   }
   if (!session.profile || !session.profile.is_active) { const u = session.user; session.profile = null; session.user = u; return renderPending(); }

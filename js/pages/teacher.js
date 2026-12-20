@@ -5,6 +5,7 @@ import { icon } from '../icons.js';
 import { normalizeName, parseNameList, matchEntries } from '../normalize.js';
 import { exportXlsx } from '../xlsx.js';
 import { openTeacherForm } from './teachers.js';
+import { avatarHtml, iconPicker } from '../imagepick.js';
 
 /** قائمة منسدلة ملونة حسب الخيار المختار */
 export function colorSelect(opts, selected, attrs = '', disabled = false) {
@@ -105,7 +106,7 @@ export async function render(el, { id, query }) {
   const refresh = async () => { await load(); drawPeriods(); drawTable(); };
 
   el.innerHTML = `
-    <div class="page-head"><div><h1>${esc(teacher.full_name)} ${teacher.is_active ? '' : '<span class="badge grey">موقوفة</span>'}</h1>
+    <div class="page-head"><div><h1>${canEdit() ? `<button class="av-btn" id="t-av" title="تغيير صورة المعلمة" style="background:none;border:0;padding:0;cursor:pointer">${avatarHtml(teacher.avatar, teacher.full_name, 44)}</button>` : avatarHtml(teacher.avatar, teacher.full_name, 44)} ${esc(teacher.full_name)} ${teacher.is_active ? '' : '<span class="badge grey">موقوفة</span>'}</h1>
       <div class="sub">صفحة المعلمة — اختاري الدورة ثم الفترة لعرض طالباتها</div></div>
       <div class="actions"><select id="course" style="width:auto">${options([...courses].reverse(), course.id)}</select>
         ${ro ? '' : `<button class="btn" id="add-p">${icon('plus')} إضافة فترة</button><button class="btn ghost" id="edit-t">${icon('edit')} بيانات المعلمة</button>`}
@@ -130,6 +131,9 @@ export async function render(el, { id, query }) {
   el.querySelector('#o2').addEventListener('change', e => { state.o2 = e.target.value; drawTable(); });
   el.querySelector('#lv').addEventListener('change', e => { state.level = e.target.value; drawTable(); });
   el.querySelector('#add-p')?.addEventListener('click', () => periodForm(null));
+  el.querySelector('#t-av')?.addEventListener('click', () => iconPicker({ title: 'صورة / أيقونة المعلمة', current: teacher.avatar, name: teacher.full_name, onSave: async v => {
+    await run(sb.from('teachers').update({ avatar: v }).eq('id', teacher.id)); teacher.avatar = v; el.querySelector('#t-av').innerHTML = avatarHtml(v, teacher.full_name, 44); toast('تم الحفظ');
+  } }));
   el.querySelector('#edit-t')?.addEventListener('click', () => openTeacherForm(teacher, () => render(el, { id, query })));
 
   // حفظ فوري للخانات

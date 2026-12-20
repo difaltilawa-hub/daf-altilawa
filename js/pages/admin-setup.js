@@ -5,8 +5,12 @@ import { esc, toast, toastError, confirmDialog, emptyState } from '../ui.js';
 import { icon } from '../icons.js';
 import { RS_KEY, RS_DEFAULT, rsMerge } from '../supreport.js';
 import { teacherFieldsPane } from './teacher-fields.js';
+import { avatarHtml, iconPicker, shrinkImage } from '../imagepick.js';
+import { HOME_SECTIONS, announcementsHtml } from './dashboard.js';
+import { applyBranding } from '../app.js';
+import { modal } from '../ui.js';
 
-const TABS = [['report', '📊 التقرير الأسبوعي'], ['symbols', '⭐ رموز المشرفات'], ['challenge', '🏆 التميز والتحدي'], ['teacherFields', '👩‍🏫 قوائم المعلمات']];
+const TABS = [['home', '🎨 الصفحة الرئيسية والأيقونة'], ['report', '📊 التقرير الأسبوعي'], ['symbols', '⭐ رموز المشرفات'], ['challenge', '🏆 التميز والتحدي'], ['teacherFields', '👩‍🏫 قوائم المعلمات']];
 const KINDS = [['tilawa', 'رموز لقاء التلاوة'], ['bataqa', 'رموز إنجاز البطاقة'], ['activity', 'رموز الفعاليات']];
 const MEANINGS = { normal: 'عادي', absence: 'يُحسب غيابًا', incomplete: 'إنجاز ناقص' };
 const ORD = ['الأول', 'الثاني', 'الثالث', 'الرابع', 'الخامس', 'السادس', 'السابع'];
@@ -26,7 +30,7 @@ const uid = () => Math.random().toString(36).slice(2, 10);
 
 export async function render(el, { query }) {
   if (!isAdmin()) { el.innerHTML = `<div class="alert err">هذه الصفحة للمديرة والمشرفة العامة فقط.</div>`; return; }
-  let tab = TABS.some(t => t[0] === query.tab) ? query.tab : 'report';
+  let tab = TABS.some(t => t[0] === query.tab) ? query.tab : (query.tab === undefined && location.hash.includes('report-settings') ? 'report' : 'home');
   el.innerHTML = `<div class="page-head"><div><h1>🔒 إعدادات الإدارة</h1><div class="sub">للمديرة والمشرفة العامة فقط. ما يُحفظ هنا يُطبَّق تلقائيًا على كل المجموعات، والمشرفات والمعلمات يستخدمنه دون تعديل.</div></div>
       <div class="actions"><a class="btn ghost" href="#/supervision">المشرفات والمتابعة</a></div></div>
     <div class="tabs" id="as-tabs">${TABS.map(([k, l]) => `<button data-tab="${k}" class="${k === tab ? 'active' : ''}">${l}</button>`).join('')}</div><div id="as-pane"></div>`;
@@ -38,7 +42,7 @@ export async function render(el, { query }) {
   });
   async function draw() {
     const p = P(); p.innerHTML = '<div class="loader"></div>';
-    try { await ({ report, symbols, challenge, teacherFields })[tab](p); } catch (e) { p.innerHTML = `<div class="alert err">${esc(e.message)}</div>`; }
+    try { await ({ home, report, symbols, challenge, teacherFields })[tab](p); } catch (e) { p.innerHTML = `<div class="alert err">${esc(e.message)}</div>`; }
   }
   // يُعاد إنشاء الحاوية في كل رسم حتى لا تتكرر المستمعات
   const fresh = p => { const d = document.createElement('div'); p.innerHTML = ''; p.appendChild(d); return d; };
@@ -212,6 +216,81 @@ export async function render(el, { query }) {
         else if (t.dataset.chlweek) { const wk = [...tr.querySelectorAll('[data-chlweek]')].filter(x => x.checked).map(x => +x.dataset.chlweek); patch = { challenge_weeks: wk.length ? wk : null }; }
         if (!patch) return;
         await run(sb.from('sup_groups').update(patch).eq('id', g.id)); Object.assign(g, patch); toast('تم الحفظ'); paint();
+      } catch (err) { toastError(err); }
+    });
+    paint();
+  }
+
+  // ------------------------------------------------ الصفحة الرئيسية وأيقونة الموقع
+  async function home(p) {
+    invalidate('settings');
+    const sets = await getSettings();
+    let logo = sets.site_branding?.logo || null;
+    let L = Object.assign(Object.fromEntries(HOME_SECTIONS.map(([k]) => [k, true])), sets.home_layout || {});
+    let anns = await run(sb.from('home_announcements').select('*').order('sort_order').order('created_at', { ascending: false }));
+    const saveSetting = (key, value, description) => run(sb.from('app_settings').upsert({ key, value, description, updated_at: new Date().toISOString() }, { onConflict: 'key' }));
+    const d = fresh(p);
+    const paint = () => {
+      d.innerHTML = `<div class="grid-2">
+        <div class="card"><div class="card-head"><h2>أيقونة الموقع</h2><button class="btn sm" id="logo-edit">${icon('edit')} تغيير الأيقونة</button></div>
+          <div style="display:flex;gap:1rem;align-items:center">${avatarHtml(logo || '📖', '', 72)}<div class="muted" style="font-size:.9rem">تظهر في أعلى القائمة الجانبية، وفي صفحة الدخول، وفي تبويب المتصفح. يمكن اختيار إيموجي أو رفع صورة (يفضَّل مربعة).</div></div></div>
+        <div class="card"><h2>الأقسام الظاهرة في الصفحة الرئيسية</h2>
+          <div class="home-toggles">${HOME_SECTIONS.map(([k, l]) => `<label><input type="checkbox" data-sec="${k}" ${L[k] !== false ? 'checked' : ''}> ${l}</label>`).join('')}</div>
+          <div class="muted" style="font-size:.85rem;margin-top:.5rem">الصفحة الرئيسية تظهر للمديرة والمشرفة العامة ومُدخلة البيانات والاطلاع. المشرفات يرين الإعلانات المسموح لهن بها في صفحة «مجموعاتي».</div></div></div>
+        <div class="card" style="margin-top:1.2rem"><div class="card-head"><h2>📣 الإعلانات والصور</h2><button class="btn sm" id="ann-add">${icon('plus')} إضافة إعلان</button></div>
+          <div class="muted" style="margin-bottom:.4rem">صورة (مثل إعلان أو تصميم) مع عنوان ونص ورابط اختياري. تظهر أعلى الصفحة الرئيسية حسب الترتيب.</div>
+          ${anns.map(a => `<div class="ann-admin" data-ann="${a.id}"><div class="thumb">${a.image ? `<img src="${a.image}" alt="">` : 'بدون صورة'}</div>
+            <div><b>${esc(a.title || '(بدون عنوان)')}</b> ${a.is_active ? '<span class="badge ok">ظاهر</span>' : '<span class="badge grey">مخفي</span>'} ${a.show_to_supervisors ? '<span class="badge">يظهر للمشرفات</span>' : ''}
+              ${a.body ? `<div class="muted" style="font-size:.85rem;white-space:pre-line">${esc(a.body.slice(0, 160))}</div>` : ''}<small class="muted">الترتيب: ${a.sort_order}</small></div>
+            <div style="white-space:nowrap"><button class="btn sm ghost" data-aedit>${icon('edit')}</button><button class="btn sm ghost" data-ahide>${a.is_active ? 'إخفاء' : 'إظهار'}</button><button class="btn sm danger" data-adel>${icon('trash')}</button></div></div>`).join('') || '<div class="muted">لا توجد إعلانات بعد.</div>'}</div>
+        ${anns.some(a => a.is_active) ? `<div class="card" style="margin-top:1.2rem"><h2>معاينة</h2>${announcementsHtml(anns.filter(a => a.is_active))}</div>` : ''}`;
+    };
+    const annForm = a => {
+      let img = a?.image || null;
+      const m = modal({ title: a ? 'تعديل الإعلان' : 'إعلان جديد', wide: true, body: `
+        <div class="field"><label>العنوان</label><input id="an-title" maxlength="150" value="${esc(a?.title || '')}"></div>
+        <div class="field"><label>النص (اختياري)</label><textarea id="an-body" rows="3">${esc(a?.body || '')}</textarea></div>
+        <div class="field"><label>رابط (اختياري، يبدأ بـ https://)</label><input id="an-link" dir="ltr" value="${esc(a?.link || '')}"></div>
+        <div class="field"><label>الصورة</label><div id="an-prev" style="margin-bottom:.4rem">${img ? `<img src="${img}" style="max-width:100%;max-height:220px;border-radius:12px">` : '<span class="muted">لا توجد صورة</span>'}</div>
+          <input type="file" id="an-file" accept="image/*"> ${img ? '<button type="button" class="btn sm ghost" id="an-noimg">إزالة الصورة</button>' : ''}</div>
+        <div class="grid-2"><div class="field"><label>الترتيب</label><input type="number" id="an-sort" value="${a?.sort_order ?? anns.length + 1}"></div>
+          <div class="field"><label>&nbsp;</label><label><input type="checkbox" id="an-sup" ${a ? (a.show_to_supervisors ? 'checked' : '') : 'checked'}> يظهر للمشرفات أيضًا</label>
+          <label><input type="checkbox" id="an-active" ${a ? (a.is_active ? 'checked' : '') : 'checked'}> ظاهر</label></div></div>`,
+        foot: `<button class="btn" id="an-save">${icon('check')} حفظ</button><button class="btn ghost" data-close>إلغاء</button>` });
+      const q = s2 => m.el.querySelector(s2);
+      const prev = () => { q('#an-prev').innerHTML = img ? `<img src="${img}" style="max-width:100%;max-height:220px;border-radius:12px">` : '<span class="muted">لا توجد صورة</span>'; };
+      q('#an-file').addEventListener('change', async e => { try { img = await shrinkImage(e.target.files[0], 1200, 0.82); prev(); } catch (err) { toast(err.message, 'warn'); } });
+      q('#an-noimg')?.addEventListener('click', () => { img = null; prev(); });
+      q('#an-save').addEventListener('click', async () => {
+        const link = q('#an-link').value.trim();
+        if (link && !/^https?:\/\//i.test(link)) return toast('الرابط يجب أن يبدأ بـ https://', 'warn');
+        const row = { title: q('#an-title').value.trim(), body: q('#an-body').value.trim() || null, link: link || null, image: img,
+          sort_order: +q('#an-sort').value || 0, show_to_supervisors: q('#an-sup').checked, is_active: q('#an-active').checked };
+        if (!row.title && !row.body && !row.image) return toast('أضيفي عنوانًا أو نصًا أو صورة', 'warn');
+        try {
+          if (a) await run(sb.from('home_announcements').update(row).eq('id', a.id)); else await run(sb.from('home_announcements').insert(row));
+          m.close(); toast('تم حفظ الإعلان'); anns = await run(sb.from('home_announcements').select('*').order('sort_order').order('created_at', { ascending: false })); paint();
+        } catch (err) { toastError(err); }
+      });
+    };
+    d.addEventListener('change', async e => {
+      const t = e.target; if (!t.dataset.sec) return;
+      try { L = { ...L, [t.dataset.sec]: t.checked }; await saveSetting('home_layout', L, 'الأقسام الظاهرة في الصفحة الرئيسية'); invalidate('settings'); toast('تم الحفظ'); } catch (err) { toastError(err); }
+    });
+    d.addEventListener('click', async e => {
+      const b = e.target.closest('button'); if (!b) return;
+      try {
+        if (b.id === 'logo-edit') return iconPicker({ title: 'أيقونة الموقع', current: logo, max: 256, onSave: async v => {
+          await saveSetting('site_branding', { logo: v }, 'أيقونة الموقع'); logo = v; invalidate('settings'); applyBranding(v); toast('تم حفظ أيقونة الموقع'); paint();
+        } });
+        if (b.id === 'ann-add') return annForm(null);
+        const r = b.closest('[data-ann]'); if (!r) return; const a = anns.find(x => x.id === r.dataset.ann);
+        if (b.hasAttribute('data-aedit')) return annForm(a);
+        if (b.hasAttribute('data-ahide')) { await run(sb.from('home_announcements').update({ is_active: !a.is_active }).eq('id', a.id)); a.is_active = !a.is_active; toast('تم التحديث'); return paint(); }
+        if (b.hasAttribute('data-adel')) {
+          if (!(await confirmDialog(`حذف الإعلان «${a.title || 'بدون عنوان'}»؟`, { danger: true, confirmText: 'حذف' }))) return;
+          await run(sb.from('home_announcements').delete().eq('id', a.id)); anns = anns.filter(x => x.id !== a.id); toast('تم الحذف'); return paint();
+        }
       } catch (err) { toastError(err); }
     });
     paint();

@@ -1,6 +1,21 @@
-import { sb, run, rpc, getCourses, currentCourseOf } from '../db.js';
+import { sb, run, rpc, getCourses, currentCourseOf, getSettings, invalidate, isAdmin } from '../db.js';
 import { esc, options, pct, courseBadge, fmtDate, emptyState } from '../ui.js';
 import { icon } from '../icons.js';
+
+// أقسام الصفحة الرئيسية (تتحكم فيها المديرة والمشرفة العامة من «إعدادات الإدارة»)
+export const HOME_SECTIONS = [['announcements', 'الإعلانات والصور'], ['stats', 'بطاقات الإحصائيات'], ['quick_links', 'روابط سريعة (التقارير والصفحات)'],
+  ['attendance', 'ملخص الحضور والإنجاز'], ['course', 'بيانات الدورة'], ['per_course', 'جدول إحصائيات كل دورة']];
+const QUICK = [['reports', 'chart', 'التقارير'], ['students', 'users', 'الطالبات'], ['attendance', 'checklist', 'الحضور والإنجاز'], ['teachers', 'user', 'المعلمات'], ['supervision', 'flower', 'المشرفات والمتابعة']];
+/** عرض الإعلانات (يُستخدم أيضًا في صفحة «مجموعاتي» للمشرفة) */
+export function announcementsHtml(list) {
+  const safeLink = u => /^https?:\/\//i.test(u || '') ? u : null;
+  return list.length ? `<div class="ann-list">${list.map(a => { const l = safeLink(a.link); return `<div class="ann ${a.image ? 'has-img' : ''} wide">
+    ${a.image ? (l ? `<a href="${esc(l)}" target="_blank" rel="noopener"><img src="${a.image}" alt="${esc(a.title)}"></a>` : `<img src="${a.image}" alt="${esc(a.title)}">`) : ''}
+    ${a.title || a.body || l ? `<div class="ann-body">${a.title ? `<h3>${esc(a.title)}</h3>` : ''}${a.body ? `<p>${esc(a.body)}</p>` : ''}${l ? `<a class="btn sm secondary" href="${esc(l)}" target="_blank" rel="noopener">فتح الرابط</a>` : ''}</div>` : ''}</div>`; }).join('')}</div>` : '';
+}
+export async function loadAnnouncements() {
+  try { return await run(sb.from('home_announcements').select('*').eq('is_active', true).order('sort_order').order('created_at', { ascending: false })); } catch { return []; }
+}
 
 const stat = (label, value, cls = '', hint = '') =>
   `<div class="stat ${cls}"><div class="label">${esc(label)}</div><div class="value">${esc(value ?? 0)}</div>${hint ? `<div class="hint">${esc(hint)}</div>` : ''}</div>`;
@@ -8,22 +23,28 @@ const stat = (label, value, cls = '', hint = '') =>
 export async function render(el, { query }) {
   const courses = await getCourses();
   const cur = courses.find(c => c.id === query.course) || currentCourseOf(courses);
-  const [d, stats] = await Promise.all([
+  invalidate('settings');
+  const [d, stats, sets, anns] = await Promise.all([
     rpc('dashboard_stats', { p_course: cur?.id || null }),
     run(sb.from('v_course_stats').select('*').order('course_no', { ascending: false })),
+    getSettings(), loadAnnouncements(),
   ]);
+  const L = Object.assign(Object.fromEntries(HOME_SECTIONS.map(([k]) => [k, true])), sets.home_layout || {});
+  const on = k => L[k] !== false;
   const c = d.course || {};
   const a = d.attendance || {};
   const recorded = (a.present || 0) + (a.excused || 0) + (a.unexcused || 0);
   el.innerHTML = `
     <div class="page-head">
-      <div><h1>لوحة التحكم</h1><div class="sub">إحصائيات محدثة مباشرة من قاعدة البيانات</div></div>
-      <div class="actions">
+      <div><h1>الصفحة الرئيسية</h1><div class="sub">${on('stats') ? 'إحصائيات محدثة مباشرة من قاعدة البيانات' : 'أهلًا بك في دفء التلاوة'}</div></div>
+      <div class="actions">${isAdmin() ? `<a class="btn ghost sm" href="#/admin-setup?tab=home">${icon('settings')} تخصيص الصفحة</a>` : ''}
         ${courses.length ? `<label class="muted" style="margin:0">الدورة:</label><select id="course-sel" style="width:auto">${options([...courses].reverse(), cur?.id, { label: 'name' })}</select>` : ''}
       </div>
     </div>
     ${!courses.length ? `<div class="alert">لا توجد دورات بعد. ابدئي بـ <a href="#/courses">إنشاء دورة</a> ثم <a href="#/import">استيراد قائمة الطالبات</a>.</div>` : ''}
-    <div class="stats">
+    ${on('announcements') ? announcementsHtml(anns) : ''}
+    ${on('quick_links') ? `<div class="quick-links">${QUICK.map(([h, ic, l]) => `<a class="btn secondary" href="#/${h}">${icon(ic)} ${l}</a>`).join('')}</div>` : ''}
+    ${on('stats') ? `<div class="stats">
       ${stat('إجمالي الطالبات في قاعدة البيانات', d.total_students, 'accent')}
       ${stat('المشاركات في الدورة', c.total_enrolled, 'accent', cur ? cur.name : '')}
       ${stat('الجديدات', c.new_count)}
@@ -35,9 +56,9 @@ export async function render(el, { query }) {
       ${stat('الأجزاء المنجزة', d.juz_completed_total, 'ok', 'دون تكرار الجزء للطالبة نفسها')}
       ${stat('اجتزن اختبارات الأجزاء', d.students_passed_tests, 'ok', 'عدد الطالبات')}
       ${stat('شهادات صادرة', d.certificates_issued)}
-    </div>
-    <div class="grid-2">
-      <div class="card">
+    </div>` : ''}
+    ${on('attendance') || on('course') ? `<div class="grid-2">
+      ${on('attendance') ? `<div class="card">
         <div class="card-head"><h2>ملخص الحضور والإنجاز ${cur ? `<small>— ${esc(cur.name)}</small>` : ''}</h2>
           ${cur ? `<a class="btn sm secondary" href="#/attendance?course=${cur.id}">${icon('checklist')} فتح الجدول</a>` : ''}</div>
         ${recorded ? `<dl class="kv">
@@ -48,8 +69,8 @@ export async function render(el, { query }) {
           <dt>بطاقات الإنجاز المنجزة</dt><dd>${a.cards_done} من ${a.cards_eligible}</dd>
           <dt>استحقاقات لم تُسجَّل بعد</dt><dd>${(a.eligible || 0) - recorded}</dd>
         </dl>` : emptyState('لم يُسجَّل حضور في هذه الدورة بعد', 'checklist')}
-      </div>
-      <div class="card">
+      </div>` : ''}
+      ${on('course') ? `<div class="card">
         <div class="card-head"><h2>بيانات الدورة</h2>${cur ? `<a class="btn sm secondary" href="#/course/${cur.id}">فتح الدورة</a>` : ''}</div>
         ${cur ? `<dl class="kv">
           <dt>الدورة</dt><dd>${esc(cur.name)} (رقم ${cur.course_no})</dd>
@@ -58,9 +79,9 @@ export async function render(el, { query }) {
           <dt>النهاية</dt><dd>${fmtDate(cur.end_date)}</dd>
           <dt>عدد الأسابيع</dt><dd>${cur.weeks_count}</dd>
         </dl>` : emptyState('لا توجد دورة')}
-      </div>
-    </div>
-    <div class="card">
+      </div>` : ''}
+    </div>` : ''}
+    ${on('per_course') ? `<div class="card">
       <div class="card-head"><h2>إحصائيات كل دورة</h2></div>
       <div class="table-wrap"><table>
         <thead><tr><th>الدورة</th><th>الحالة</th><th class="num">المشاركات</th><th class="num">جديدات</th><th class="num">مستمرات</th><th class="num">متوقفات</th><th class="num">عائدات</th><th class="num">منسحبات</th></tr></thead>
@@ -70,6 +91,6 @@ export async function render(el, { query }) {
           <td class="num">${s.paused_count}</td><td class="num">${s.returned_count}</td><td class="num">${s.withdrawn_count}</td></tr>`).join('')
           : `<tr><td colspan="8">${emptyState('لا توجد دورات')}</td></tr>`}</tbody>
       </table></div>
-    </div>`;
+    </div>` : ''}`;
   el.querySelector('#course-sel')?.addEventListener('change', e => { location.hash = `#/?course=${e.target.value}`; });
 }
