@@ -252,22 +252,25 @@ export async function render(el, { id, query }) {
     }).join('');
     // قوائم الفعاليات الأخرى: الأسماء فقط بدون عنوان
     const actBoxes = A().filter(a => a.is_basic !== false && !linked.has(a.id)).map(a => outBox(`${a.emoji} ${a.label}`, list(namesOf(a), S.act_empty), 90)).join('');
-    pane().innerHTML = `<div class="muted" style="margin-bottom:.6rem">تقرير الأسبوع ${wName} — يتحدّث تلقائيًا حسب الأسبوع المختار. العناوين والإيموجي والتقارير الإضافية تُعدَّل من صفحة «إعدادات الإدارة» (للمديرة والمشرفة العامة) وتُطبَّق على كل المجموعات. (القائمة 2 وملاحظات المعلمة لا تدخل في التقرير.)</div>
+    pane().innerHTML = `<div class="muted" style="margin-bottom:.6rem">تقرير الأسبوع ${wName} — يتحدّث تلقائيًا حسب الأسبوع المختار. العناوين والإيموجي والتقارير الإضافية تُعدَّل من «الإعدادات» (للمديرة والمشرفة العامة) وتُطبَّق على كل المجموعات. (القائمة 2 وملاحظات المعلمة لا تدخل في التقرير.)</div>
       ${outBox('📋 التقرير الأسبوعي', general, 200)}${outBox('المتميزات', excT, 110)}${outBox('رموز الدورة', symT, 150)}${extraBoxes}${actBoxes}`;
   }
 
   // ------------------------------------------------ الغيابات
   const plural = (c, t) => c <= 0 ? null : c === 1 ? `غياب ${t}` : c === 2 ? `غيابين ${t}` : `${c} غيابات ${t}`;
+  // يُكتب بجانب كل غياب رمزه (مثل ⚪ بعذر، 🟣 بدون عذر) — تحديث 020
   function weekAbsence(w, sid) {
-    let tc = 0, bc = 0, fc = 0; const keys = sessionKeys(w);
+    let tc = 0, bc = 0, fc = 0, te = '', be = '', all = ''; const keys = sessionKeys(w);
     keys.forEach(k => {
-      if (k.kind === 'lqa') { if (isAbs(val(w, 'lqa', k.d, sid))) tc++; }
-      else if (followup(w, k.d, sid)) fc++; else if (isAbs(val(w, 'btq', k.d, sid))) bc++;
+      if (k.kind === 'lqa') { const v = val(w, 'lqa', k.d, sid); if (isAbs(v)) { tc++; te += v.emoji || ''; all += v.emoji || ''; } }
+      else if (followup(w, k.d, sid)) fc++; else { const v = val(w, 'btq', k.d, sid); if (isAbs(v)) { bc++; be += v.emoji || ''; all += v.emoji || ''; } }
     });
     if (!tc && !bc) return null;
-    if (tc + bc + fc === keys.length) return 'غياب كامل الأسبوع';
-    return [plural(tc, 'تلاوة'), plural(bc, 'بطاقة')].filter(Boolean).join(' / ');
+    if (tc + bc + fc === keys.length) return `غياب كامل الأسبوع ${all}`.trim();
+    return [plural(tc, 'تلاوة') && `${plural(tc, 'تلاوة')} ${te}`.trim(), plural(bc, 'بطاقة') && `${plural(bc, 'بطاقة')} ${be}`.trim()].filter(Boolean).join(' / ');
   }
+  // دليل رموز الغياب المستخدمة في التقرير (مثل: ⚪ غياب بعذر · 🟣 بدون عذر)
+  const absLegend = txt => { const seen = new Map(); syms.filter(x => isAbs(x) && x.emoji && txt.includes(x.emoji)).forEach(x => { if (!seen.has(x.emoji)) seen.set(x.emoji, x.label); }); return seen.size ? [...seen].map(([e, l]) => `${e} ${l}`).join(' · ') + '\n' : ''; };
   // عدد غيابات الطالبة في أسبوع (التلاوة + البطاقة، بدون «غياب تابع»)
   const weekAbsCount = (w, sid) => sessionKeys(w).reduce((t, k) => t + (k.kind === 'lqa' ? (isAbs(val(w, 'lqa', k.d, sid)) ? 1 : 0) : (!followup(w, k.d, sid) && isAbs(val(w, 'btq', k.d, sid)) ? 1 : 0)), 0);
   function drawAbsence() {
@@ -281,7 +284,7 @@ export async function render(el, { id, query }) {
       if (total < 2) return;
       body += `• ${s.full_name}${s.seat_flag ? ' 🪑' : ''}\n` + en.map(e => `> ${toAr(e.w)}: ${e.d}`).join('\n') + '\n\n';
     });
-    pane().innerHTML = outBox('تقرير متكررات الغياب', `*تقرير متكررات الغياب الأسبوع ${ordName(W)} ⛔️*\n\n${body || 'لا توجد غيابات متكررة حتى هذا الأسبوع ✅\n'}`, 240)
+    pane().innerHTML = outBox('تقرير متكررات الغياب', `*تقرير متكررات الغياب الأسبوع ${ordName(W)} ⛔️*\n\n${body ? body + absLegend(body) : 'لا توجد غيابات متكررة حتى هذا الأسبوع ✅\n'}`, 240)
       + '<div class="muted">تظهر الطالبة إذا كان عندها غياب في الأسبوع المختار، وكان مجموع غياباتها من بداية الدورة غيابين أو أكثر (غياب واحد لا يُكتب)، مع كل غياباتها السابقة. في آخر أسبوع تظهر كل من غابت. علامة 🪑 تُفعَّل من الإعداد ← الطالبات.</div>';
   }
 
@@ -367,7 +370,7 @@ export async function render(el, { id, query }) {
           <div class="muted" style="font-size:.85rem">كل يوم فيه «لقاء تلاوة» يتبعه «إنجاز بطاقة». اللقاء الأول لدى المعلمة = اليوم الأول، واللقاء الثاني = اليوم الثاني. أول لقاء تحضره الطالبة لا يكون له رمز، وما قبله يُسجَّل غيابًا.</div></div>
       </div>
       <div class="alert" style="margin-top:1.2rem">📊 نصوص التقرير الأسبوعي والتقارير الإضافية واحدة لكل المجموعات، وتُعدَّل من صفحة ${isAdmin() ? '<a href="#/settings?tab=report">إعدادات الإدارة ← التقرير الأسبوعي</a>' : '«إعدادات الإدارة» لدى المشرفة العامة'}.</div>
-      <div class="card sg-legend" style="margin-top:1.2rem"><div class="card-head"><h2>⭐ الرموز والتميز والتحدي</h2>${isAdmin() ? '<a class="btn sm secondary" href="#/settings?tab=symbols">🔒 تعديلها من إعدادات الإدارة</a>' : ''}</div>
+      <div class="card sg-legend" style="margin-top:1.2rem"><div class="card-head"><h2>⭐ الرموز والتميز والتحدي</h2>${isAdmin() ? '<a class="btn sm secondary" href="#/settings?tab=symbols">⚙️ تعديلها من الإعدادات</a>' : ''}</div>
         <div class="muted" style="margin-bottom:.6rem">الرموز موحدة لكل المجموعات وتحددها الإدارة (المديرة والمشرفة العامة)، وهنا للاطلاع فقط.</div>
         <div class="grid-2">
           ${[['tilawa', 'لقاء التلاوة'], ['bataqa', 'إنجاز البطاقة'], ['activity', 'الفعاليات']].map(([k, l]) => `<div><h3>${l}</h3><div class="sg-legend-list">${live().filter(x => x.kind === k).map(x => `<span class="sg-btn ${x.is_basic === false ? 'nb' : ''}" data-legend="${x.id}">${esc(x.emoji)} ${esc(x.label)}</span>`).join('') || '<span class="muted">لا توجد</span>'}</div></div>`).join('')}
