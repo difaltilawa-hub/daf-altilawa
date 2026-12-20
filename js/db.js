@@ -82,3 +82,4 @@ export const session = { user: null, profile: null };
 export const canEdit = () => ['admin', 'general_supervisor', 'editor'].includes(session.profile?.role);
 export const isAdmin = () => ['admin', 'general_supervisor'].includes(session.profile?.role);
 export const isSupervisor = () => session.profile?.role === 'supervisor';
+export const isTeacher = () => session.profile?.role === 'teacher';

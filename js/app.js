@@ -43,7 +43,7 @@ const NAV = [
 ];
 
 const SUP_NAV = [['', 'home', 'الصفحة الرئيسية'], ['supervision', 'flower', 'مجموعاتي'], ['teachers', 'user', 'المعلمات (اطلاع)']];
-const navFor = role => role === 'supervisor' ? SUP_NAV : NAV.filter(n => !n || n[3] !== 'admin' || ['admin', 'general_supervisor'].includes(role));
+const navFor = role => role === 'supervisor' ? SUP_NAV : role === 'teacher' ? [['', 'home', 'الصفحة الرئيسية'], [session.profile?.teacher_id ? 'teacher/' + session.profile.teacher_id : '', 'user', 'صفحتي']] : NAV.filter(n => !n || n[3] !== 'admin' || ['admin', 'general_supervisor'].includes(role));
 
 // أيقونة الموقع (تُحدَّد من «إعدادات الإدارة ← الصفحة الرئيسية والأيقونات»)
 let LOGO = null, brandingLoaded = false;
@@ -195,11 +195,13 @@ async function route() {
   let { page, id, query } = parseHash();
   // المشرفة لا ترى إلا صفحات المتابعة
   if (session.profile.role === 'supervisor' && !['', 'supervision', 'sgroup', 'teachers', 'teacher'].includes(page)) { page = 'supervision'; id = null; }
+  // المعلمة: الصفحة الرئيسية وصفحتها فقط
+  if (session.profile.role === 'teacher' && !(page === '' || (page === 'teacher' && id && id === session.profile.teacher_id))) { const h = session.profile.teacher_id ? '#/teacher/' + session.profile.teacher_id : '#/'; if (location.hash !== h) { history.replaceState(null, '', h); } page = session.profile.teacher_id ? 'teacher' : ''; id = session.profile.teacher_id || null; query = {}; }
   const loaderFn = routes[page] || routes[''];
   const view = $('#view'); if (!view) return;
   document.querySelectorAll('#nav a').forEach(a => {
     const p = a.dataset.page;
-    a.classList.toggle('active', p === page || (p === 'students' && page === 'student') || (p === 'courses' && page === 'course') || (p === 'teachers' && page === 'teacher') || (p === 'supervision' && page === 'sgroup'));
+    a.classList.toggle('active', p === page || (p === 'students' && page === 'student') || (p === 'courses' && page === 'course') || (p === 'teachers' && page === 'teacher') || (p.startsWith('teacher/') && page === 'teacher') || (p === 'supervision' && page === 'sgroup'));
   });
   view.innerHTML = loader();
   const token = ++navToken;

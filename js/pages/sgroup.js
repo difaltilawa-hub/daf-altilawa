@@ -35,7 +35,7 @@ export async function render(el, { id, query }) {
   if (query.tab) nav.tab = query.tab;
   const saveNav = () => localStorage.setItem(LS, JSON.stringify(nav));
 
-  let G, GS = {}, courseName = '', syms = [], students = [], marks = [], acts = [], tps = [], pss = [], fopts = [], fieldNames = ['القائمة 1', 'القائمة 2'];
+  let G, GS = {}, courseName = '', syms = [], students = [], marks = [], acts = [], tps = [], pss = [], tevs = new Map(), fopts = [], fieldNames = ['القائمة 1', 'القائمة 2'];
   let markMap, actMap, psBySt, stById, symById;
   // الرموز الموحدة من «إعدادات الإدارة» (الرموز القديمة غير الموحدة تبقى لعرض ما سُجّل بها فقط)
   const live = () => syms.some(s => s.master_id) ? syms.filter(s => s.master_id) : syms;
@@ -68,6 +68,11 @@ export async function render(el, { id, query }) {
       fopts = opts; fieldNames = [sets.teacher_field1_name || 'القائمة 1', sets.teacher_field2_name || 'القائمة 2'];
       tps = await run(sb.from('teacher_periods').select('id, name, time_text, teacher_id, sort_order, teachers(full_name)').eq('course_id', G.course_id).order('sort_order'));
       for (let i = 0; i < sids.length; i += 150) pss.push(...await run(sb.from('period_students').select('*').eq('course_id', G.course_id).in('student_id', sids.slice(i, i + 150))));
+      // تقييم المعلمة لكل أسبوع (تحديث 013)
+      tevs = new Map();
+      for (let i = 0; i < sids.length; i += 150) {
+        try { for (const w of await run(sb.from('teacher_week_evals').select('*').eq('course_id', G.course_id).in('student_id', sids.slice(i, i + 150)))) tevs.set(`${w.period_student_id}|${w.week_no}`, w); } catch { break; }
+      }
     } catch (e) { console.warn('teacher data', e); tps = []; pss = []; }
   }
   function build() {
@@ -156,8 +161,8 @@ export async function render(el, { id, query }) {
     // في أول لقاء: تظهر رموز الغياب فقط (ولو سُجّل رمز آخر يظهر أيضًا)
     const lqaList = first ? T().filter(x => isAbs(x) || cur.lqa?.id === x.id) : T();
     const m = d <= 2 ? 'm' + d : null;
-    const tInfo = ps.map(r => { const bits = m ? [r[m + '_opt1_id'] ? chip(r[m + '_opt1_id']) : '', r[m + '_opt2_id'] ? chip(r[m + '_opt2_id']) : '', r[m + '_note'] ? `<span class="muted">«${esc(r[m + '_note'])}»</span>` : ''].filter(Boolean) : [];
-      return `<span class="sg-tinfo">👩‍🏫 ${esc(periodLabel(r))}${bits.length ? ' — ' + bits.join(' ') : ''}</span>`; }).join('');
+    const tInfo = ps.map(r0 => { const r = tevs.get(`${r0.id}|${w}`) || {}; const bits = m ? [r[m + '_opt1_id'] ? chip(r[m + '_opt1_id']) : '', r[m + '_opt2_id'] ? chip(r[m + '_opt2_id']) : '', r[m + '_note'] ? `<span class="muted">«${esc(r[m + '_note'])}»</span>` : ''].filter(Boolean) : [];
+      return `<span class="sg-tinfo">👩‍🏫 ${esc(periodLabel(r0))}${bits.length ? ' — ' + bits.join(' ') : ''}</span>`; }).join('');
     return `<div class="sg-row" data-sid="${sid}">
       <div class="sg-row-top"><span class="sg-name"><span class="sg-idx">${idx}</span>${esc(s.full_name)}${s.seat_flag ? ' 🪑' : ''}${dup ? ` <span class="badge warn" title="${esc(ps.map(periodLabel).join(' + '))}">⚠ في أكثر من فترة</span>` : ''}${s.student_id ? '' : ' <span class="badge grey">غير مربوطة بسجل الدورة</span>'}${(bl => bl ? ` <span class="badge err" title="تُفتح بعد الضغط على «تعويض» في ذلك اللقاء">🚫 موقوفة عن التصحيح — بطاقة الأسبوع ${bl.week_no} اللقاء ${bl.day_no}</span>` : '')(blockOf(sid))}</span>
         <span class="sg-acts">${A().map(a => `<button class="sg-btn act ${actVal(w, sid, a.id) ? 'sel' : ''}" data-act="${a.id}" title="${esc(a.label)}" ${ro ? 'disabled' : ''}>${esc(a.emoji)}</button>`).join('')}</span></div>

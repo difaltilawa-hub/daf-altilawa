@@ -87,8 +87,11 @@ export async function render(el, { id }) {
     const body = d.querySelector('.course-body');
     const cid = e.course_id;
     // قسم المعلمات (تحديث 002) — لا يتعطل الملف إن لم يُنفَّذ التحديث بعد
-    const [fopts, sets, ps] = await Promise.all([getFieldOptions().catch(() => []), getSettings(),
-      run(sb.from('period_students').select('*, teacher_periods(name, time_text, teacher_id, teachers(full_name))').eq('student_id', id).eq('course_id', e.course_id)).catch(() => [])]);
+    const [fopts, sets, ps, twe] = await Promise.all([getFieldOptions().catch(() => []), getSettings(),
+      run(sb.from('period_students').select('*, teacher_periods(name, time_text, teacher_id, teachers(full_name))').eq('student_id', id).eq('course_id', e.course_id)).catch(() => []),
+      run(sb.from('teacher_week_evals').select('*').eq('student_id', id).eq('course_id', e.course_id).order('week_no')).catch(() => [])]);
+    // صف لكل أسبوع فيه تقييم (تحديث 013)
+    const psWeeks = ps.flatMap(x => { const ws = twe.filter(w => w.period_student_id === x.id); return ws.length ? ws.map(w => ({ x, w })) : [{ x, w: null }]; });
     const [lc, ev, tv, th, nt, reqs, at] = await Promise.all([
       run(sb.from('level_changes').select('*').eq('student_id', id).eq('course_id', cid).order('changed_on').order('created_at')),
       run(sb.from('evaluations').select('*').eq('student_id', id).eq('course_id', cid)),
@@ -137,10 +140,10 @@ export async function render(el, { id }) {
         </div>
       </div>
       <div class="section-title">${icon('user')} المعلمة والفترة في هذه الدورة</div>
-      ${ps.length ? `<div class="table-wrap"><table><thead><tr><th rowspan="2">المعلمة</th><th rowspan="2">الفترة</th>${['اللقاء الأول', 'اللقاء الثاني'].map(l => `<th colspan="3" style="text-align:center">${l}</th>`).join('')}</tr>
+      ${ps.length ? `<div class="table-wrap"><table><thead><tr><th rowspan="2">المعلمة</th><th rowspan="2">الفترة</th><th rowspan="2">الأسبوع</th>${['اللقاء الأول', 'اللقاء الثاني'].map(l => `<th colspan="3" style="text-align:center">${l}</th>`).join('')}</tr>
         <tr>${[1, 2].map(() => `<th>${esc(sets.teacher_field1_name || 'القائمة 1')}</th><th>${esc(sets.teacher_field2_name || 'القائمة 2')}</th><th>ملاحظات</th>`).join('')}</tr></thead><tbody>
-        ${ps.map(x => `<tr><td><a href="#/teacher/${x.teacher_periods?.teacher_id}?course=${cid}&period=${x.period_id}">${esc(x.teacher_periods?.teachers?.full_name)}</a></td><td>${esc(x.teacher_periods?.name)}${x.teacher_periods?.time_text ? ` <small>(${esc(x.teacher_periods.time_text)})</small>` : ''}</td>
-          ${['m1', 'm2'].map(m => `<td>${optionChip(fopts.find(o => o.id === x[m + '_opt1_id']))}</td><td>${optionChip(fopts.find(o => o.id === x[m + '_opt2_id']))}</td><td>${esc(x[m + '_note'] || '—')}</td>`).join('')}</tr>`).join('')}
+        ${psWeeks.map(({ x, w }) => `<tr><td><a href="#/teacher/${x.teacher_periods?.teacher_id}?course=${cid}&period=${x.period_id}">${esc(x.teacher_periods?.teachers?.full_name)}</a></td><td>${esc(x.teacher_periods?.name)}${x.teacher_periods?.time_text ? ` <small>(${esc(x.teacher_periods.time_text)})</small>` : ''}</td>
+          <td class="num">${w ? w.week_no : '—'}</td>${['m1', 'm2'].map(m => `<td>${optionChip(fopts.find(o => o.id === w?.[m + '_opt1_id']))}</td><td>${optionChip(fopts.find(o => o.id === w?.[m + '_opt2_id']))}</td><td>${esc(w?.[m + '_note'] || '—')}</td>`).join('')}</tr>`).join('')}
       </tbody></table></div>` : '<div class="muted">لم تُوزَّع على معلمة في هذه الدورة.</div>'}
       <div class="section-title">${icon('pen')} ملاحظات هذه الدورة</div>
       <div data-notes-wrap>${notesBlock(nt, { studentId: id, courseId: cid, noteTypes })}</div>

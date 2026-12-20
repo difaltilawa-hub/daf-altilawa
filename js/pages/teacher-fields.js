@@ -8,7 +8,7 @@ export async function teacherFieldsPane(p, { admin, redraw }) {
   const draw = redraw;
   invalidate('settings', 'field_options');
   const [s, opts] = await Promise.all([getSettings(), getFieldOptions()]);
-  const used = await run(sb.from('period_students').select('m1_opt1_id, m1_opt2_id, m2_opt1_id, m2_opt2_id'));
+  const used = await run(sb.from('teacher_week_evals').select('m1_opt1_id, m1_opt2_id, m2_opt1_id, m2_opt2_id')).catch(() => run(sb.from('period_students').select('m1_opt1_id, m1_opt2_id, m2_opt1_id, m2_opt2_id')));
   const useCount = oid => used.filter(u => [u.m1_opt1_id, u.m1_opt2_id, u.m2_opt1_id, u.m2_opt2_id].includes(oid)).length;
   const names = { 1: s.teacher_field1_name || 'القائمة 1', 2: s.teacher_field2_name || 'القائمة 2' };
   p.innerHTML = `<div class="alert">في صفحة كل معلمة يظهر لكل طالبة لقاءان (اللقاء الأول واللقاء الثاني)، وفي كل لقاء: القائمة المنسدلة 1 والقائمة المنسدلة 2 وخانة ملاحظات. نفس الخيارات تُستخدم في اللقاءين. حددي هنا اسم كل قائمة والخيارات التي بداخلها ولون كل خيار.</div>

@@ -428,3 +428,7 @@ td.num, th.num { text-align: center; }
 /* ---------- تحديث 012: الإيقاف عن التصحيح ---------- */
 .tp-block { display: block; margin-top: .3rem; white-space: normal; line-height: 1.5; font-size: .75rem; border-radius: 10px; padding: .3rem .5rem; }
 .sg-comp { border-style: dashed; }
+
+/* ---------- تحديث 013: أسابيع المعلمة ---------- */
+.tp-weeks { margin: .6rem 0; flex-wrap: wrap; }
+.tp-locked { background: #fdecef; }

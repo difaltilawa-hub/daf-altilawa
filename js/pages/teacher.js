@@ -1,4 +1,4 @@
-import { sb, run, fetchAll, getCourses, getFieldOptions, getSettings, getLevels, currentCourseOf, canEdit, isAdmin, isSupervisor } from '../db.js';
+import { sb, run, fetchAll, getCourses, getFieldOptions, getSettings, getLevels, currentCourseOf, canEdit, isAdmin, isSupervisor, isTeacher, invalidate } from '../db.js';
 import { openLevelChange } from '../components.js';
 import { esc, options, emptyState, formModal, modal, toast, toastError, confirmDialog, arCompare, debounce, participationBadge } from '../ui.js';
 import { icon } from '../icons.js';
@@ -17,6 +17,7 @@ export function colorSelect(opts, selected, attrs = '', disabled = false) {
 export const optionChip = o => o ? `<span class="badge" style="background:${o.color}22;color:${o.color};border:1px solid ${o.color}55">${esc(o.label)}</span>` : '—';
 
 export async function render(el, { id, query }) {
+  invalidate('courses'); // تاريخ بداية الدورة يحدد الأسبوع الحالي
   const [tRows, courses, allOpts, settings, levels] = await Promise.all([run(sb.from('teachers').select('*').eq('id', id)), getCourses(), getFieldOptions(), getSettings(), getLevels()]);
   const teacher = tRows[0];
   if (!teacher) { el.innerHTML = '<div class="alert err">المعلمة غير موجودة</div>'; return; }
@@ -26,8 +27,16 @@ export async function render(el, { id, query }) {
   const M = [['m1', 'اللقاء الأول'], ['m2', 'اللقاء الثاني']];
   const opts1 = allOpts.filter(o => o.field_no === 1), opts2 = allOpts.filter(o => o.field_no === 2);
   const ro = !canEdit();
-  let periods = [], rows = [], enr = [], courseAssign = [], blocks = new Map();
-  const state = { period: query.period || '', q: '', o1: '', o2: '', level: '' };
+  const canEval = canEdit() || isTeacher(); // المعلمة تقيّم طالباتها فقط، ولا تدير الفترات
+  let periods = [], rows = [], enr = [], courseAssign = [], blocks = new Map(), evals = new Map();
+  // أسابيع الدورة: لكل أسبوع لقاءان. الأسبوع الافتراضي = الأسبوع الحالي حسب تاريخ بداية الدورة
+  const WEEKS = Math.max(1, course.weeks_count || 5);
+  const weekNow = () => { if (!course.start_date) return 1; const d = Math.floor((Date.now() - new Date(course.start_date + 'T00:00:00').getTime()) / 864e5); return Math.min(WEEKS, Math.max(1, Math.floor(d / 7) + 1)); };
+  const WK_KEY = `tp_week_${id}_${course.id}`;
+  const state = { period: query.period || '', q: '', o1: '', o2: '', level: '', week: Math.min(WEEKS, +(query.week || sessionStorage.getItem(WK_KEY) || weekNow())) };
+  const ev = r => evals.get(`${r.id}|${state.week}`) || {};
+  // اللقاء مقفل إذا جاء بعد بطاقة غير منجزة لم تُعوَّض (mi = 1 أو 2)
+  const lockedMeeting = (r, mi) => { const b = blocks.get(r.student_id); return !!b && (state.week > b.week_no || (state.week === b.week_no && mi > b.day_no)); };
 
   async function load() {
     [periods, enr] = await Promise.all([
@@ -37,6 +46,12 @@ export async function render(el, { id, query }) {
     enr = enr.map(e => ({ ...e, full_name: plainName(e.full_name) })); // أسماء الطالبات عند المعلمات بدون إيموجي
     const pids = periods.map(p => p.id);
     rows = pids.length ? await fetchAll(() => sb.from('period_students').select('*').in('period_id', pids)) : [];
+    evals = new Map();
+    const psIds = rows.map(r => r.id);
+    for (let i = 0; i < psIds.length; i += 150) {
+      const part = await fetchAll(() => sb.from('teacher_week_evals').select('*').in('period_student_id', psIds.slice(i, i + 150))).catch(() => []);
+      for (const w of part) evals.set(`${w.period_student_id}|${w.week_no}`, w);
+    }
     // الطالبات الموقوفات عن التصحيح (بطاقة غير منجزة لم تُعوَّض عند المشرفة)
     blocks = new Map();
     try { for (const b of await run(sb.rpc('card_blocks', { p_course: course.id }))) if (!blocks.has(b.student_id)) blocks.set(b.student_id, b); } catch { /* قبل تحديث 012 */ }
@@ -55,7 +70,7 @@ export async function render(el, { id, query }) {
     const q = normalizeName(state.q);
     return rows.filter(r => (state.period === 'all' || r.period_id === state.period)
       && (!q || normalizeName(enrOf(r.student_id).full_name).includes(q))
-      && (!state.o1 || r.m1_opt1_id === state.o1 || r.m2_opt1_id === state.o1) && (!state.o2 || r.m1_opt2_id === state.o2 || r.m2_opt2_id === state.o2)
+      && (!state.o1 || ev(r).m1_opt1_id === state.o1 || ev(r).m2_opt1_id === state.o1) && (!state.o2 || ev(r).m1_opt2_id === state.o2 || ev(r).m2_opt2_id === state.o2)
       && (!state.level || enrOf(r.student_id).current_level_id === state.level))
       .sort((a, b) => arCompare(enrOf(a.student_id).full_name, enrOf(b.student_id).full_name));
   }
@@ -81,20 +96,21 @@ export async function render(el, { id, query }) {
           <button class="btn sm ghost" id="edit-p">${icon('edit')} تعديل الفترة</button>
           <button class="btn sm danger" id="del-p">${icon('trash')} حذف الفترة</button>` : ''}</div>
       </div>
+      <div class="sg-weeks tp-weeks"><span class="muted">الأسبوع</span>${Array.from({ length: WEEKS }, (_, i) => `<button class="sg-chip ${i + 1 === state.week ? 'active' : ''}" data-week="${i + 1}">${i + 1}</button>`).join('')}<small class="muted">— لكل أسبوع لقاءان</small></div>
       ${!all && p.notes ? `<div class="alert">${esc(p.notes)}</div>` : ''}
       ${!opts1.length && !opts2.length ? `<div class="alert warn">لم تُحدَّد خيارات الخانتين المنسدلتين بعد. ${isAdmin() ? 'أضيفيها من <a href="#/admin-setup?tab=teacherFields">إعدادات الإدارة ← قوائم المعلمات</a>.' : ''}</div>` : ''}
       <div class="table-wrap"><table class="tp-table">
         <thead><tr><th class="num" rowspan="2">#</th><th rowspan="2">الطالبة</th>${all ? '<th rowspan="2">الفترة</th>' : ''}<th rowspan="2">المستوى</th>
-          ${M.map(([, l]) => `<th colspan="3" style="text-align:center;border-inline-start:2px solid var(--rose-200)">${l}</th>`).join('')}${ro ? '' : '<th rowspan="2"></th>'}</tr>
+          ${M.map(([, l]) => `<th colspan="3" style="text-align:center;border-inline-start:2px solid var(--rose-200)">${l} <small class="muted">— الأسبوع ${state.week}</small></th>`).join('')}${ro ? '' : '<th rowspan="2"></th>'}</tr>
           <tr>${M.map(() => `<th style="border-inline-start:2px solid var(--rose-200)">${esc(f1)}</th><th>${esc(f2)}</th><th>ملاحظات</th>`).join('')}</tr></thead>
         <tbody>${list.length ? list.map((r, i) => { const e = enrOf(r.student_id); return `<tr data-row="${r.id}">
           <td class="num muted">${i + 1}</td>
-          <td style="min-width:115px">${isSupervisor() ? `<b>${esc(e.full_name)}</b>` : `<a href="#/student/${r.student_id}">${esc(e.full_name)}</a>`}${e.participation_status === 'withdrawn' ? ' <span class="badge err">منسحبة</span>' : ''}${dupNote(r)}${(b => b ? `<div class="badge err tp-block" title="${esc(b.group_name)}">🚫 لا تدخل التصحيح — لم تنجز بطاقة الأسبوع ${b.week_no} اللقاء ${b.day_no} (${esc(b.emoji)} ${esc(b.label)}) حتى تعوّض</div>` : '')(blocks.get(r.student_id))}</td>
+          <td style="min-width:115px">${isSupervisor() || isTeacher() ? `<b>${esc(e.full_name)}</b>` : `<a href="#/student/${r.student_id}">${esc(e.full_name)}</a>`}${e.participation_status === 'withdrawn' ? ' <span class="badge err">منسحبة</span>' : ''}${dupNote(r)}${(b => b && (lockedMeeting(r, 1) || lockedMeeting(r, 2)) ? `<div class="badge err tp-block" title="${esc(b.group_name)}">🚫 لا تدخل التصحيح — لم تنجز بطاقة الأسبوع ${b.week_no} اللقاء ${b.day_no} (${esc(b.emoji)} ${esc(b.label)}) حتى تعوّض</div>` : '')(blocks.get(r.student_id))}</td>
           ${all ? `<td>${esc(periods.find(x => x.id === r.period_id)?.name)}</td>` : ''}
           <td>${ro ? esc(e.current_level_name || '—') : `<select class="inline-input" data-level>${options(levels.filter(l => l.is_active || l.id === e.current_level_id), e.current_level_id, { empty: e.current_level_id ? null : '—' })}</select>`}</td>
-          ${M.map(([m]) => { const lk = ro || blocks.has(r.student_id); return `<td style="border-inline-start:2px solid var(--rose-100)">${colorSelect(opts1, r[m + '_opt1_id'], `data-f="${m}_opt1_id"`, lk)}</td>
-            <td>${colorSelect(opts2, r[m + '_opt2_id'], `data-f="${m}_opt2_id"`, lk)}</td>
-            <td><textarea class="inline-input" data-f="${m}_note" rows="1" style="min-height:34px" maxlength="2000" ${lk ? 'disabled' : ''}>${esc(r[m + '_note'])}</textarea></td>`; }).join('')}
+          ${M.map(([m], mi) => { const lk = !canEval || lockedMeeting(r, mi + 1), v = ev(r); return `<td style="border-inline-start:2px solid var(--rose-100)" ${lockedMeeting(r, mi + 1) ? 'class="tp-locked" title="مقفل حتى تعوّض البطاقة"' : ''}>${colorSelect(opts1, v[m + '_opt1_id'], `data-f="${m}_opt1_id"`, lk)}</td>
+            <td ${lockedMeeting(r, mi + 1) ? 'class="tp-locked"' : ''}>${colorSelect(opts2, v[m + '_opt2_id'], `data-f="${m}_opt2_id"`, lk)}</td>
+            <td ${lockedMeeting(r, mi + 1) ? 'class="tp-locked"' : ''}><textarea class="inline-input" data-f="${m}_note" rows="1" style="min-height:34px" maxlength="2000" ${lk ? 'disabled' : ''}>${esc(v[m + '_note'])}</textarea></td>`; }).join('')}
           ${ro ? '' : `<td><button class="btn sm danger icon" data-remove title="إزالة من الفترة">${icon('x')}</button></td>`}</tr>`; }).join('')
           : `<tr><td colspan="12">${emptyState(rows.length ? 'لا توجد نتائج مطابقة' : 'لم تُضف طالبات لهذه الفترة بعد', 'users')}</td></tr>`}</tbody>
       </table></div>`;
@@ -144,14 +160,14 @@ export async function render(el, { id, query }) {
   const table = el.querySelector('#table');
   async function saveField(inp) {
     const tr = inp.closest('tr[data-row]'); const r = rows.find(x => x.id === tr.dataset.row);
-    const f = inp.dataset.f; const val = inp.value.trim() || null;
-    if ((r[f] || null) === val) return;
+    const f = inp.dataset.f; const val = inp.value.trim() || null; const cur = ev(r);
+    if ((cur[f] || null) === val) return;
     inp.classList.add('saving');
     try {
-      const row = await run(sb.from('period_students').update({ [f]: val }).eq('id', r.id).select().single());
-      Object.assign(r, row); toast('تم الحفظ', 'success', 1500);
+      const row = await run(sb.from('teacher_week_evals').upsert({ period_student_id: r.id, week_no: state.week, [f]: val }, { onConflict: 'period_student_id,week_no' }).select().single());
+      evals.set(`${r.id}|${state.week}`, row); toast('تم الحفظ', 'success', 1500);
       if (inp.tagName === 'SELECT') { const o = allOpts.find(x => x.id === val); inp.style.cssText = o ? `background:${o.color}22;border-color:${o.color};color:${o.color};font-weight:600` : ''; }
-    } catch (err) { toastError(err); inp.value = r[f] || ''; }
+    } catch (err) { toastError(err); inp.value = cur[f] || ''; }
     inp.classList.remove('saving');
   }
   table.addEventListener('change', e => {
@@ -164,6 +180,8 @@ export async function render(el, { id, query }) {
     const inp = e.target.closest('[data-f]'); if (inp) saveField(inp);
   });
   table.addEventListener('click', async e => {
+    const wb = e.target.closest('[data-week]');
+    if (wb) { state.week = +wb.dataset.week; sessionStorage.setItem(WK_KEY, state.week); return drawTable(); }
     if (!e.target.closest('[data-remove]')) return;
     const r = rows.find(x => x.id === e.target.closest('tr').dataset.row);
     if (!(await confirmDialog(`إزالة «${enrOf(r.student_id).full_name}» من هذه الفترة؟ ستُحذف خاناتها وملاحظاتها في هذه الفترة فقط.`, { danger: true, confirmText: 'إزالة' }))) return;
@@ -280,9 +298,11 @@ export async function render(el, { id, query }) {
   el.querySelector('#exp').addEventListener('click', () => {
     const optLabel = oid => allOpts.find(o => o.id === oid)?.label || '';
     const list = state.period ? visibleRows() : [];
-    exportXlsx([['الرقم', 'الطالبة', 'الفترة', 'المستوى', ...M.flatMap(([, l]) => [`${l} - ${f1}`, `${l} - ${f2}`, `${l} - ملاحظات`])],
-      ...list.map(r => [enrOf(r.student_id).student_no, enrOf(r.student_id).full_name, periods.find(x => x.id === r.period_id)?.name, enrOf(r.student_id).current_level_name || '',
-        ...M.flatMap(([mm]) => [optLabel(r[mm + '_opt1_id']), optLabel(r[mm + '_opt2_id']), r[mm + '_note'] || ''])])],
+    // التصدير يشمل كل أسابيع الدورة
+    exportXlsx([['الرقم', 'الطالبة', 'الفترة', 'المستوى', 'الأسبوع', ...M.flatMap(([, l]) => [`${l} - ${f1}`, `${l} - ${f2}`, `${l} - ملاحظات`])],
+      ...list.flatMap(r => Array.from({ length: WEEKS }, (_, i) => { const v = evals.get(`${r.id}|${i + 1}`) || {};
+        return [enrOf(r.student_id).student_no, enrOf(r.student_id).full_name, periods.find(x => x.id === r.period_id)?.name, enrOf(r.student_id).current_level_name || '', i + 1,
+          ...M.flatMap(([mm]) => [optLabel(v[mm + '_opt1_id']), optLabel(v[mm + '_opt2_id']), v[mm + '_note'] || ''])]; }))],
       `${teacher.full_name} - ${course.name}`, teacher.full_name);
   });
 }

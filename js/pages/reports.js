@@ -197,13 +197,16 @@ export async function render(el, { query }) {
       const lbl = oid => fo.find(o => o.id === oid)?.label || '';
       const rows = await fetchAll(() => { let q = sb.from('period_students').select('*, teacher_periods!inner(name, time_text, teacher_id, teachers(full_name))'); if (f.course) q = q.eq('course_id', f.course); if (f.teacher) q = q.eq('teacher_periods.teacher_id', f.teacher); return q; });
       const em = await enrMap(f.course);
+      const twe = await fetchAll(() => { let q = sb.from('teacher_week_evals').select('*'); if (f.course) q = q.eq('course_id', f.course); return q; }).catch(() => []);
+      const byPs = new Map(); for (const w of twe) { if (!byPs.has(w.period_student_id)) byPs.set(w.period_student_id, []); byPs.get(w.period_student_id).push(w); }
       const list = rows.map(r => ({ r, e: em.get(r.student_id + '|' + r.course_id) })).filter(x => x.e && qMatch(x.e.full_name))
         .sort((a, b) => arCompare(a.r.teacher_periods.teachers?.full_name, b.r.teacher_periods.teachers?.full_name) || arCompare(a.r.teacher_periods.name, b.r.teacher_periods.name) || arCompare(a.e.full_name, b.e.full_name));
       const f1 = st.teacher_field1_name || 'القائمة 1', f2 = st.teacher_field2_name || 'القائمة 2';
       const cols = []; for (const l of ['اللقاء 1', 'اللقاء 2']) cols.push(`${l}: ${f1}`, `${l}: ${f2}`, `${l}: ملاحظات`);
-      return { summary: `عدد الطالبات: ${list.length}`, columns: ['المعلمة', 'الفترة', 'الدورة', 'الرقم', 'اسم الطالبة', 'المستوى', ...cols],
-        rows: list.map(({ r, e }) => [r.teacher_periods.teachers?.full_name, r.teacher_periods.name, e.course_name, e.student_no, e.full_name, e.current_level_name || '',
-          ...['m1', 'm2'].flatMap(m => [lbl(r[m + '_opt1_id']), lbl(r[m + '_opt2_id']), r[m + '_note'] || ''])]) };
+      // صف لكل طالبة في كل أسبوع فيه تقييم (تحديث 013)
+      return { summary: `عدد الطالبات: ${list.length}`, columns: ['المعلمة', 'الفترة', 'الدورة', 'الرقم', 'اسم الطالبة', 'المستوى', 'الأسبوع', ...cols],
+        rows: list.flatMap(({ r, e }) => { const ws = (byPs.get(r.id) || []).sort((a, b) => a.week_no - b.week_no); return (ws.length ? ws : [null]).map(w => [r.teacher_periods.teachers?.full_name, r.teacher_periods.name, e.course_name, e.student_no, e.full_name, e.current_level_name || '', w ? w.week_no : '',
+          ...['m1', 'm2'].flatMap(m => [lbl(w?.[m + '_opt1_id']), lbl(w?.[m + '_opt2_id']), w?.[m + '_note'] || ''])]); }) };
     }
     if (t === 'compare') {
       const [stats, att, lv, prog, tests, certs] = await Promise.all([

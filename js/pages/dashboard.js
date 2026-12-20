@@ -1,4 +1,4 @@
-import { sb, run, rpc, getCourses, currentCourseOf, getSettings, invalidate, isAdmin, isSupervisor } from '../db.js';
+import { sb, run, rpc, getCourses, currentCourseOf, getSettings, invalidate, isAdmin, isSupervisor, isTeacher, session } from '../db.js';
 import { esc, options, pct, courseBadge, fmtDate, emptyState } from '../ui.js';
 import { icon } from '../icons.js';
 
@@ -47,10 +47,12 @@ export function publicHomeHtml(d) {
 }
 
 export async function render(el, { query }) {
-  if (isSupervisor()) {
+  if (isSupervisor() || isTeacher()) {
     const d = await rpc('public_home');
+    const tid = session.profile?.teacher_id;
     el.innerHTML = `<div class="page-head"><div><h1>الصفحة الرئيسية</h1><div class="sub">أهلًا بك في دفء التلاوة</div></div>
-      <div class="actions"><a class="btn" href="#/supervision">${icon('flower')} مجموعاتي</a></div></div>${publicHomeHtml(d)}`;
+      <div class="actions">${isSupervisor() ? `<a class="btn" href="#/supervision">${icon('flower')} مجموعاتي</a>` : tid ? `<a class="btn" href="#/teacher/${tid}">${icon('user')} صفحتي</a>` : ''}</div></div>
+      ${isTeacher() && !tid ? '<div class="alert warn">لم يُربط حسابك بسجل معلمة بعد. تواصلي مع الإدارة.</div>' : ''}${publicHomeHtml(d)}`;
     return;
   }
   const courses = await getCourses();

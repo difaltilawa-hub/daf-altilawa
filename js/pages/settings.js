@@ -142,13 +142,14 @@ export async function render(el, { query }) {
   async function account(p) {
     const me = session.profile;
     const users = admin ? await run(sb.from('profiles').select('*').order('created_at')) : [];
+    const tlist = admin ? await run(sb.from('teachers').select('id, full_name').order('full_name')).catch(() => []) : [];
     p.innerHTML = `<div class="grid-2"><div class="card"><h2>حسابي</h2><dl class="kv"><dt>البريد</dt><dd dir="ltr" style="text-align:end">${esc(me.email)}</dd><dt>الصلاحية</dt><dd>${esc(ROLES[me.role])}</dd></dl>
       <form id="pw" style="margin-top:1rem"><div class="field"><label>كلمة مرور جديدة</label><input type="password" name="pw" minlength="8" required dir="ltr" autocomplete="new-password"></div>
       <div class="field"><label>تأكيد كلمة المرور</label><input type="password" name="pw2" minlength="8" required dir="ltr" autocomplete="new-password"></div><button class="btn">تغيير كلمة المرور</button></form></div>
       <div class="card"><h2>الصلاحيات</h2><dl class="kv"><dt>مديرة</dt><dd style="font-weight:400">كل الصلاحيات: الإعدادات، المستخدمات، الدمج والحذف</dd><dt>مُدخلة بيانات</dt><dd style="font-weight:400">إضافة وتعديل الطالبات والدورات والحضور والتقييم والأجزاء</dd><dt>اطلاع فقط</dt><dd style="font-weight:400">عرض البيانات والتقارير دون تعديل</dd></dl></div></div>
       ${admin ? `<div class="card"><h2>المستخدمات</h2><div class="alert">المستخدمة الجديدة تُنشئ حسابها من صفحة الدخول (أو تضيفينها من لوحة Supabase ← Authentication)، ثم تفعّلينها هنا وتحددين صلاحيتها.</div>
         <div class="table-wrap"><table><thead><tr><th>البريد</th><th>الصلاحية</th><th>مفعّل</th><th>تاريخ الإنشاء</th></tr></thead><tbody>
-        ${users.map(u => `<tr data-id="${u.id}"><td dir="ltr" style="text-align:end">${esc(u.email)}</td><td><select class="inline-input" data-role>${mapOptions(ROLES, u.role)}</select></td>
+        ${users.map(u => `<tr data-id="${u.id}"><td dir="ltr" style="text-align:end">${esc(u.email)}</td><td><select class="inline-input" data-role>${mapOptions(ROLES, u.role)}</select>${u.role === 'teacher' ? `<div style="margin-top:.3rem"><select class="inline-input" data-teacher aria-label="المعلمة المربوطة"><option value="">— اختاري سجل المعلمة —</option>${tlist.map(t => `<option value="${t.id}" ${u.teacher_id === t.id ? 'selected' : ''}>${esc(t.full_name)}</option>`).join('')}</select></div>` : ''}</td>
           <td><label class="check"><input type="checkbox" data-active ${u.is_active ? 'checked' : ''}> مفعّل</label></td><td>${fmtDateTime(u.created_at)}</td></tr>`).join('')}</tbody></table></div></div>` : ''}`;
     p.querySelector('#pw').addEventListener('submit', async e => {
       e.preventDefault(); const f = e.target; if (!f.reportValidity()) return;
@@ -157,8 +158,8 @@ export async function render(el, { query }) {
       if (error) toastError(error); else { toast('تم تغيير كلمة المرور'); f.reset(); }
     });
     p.querySelector('tbody')?.addEventListener('change', async e => {
-      const tr = e.target.closest('tr[data-id]'); const patch = e.target.matches('[data-role]') ? { role: e.target.value } : { is_active: e.target.checked };
-      try { await run(sb.from('profiles').update(patch).eq('id', tr.dataset.id)); toast('تم تحديث الصلاحية'); } catch (err) { toastError(err); draw(); }
+      const tr = e.target.closest('tr[data-id]'); const patch = e.target.matches('[data-role]') ? { role: e.target.value } : e.target.matches('[data-teacher]') ? { teacher_id: e.target.value || null } : { is_active: e.target.checked };
+      try { await run(sb.from('profiles').update(patch).eq('id', tr.dataset.id)); toast(patch.teacher_id !== undefined ? 'تم ربط الحساب بالمعلمة' : 'تم تحديث الصلاحية'); if (patch.role) draw(); } catch (err) { toastError(err); draw(); }
     });
   }
   draw();
