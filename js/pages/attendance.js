@@ -11,6 +11,7 @@ const TXT = { '': 'غير مسجل', present: 'حاضرة / منجزة', excused
 export async function render(el, { query }) {
   const courses = await getCourses();
   if (!courses.length) { el.innerHTML = `<div class="alert">لا توجد دورات. <a href="#/courses">أنشئي دورة</a> أولًا.</div>`; return; }
+  if (query.course === 'all') return renderAll(el, courses, query);
   const course = courses.find(c => c.id === query.course) || currentCourseOf(courses);
   const [reqs, enr, att] = await Promise.all([
     run(sb.from('course_requirements').select('*').eq('course_id', course.id).order('week_no').order('sort_order')),
@@ -27,7 +28,7 @@ export async function render(el, { query }) {
   el.innerHTML = `
     <div class="page-head">
       <div><h1>الحضور والإنجاز</h1><div class="sub">لقاءات التلاوة وبطاقات الإنجاز — اضغطي على الخانة لتغيير الحالة، ويُحفظ التغيير فورًا</div></div>
-      <div class="actions"><select id="course" style="width:auto">${options([...courses].reverse(), course.id)}</select>
+      <div class="actions"><select id="course" style="width:auto"><option value="all">📚 كل الدورات</option>${options([...courses].reverse(), course.id)}</select>
         <button class="btn ghost" id="exp">${icon('download')} تصدير</button><button class="btn ghost" onclick="window.print()">${icon('printer')} طباعة</button></div>
     </div>
     <div class="print-title"><h2>الحضور والإنجاز — ${esc(course.name)}</h2></div>
@@ -134,4 +135,58 @@ export async function render(el, { query }) {
         ...vr.map(r => locked(e, r) ? 'بعد الانسحاب' : TXT[stateOf(map.get(e.student_id + '|' + r.id))]), s.p, s.ex, s.un, s.rate == null ? '' : Math.round(s.rate * 10) / 10]; })];
     exportXlsx(rows, `الحضور - ${course.name}`, 'الحضور');
   });
+}
+
+// ------------------------------------------------ كل الدورات: غياب كل طالبة في كل دورة
+async function renderAll(el, courses, query) {
+  const cById = new Map(courses.map(c => [c.id, c]));
+  const [sum, enr, groups, supSt, absSyms] = await Promise.all([
+    fetchAll(() => sb.from('v_attendance_summary').select('*')),
+    fetchAll(() => sb.from('v_enrollments').select('student_id, course_id, full_name, student_no, participation_status')),
+    run(sb.from('sup_groups').select('id, course_id')).catch(() => []),
+    fetchAll(() => sb.from('sup_students').select('id, student_id, group_id')).catch(() => []),
+    fetchAll(() => sb.from('sup_symbols').select('id, kind').eq('meaning', 'absence')).catch(() => []),
+  ]);
+  // غيابات متابعة المشرفات (رموز «يُحسب غيابًا»)
+  const gCourse = new Map(groups.map(g => [g.id, g.course_id])), ssMap = new Map(supSt.map(x => [x.id, x]));
+  const absIds = absSyms.map(x => x.id); let marks = [];
+  for (let i = 0; i < absIds.length; i += 100) marks = marks.concat(await fetchAll(() => sb.from('sup_marks').select('sup_student_id, kind, symbol_id').in('symbol_id', absIds.slice(i, i + 100))).catch(() => []));
+  const supAbs = new Map();
+  for (const m of marks) { const ss = ssMap.get(m.sup_student_id); if (!ss?.student_id) continue; const k = ss.student_id + '|' + gCourse.get(ss.group_id); const o = supAbs.get(k) || { lqa: 0, btq: 0 }; if (m.kind === 'lqa') o.lqa++; else if (m.kind === 'btq') o.btq++; supAbs.set(k, o); }
+  const sumMap = new Map(sum.map(x => [x.student_id + '|' + x.course_id, x]));
+  const rows = enr.map(e => { const k = e.student_id + '|' + e.course_id, a = sumMap.get(k) || {}, sp = supAbs.get(k) || { lqa: 0, btq: 0 }, c = cById.get(e.course_id) || {};
+    return { ...e, course: c, ab_ex: +a.absent_excused || 0, ab_un: +a.absent_unexcused || 0, present: +a.present || 0, rate: a.attendance_rate, sp_lqa: sp.lqa, sp_btq: sp.btq,
+      total: (+a.absent_excused || 0) + (+a.absent_unexcused || 0) + sp.lqa + sp.btq }; });
+  const state = { q: query.q || '', onlyAbs: false };
+  el.innerHTML = `
+    <div class="page-head"><div><h1>الحضور والإنجاز — كل الدورات</h1><div class="sub">ابحثي باسم الطالبة لتري غيابها في كل دورة سجّلت فيها</div></div>
+      <div class="actions"><select id="course" style="width:auto"><option value="all" selected>📚 كل الدورات</option>${options([...courses].reverse(), '')}</select>
+        <button class="btn ghost" id="exp">${icon('download')} تصدير</button><button class="btn ghost" onclick="window.print()">${icon('printer')} طباعة</button></div></div>
+    <div class="print-title"><h2>الحضور والغياب — كل الدورات</h2></div>
+    <div class="card">
+      <div class="filters">
+        <div class="grow"><label>بحث باسم الطالبة أو رقمها</label><input type="search" id="q" value="${esc(state.q)}" placeholder="مثال: أسماء"></div>
+        <div><label>&nbsp;</label><label class="check"><input type="checkbox" id="only"> من عندها غياب فقط</label></div>
+      </div>
+      <div class="muted" style="font-size:.85rem;margin-bottom:.5rem">«صفحة الحضور» = ما سُجّل في هذه الصفحة. «متابعة المشرفات» = رموز الغياب في التلاوة والبطاقة (بدون غياب تابع).</div>
+      <div id="sum" style="margin-bottom:.6rem"></div>
+      <div class="table-wrap" id="grid"></div>
+    </div>`;
+  const list = () => { const q = normalizeName(state.q);
+    return rows.filter(r => (!q || normalizeName(r.full_name).includes(q) || String(r.student_no) === state.q.trim()) && (!state.onlyAbs || r.total > 0))
+      .sort((a, b) => arCompare(a.full_name, b.full_name) || (b.course.course_no || 0) - (a.course.course_no || 0)); };
+  const draw = () => {
+    const L = list(); const studs = new Set(L.map(r => r.student_id));
+    el.querySelector('#sum').innerHTML = studs.size === 1 && L.length ? (r => `<div class="alert ok" style="margin:0"><b>${esc(L[0].full_name)}</b>: ${L.length} دورة — مجموع الغياب ${L.reduce((t, x) => t + x.total, 0)} (بعذر ${L.reduce((t, x) => t + x.ab_ex, 0)}، بدون عذر ${L.reduce((t, x) => t + x.ab_un, 0)}، تلاوة عند المشرفات ${L.reduce((t, x) => t + x.sp_lqa, 0)}، بطاقة ${L.reduce((t, x) => t + x.sp_btq, 0)})</div>`)() : `<span class="muted">${L.length} صف — ${studs.size} طالبة</span>`;
+    el.querySelector('#grid').innerHTML = L.length ? `<table><thead><tr><th>الطالبة</th><th>الدورة</th><th>الحالة</th><th class="num">حاضرة</th><th class="num">غياب بعذر</th><th class="num">غياب بدون عذر</th><th class="num">نسبة الحضور</th><th class="num">غياب تلاوة (المشرفات)</th><th class="num">غياب بطاقة (المشرفات)</th><th class="num">مجموع الغياب</th></tr></thead><tbody>
+      ${L.slice(0, 1500).map(r => `<tr><td><a href="#/student/${r.student_id}">${esc(r.full_name)}</a></td><td><a href="#/attendance?course=${r.course_id}">${esc(r.course.name || '—')}</a></td><td>${esc({ new: 'جديدة', continuing: 'مستمرة', paused: 'متوقفة', returned: 'عائدة', withdrawn: 'منسحبة' }[r.participation_status] || '')}</td>
+        <td class="num">${r.present}</td><td class="num">${r.ab_ex || '—'}</td><td class="num">${r.ab_un || '—'}</td><td class="num">${r.rate == null ? '—' : r.rate + '%'}</td><td class="num">${r.sp_lqa || '—'}</td><td class="num">${r.sp_btq || '—'}</td><td class="num"><b>${r.total || '—'}</b></td></tr>`).join('')}
+      </tbody></table>${L.length > 1500 ? '<div class="muted">يُعرض أول 1500 صف. استخدمي البحث.</div>' : ''}` : emptyState('لا توجد نتائج');
+  };
+  draw();
+  el.querySelector('#course').addEventListener('change', e => { location.hash = `#/attendance?course=${e.target.value}`; });
+  el.querySelector('#q').addEventListener('input', debounce(e => { state.q = e.target.value; draw(); }, 200));
+  el.querySelector('#only').addEventListener('change', e => { state.onlyAbs = e.target.checked; draw(); });
+  el.querySelector('#exp').addEventListener('click', () => exportXlsx([['الرقم', 'الطالبة', 'الدورة', 'حاضرة', 'غياب بعذر', 'غياب بدون عذر', 'نسبة الحضور', 'غياب تلاوة (المشرفات)', 'غياب بطاقة (المشرفات)', 'مجموع الغياب'],
+    ...list().map(r => [r.student_no, r.full_name, r.course.name || '', r.present, r.ab_ex, r.ab_un, r.rate ?? '', r.sp_lqa, r.sp_btq, r.total])], 'الحضور - كل الدورات', 'الحضور'));
 }

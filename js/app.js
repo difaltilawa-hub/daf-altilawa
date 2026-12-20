@@ -24,20 +24,18 @@ const routes = {
   reports: () => import('./pages/reports.js'),
   settings: () => import('./pages/settings.js'),
   account: () => import('./pages/account.js'),
+  'import-reports': () => import('./pages/import-reports.js'),
 };
 
 const NAV = [
   ['', 'home', 'الصفحة الرئيسية'],
   ['students', 'users', 'الطالبات'],
   ['courses', 'calendar', 'الدورات'],
-  ['import', 'upload', 'استيراد القوائم'],
   ['teachers', 'user', 'المعلمات'],
   ['supervision', 'flower', 'المشرفات والمتابعة'],
-  ['admin-setup', 'lock', 'إعدادات الإدارة', 'admin'],
   ['attendance', 'checklist', 'الحضور والإنجاز'],
   ['evaluations', 'star', 'التقييم والمناهج'],
   ['juz', 'book', 'إنجاز الأجزاء'],
-  ['actions', 'history', 'الإجراءات والمتابعة'],
   ['reports', 'chart', 'التقارير'],
   null,
   ['settings', 'settings', 'الإعدادات'],
@@ -199,7 +197,7 @@ async function route() {
   const view = $('#view'); if (!view) return;
   document.querySelectorAll('#nav a').forEach(a => {
     const p = a.dataset.page;
-    a.classList.toggle('active', p === page || (p === 'students' && page === 'student') || (p === 'courses' && page === 'course') || (p === 'teachers' && page === 'teacher') || (p.startsWith('teacher/') && page === 'teacher') || (p === 'supervision' && page === 'sgroup'));
+    a.classList.toggle('active', p === page || (p === 'students' && page === 'student') || (p === 'courses' && page === 'course') || (p === 'teachers' && page === 'teacher') || (p.startsWith('teacher/') && page === 'teacher') || (p === 'supervision' && page === 'sgroup') || (p === 'settings' && ['admin-setup', 'import-reports', 'report-settings'].includes(page)) || (p === 'courses' && page === 'import'));
   });
   view.innerHTML = loader();
   const token = ++navToken;

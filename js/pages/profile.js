@@ -80,7 +80,7 @@ export async function render(el, { id }) {
           <div class="course-body"><div class="loader"></div></div></details>`;
       }).join('') : emptyState('لم تُسجَّل في أي دورة بعد', 'calendar')}</div>
     </div>
-    <div class="card"><h2>سجل الإجراءات (التحاق، استمرار، توقف، عودة، انسحاب، انتقال مستوى)</h2>
+    <div class="card"><h2>📜 سجل الطالبة <small class="muted">(التحاق، استمرار، توقف، عودة، انسحاب، انتقال مستوى)</small></h2>
       ${actions.length ? `<ul class="timeline">${actions.map(a => `<li><div><b>${esc(ACTION_TYPES[a.action_type])}</b> ${a.courses ? `— ${esc(a.courses.name)}` : ''} ${a.details ? `<small>(${esc(a.details)})</small>` : ''}</div>
         <div class="t-date">${fmtDate(a.action_date)}${a.note ? ` · ${esc(a.note)}` : ''}</div></li>`).join('')}</ul>` : emptyState('لا توجد إجراءات', 'history')}
     </div>`;
@@ -145,7 +145,7 @@ export async function render(el, { id }) {
           <div class="section-title">🏁 أين وصلت في نهاية الدورة</div>
           ${rch[0] ? `<div class="alert ok" style="margin:0"><b>${esc(rch[0].reached)}</b> <small class="muted">${rch[0].teachers?.full_name ? '— ' + esc(rch[0].teachers.full_name) : ''} · ${fmtDate(rch[0].updated_at.slice(0, 10))}</small></div>` : '<div class="muted">لم تكتبه المعلمة بعد</div>'}
           <div class="section-title">${icon('star')} التقييم والمقرر</div>
-          ${evl ? `<dl class="kv"><dt>المستوى عند التقييم</dt><dd>${esc(levelName(evl.level_id))}</dd><dt>المقرر</dt><dd>${esc(evl.curriculum || '—')}</dd>
+          ${evl ? `<dl class="kv"><dt>المستوى عند التقييم</dt><dd>${esc(levelName(evl.level_id))}</dd>${evl.curriculum ? `<dt>المقرر (قديم)</dt><dd>${esc(evl.curriculum)}</dd>` : ''}
             <dt>حالة التلاوة</dt><dd>${esc(evl.recitation_status || '—')}</dd><dt>اللحون الجلية</dt><dd>${esc(evl.clear_errors || '—')}</dd>
             <dt>نوع اللحن</dt><dd>${esc(evl.error_type || '—')}</dd><dt>مواضع اللحن</dt><dd>${esc(evl.error_positions || '—')}</dd>
             <dt>الملاحظات</dt><dd>${esc(evl.notes || '—')}</dd><dt>التوصية</dt><dd>${esc(evl.recommendation || '—')}</dd>

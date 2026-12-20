@@ -5,7 +5,8 @@ import { normalizeName } from '../normalize.js';
 import { exportXlsx } from '../xlsx.js';
 
 const FIELDS = [
-  ['curriculum', 'المقرر'], ['recitation_status', 'حالة التلاوة'], ['clear_errors', 'اللحون الجلية'], ['error_type', 'نوع اللحن'],
+  // «المقرر» صار «أين وصلت» عند المعلمة (تحديث 018)
+  ['recitation_status', 'حالة التلاوة'], ['clear_errors', 'اللحون الجلية'], ['error_type', 'نوع اللحن'],
   ['error_positions', 'مواضع اللحن'], ['notes', 'الملاحظات'], ['recommendation', 'التوصية'],
 ];
 
@@ -73,8 +74,8 @@ export async function render(el, { query }) {
       fields: `<div class="form-grid">
         <div class="field"><label>المستوى</label><select name="level_id">${options(levels, v.level_id || en.current_level_id, { empty: '—' })}</select></div>
         <div class="field"><label>تاريخ التقييم</label><input type="date" name="evaluated_on" required value="${esc(v.evaluated_on || today())}"></div>
-        ${FIELDS.slice(0, 5).map(f => `<div class="field"><label>${f[1]}</label><input name="${f[0]}" maxlength="500" value="${esc(v[f[0]])}"></div>`).join('')}</div>
-        ${FIELDS.slice(5).map(f => `<div class="field"><label>${f[1]}</label><textarea name="${f[0]}" maxlength="3000">${esc(v[f[0]])}</textarea></div>`).join('')}`,
+        ${FIELDS.slice(0, 4).map(f => `<div class="field"><label>${f[1]}</label><input name="${f[0]}" maxlength="500" value="${esc(v[f[0]])}"></div>`).join('')}</div>
+        ${FIELDS.slice(4).map(f => `<div class="field"><label>${f[1]}</label><textarea name="${f[0]}" maxlength="3000">${esc(v[f[0]])}</textarea></div>`).join('')}`,
       onSubmit: async d => {
         const payload = { student_id: en.student_id, course_id: course.id, level_id: d.level_id || null, evaluated_on: d.evaluated_on };
         FIELDS.forEach(f => { payload[f[0]] = d[f[0]].trim() || null; });

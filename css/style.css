@@ -461,3 +461,22 @@ button.badge { border: 0; font: inherit; }
 /* ---------- تحديث 016: حسابي ---------- */
 .acc-avatar { display: flex; gap: 1rem; align-items: center; margin-bottom: 1rem; }
 .acc-grid .card + .card { margin-top: 1.2rem; }
+
+/* ---------- تحديث 017: إدراج التقارير القديمة ---------- */
+.ir-box { margin-top: .9rem; padding: .7rem .8rem; border: 1px dashed var(--rose-200); border-radius: 12px; background: var(--rose-50); }
+.ir-legend { margin-top: .5rem; display: flex; flex-wrap: wrap; gap: .3rem; }
+.ir-slots { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; margin: .5rem 0; }
+.ir-slot { display: inline-flex; align-items: center; gap: .25rem; }
+.ir-slot small { background: var(--rose-200); border-radius: 999px; padding: 0 .45rem; font-weight: 700; }
+.ir-slot select { width: auto; }
+.ir-prev td, .ir-prev th { text-align: center; }
+.ir-prev td:nth-child(2), .ir-prev td:nth-child(3) { text-align: start; }
+.ir-prev tr.ir-skip { opacity: .5; }
+.ir-unk td { vertical-align: middle; }
+
+/* ---------- تحديث 018 ---------- */
+.prev-reach { display: block; font-size: .74rem; color: var(--grey-pink); font-weight: 400; margin-top: .1rem; }
+.set-tabs a { text-decoration: none; }
+.tabs .tab-link { display: inline-flex; align-items: center; white-space: nowrap; font-size: .92rem; padding: .6rem 1rem; color: var(--muted); font-weight: 600; border-bottom: 3px solid transparent; }
+.tabs .tab-link:hover { color: var(--rose-700); }
+.tabs button { white-space: nowrap; }

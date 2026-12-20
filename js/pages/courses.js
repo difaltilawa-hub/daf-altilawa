@@ -55,7 +55,7 @@ export async function render(el) {
     el.innerHTML = `
       <div class="page-head">
         <div><h1>الدورات</h1><div class="sub">إدارة الدورات السابقة والحالية والقادمة</div></div>
-        <div class="actions">${canEdit() ? `<button class="btn" id="add">${icon('plus')} دورة جديدة</button>` : ''}</div>
+        <div class="actions">${canEdit() ? `<button class="btn" id="add">${icon('plus')} دورة جديدة</button><a class="btn secondary" href="#/import">${icon('upload')} استيراد القوائم</a>` : ''}</div>
       </div>
       <div class="card"><div class="table-wrap"><table>
         <thead><tr><th>الرقم</th><th>اسم الدورة</th><th>البداية</th><th>النهاية</th><th>الحالة</th><th class="num">المشاركات</th><th class="num">جديدات</th><th class="num">مستمرات</th><th class="num">منسحبات</th><th></th></tr></thead>

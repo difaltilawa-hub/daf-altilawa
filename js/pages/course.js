@@ -6,6 +6,7 @@ import { normalizeName } from '../normalize.js';
 import { openEnrollForm, openLevelChange, openStatusChange, tagButtons, bindTagEvents, notesBlock, bindNoteEvents, openStudentForm } from '../components.js';
 import { openCourseForm } from './courses.js';
 import { exportXlsx } from '../xlsx.js';
+import { prevReachedMap, prevReachedHtml } from '../reached.js';
 
 export async function render(el, { id }) {
   const [courseRows, levels, allTags, noteTypes] = await Promise.all([
@@ -13,7 +14,7 @@ export async function render(el, { id }) {
   const course = courseRows[0];
   if (!course) { el.innerHTML = `<div class="alert err">الدورة غير موجودة</div>`; return; }
   const tags = tagsForCourse(allTags, course.id, 'list');
-  let enr = [], tagVals = new Map(), notes = new Map();
+  let enr = [], tagVals = new Map(), notes = new Map(), prevR = new Map();
   const state = { q: '', level: '', status: '', tag: '' };
 
   async function load() {
@@ -23,6 +24,7 @@ export async function render(el, { id }) {
       fetchAll(() => sb.from('enrollment_notes').select('*').eq('course_id', id).order('note_date').order('created_at')),
     ]);
     enr = e.sort((a, b) => arCompare(a.full_name, b.full_name));
+    prevR = await prevReachedMap(await getCourses(), course, enr.map(x => x.student_id));
     tagVals = new Map(); notes = new Map();
     for (const x of enr) { tagVals.set(x.student_id, new Map()); notes.set(x.student_id, []); }
     for (const r of t) tagVals.get(r.student_id)?.set(r.tag_id, r);
@@ -52,7 +54,7 @@ export async function render(el, { id }) {
     const withdrawn = e.participation_status === 'withdrawn';
     return `<tr data-sid="${e.student_id}" ${withdrawn ? 'style="background:#fdf7f8"' : ''}>
       <td class="num muted">${i + 1}</td>
-      <td style="min-width:170px"><a href="#/student/${e.student_id}"><b>${esc(e.full_name)}</b></a><br><small>رقم ${e.student_no}</small>
+      <td style="min-width:170px"><a href="#/student/${e.student_id}"><b>${esc(e.full_name)}</b></a><br><small>رقم ${e.student_no}</small>${prevReachedHtml(prevR.get(e.student_id))}
         ${e.level_moves ? `<br><small title="عدد الانتقالات">${icon('swap', 'style="width:13px;height:13px;vertical-align:-2px"')} ${e.level_moves} انتقال</small>` : ''}</td>
       <td>${canEdit() ? `<select class="inline-input" data-level aria-label="المستوى الحالي">${options(levels.filter(l => l.is_active || l.id === e.current_level_id), e.current_level_id, { empty: e.current_level_id ? null : '—' })}</select>` : esc(e.current_level_name || '—')}</td>
       <td><span class="${canEdit() ? 'badge clickable' : ''}" data-status style="padding:0;background:none">${participationBadge(e.participation_status)}</span>

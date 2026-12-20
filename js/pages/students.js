@@ -20,6 +20,7 @@ export async function render(el, { query }) {
       <div class="actions">
         ${canEdit() ? `<button class="btn" id="add">${icon('plus')} إضافة طالبة</button>` : ''}
         ${isAdmin() ? `<button class="btn secondary" id="merge">${icon('merge')} دمج سجلين مكررين</button>` : ''}
+        <a class="btn ghost" href="#/actions">${icon('history')} سجل الإجراءات</a>
         <button class="btn ghost" id="exp">${icon('download')} تصدير Excel</button>
       </div>
     </div>

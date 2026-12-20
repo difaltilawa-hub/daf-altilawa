@@ -5,11 +5,14 @@ import { VALUE_TYPES, REQ_KINDS, ROLES, TAG_COLORS } from '../constants.js';
 
 const TABS = [['tags', 'إدارة الخانات والعلامات المخصصة'], ['levels', 'المستويات'], ['notes', 'أنواع الملاحظات'], ['reqs', 'أنواع الاستحقاقات'], ['course', 'إعدادات الدورة'], ['account', 'الحساب والصلاحيات']];
 
+// تبويبات «إعدادات الإدارة» تظهر هنا أيضًا (صفحة إعدادات واحدة)
+export const ADMIN_LINKS = [['home', '🎨 الصفحة الرئيسية والأيقونة'], ['report', '📊 التقرير الأسبوعي'], ['symbols', '⭐ رموز المشرفات'], ['challenge', '🏆 التميز والتحدي'], ['teacherFields', '👩‍🏫 قوائم المعلمات']];
+export const SETTINGS_TABS = TABS;
 export async function render(el, { query }) {
   let tab = query.tab || 'tags';
   if (tab === 'teacherFields') { location.hash = '#/admin-setup?tab=teacherFields'; return; }
-  el.innerHTML = `<div class="page-head"><div><h1>الإعدادات</h1><div class="sub">${isAdmin() ? 'التحكم في خصائص النظام دون الحاجة لتعديل البرمجة' : 'عرض فقط — التعديل متاح للمديرة'}</div></div></div>
-    <div class="tabs">${TABS.map(([k, l]) => `<button data-tab="${k}" class="${k === tab ? 'active' : ''}">${l}</button>`).join('')}</div><div id="pane"></div>`;
+  el.innerHTML = `<div class="page-head"><div><h1>الإعدادات</h1><div class="sub">${isAdmin() ? 'التحكم في خصائص النظام دون الحاجة لتعديل البرمجة' : 'عرض فقط — التعديل متاح للمديرة'}</div></div>${isAdmin() ? '<div class="actions"><a class="btn secondary" href="#/import-reports">📥 إدراج تقارير قديمة</a></div>' : ''}</div>
+    <div class="tabs set-tabs">${TABS.map(([k, l]) => `<button data-tab="${k}" class="${k === tab ? 'active' : ''}">${l}</button>`).join('')}${isAdmin() ? ADMIN_LINKS.map(([k, l]) => `<a class="tab-link" href="#/admin-setup?tab=${k}">${l}</a>`).join('') : ''}</div><div id="pane"></div>`;
   el.querySelector('.tabs').addEventListener('click', e => {
     const b = e.target.closest('[data-tab]'); if (!b) return; tab = b.dataset.tab;
     el.querySelectorAll('[data-tab]').forEach(x => x.classList.toggle('active', x === b)); draw();

@@ -28,12 +28,15 @@ const FIELDS = [
 ];
 const uid = () => Math.random().toString(36).slice(2, 10);
 
+import { SETTINGS_TABS } from './settings.js';
+let symTarget = '';
 export async function render(el, { query }) {
   if (!isAdmin()) { el.innerHTML = `<div class="alert err">هذه الصفحة للمديرة والمشرفة العامة فقط.</div>`; return; }
+  if (query.group) symTarget = query.group;
   let tab = TABS.some(t => t[0] === query.tab) ? query.tab : (query.tab === undefined && location.hash.includes('report-settings') ? 'report' : 'home');
-  el.innerHTML = `<div class="page-head"><div><h1>🔒 إعدادات الإدارة</h1><div class="sub">للمديرة والمشرفة العامة فقط. ما يُحفظ هنا يُطبَّق تلقائيًا على كل المجموعات، والمشرفات والمعلمات يستخدمنه دون تعديل.</div></div>
-      <div class="actions"><a class="btn ghost" href="#/supervision">المشرفات والمتابعة</a></div></div>
-    <div class="tabs" id="as-tabs">${TABS.map(([k, l]) => `<button data-tab="${k}" class="${k === tab ? 'active' : ''}">${l}</button>`).join('')}</div><div id="as-pane"></div>`;
+  el.innerHTML = `<div class="page-head"><div><h1>الإعدادات</h1><div class="sub">🔒 تبويبات الإدارة للمديرة والمشرفة العامة فقط. ما يُحفظ هنا يُطبَّق تلقائيًا على كل المجموعات، والمشرفات والمعلمات يستخدمنه دون تعديل.</div></div>
+      <div class="actions"><a class="btn secondary" href="#/import-reports">📥 إدراج تقارير قديمة</a><a class="btn ghost" href="#/supervision">المشرفات والمتابعة</a></div></div>
+    <div class="tabs set-tabs" id="as-tabs">${SETTINGS_TABS.map(([k, l]) => `<a class="tab-link" href="#/settings?tab=${k}">${l}</a>`).join('')}${TABS.map(([k, l]) => `<button data-tab="${k}" class="${k === tab ? 'active' : ''}">${l}</button>`).join('')}</div><div id="as-pane"></div>`;
   const P = () => el.querySelector('#as-pane');
   el.querySelector('#as-tabs').addEventListener('click', e => {
     const b = e.target.closest('[data-tab]'); if (!b) return; tab = b.dataset.tab;
@@ -106,8 +109,19 @@ export async function render(el, { query }) {
   // ------------------------------------------------ رموز المشرفات الموحدة
   async function symbols(p) {
     invalidate('field_options');
-    let [list, fopts] = await Promise.all([run(sb.from('sup_master_symbols').select('*').order('sort_order').order('created_at')), getFieldOptions()]);
+    // الهدف: الرموز الموحدة، أو مجموعة لها رموز خاصة (دورة بعينها)
+    const groups = await run(sb.from('sup_groups').select('id, name, course_id, own_symbols, courses(name)').order('created_at')).catch(() => []);
+    const tgt = groups.some(g => g.id === symTarget && g.own_symbols) ? symTarget : '';
+    const TB = tgt ? 'sup_symbols' : 'sup_master_symbols';
+    const q0 = sb.from(TB).select('*'); if (tgt) q0.eq('group_id', tgt);
+    let [list, fopts] = await Promise.all([run(tgt ? q0.order('sort_order') : q0.order('sort_order').order('created_at')), getFieldOptions()]);
+    const gName = g => `${g.name}${g.courses?.name ? ' — ' + g.courses.name : ''}`;
     const d = fresh(p);
+    const head = () => `<div class="card" style="margin-bottom:1rem"><div class="filters" style="align-items:flex-end">
+        <div class="grow"><label>الرموز التي تعدّلينها</label><select id="sym-tgt"><option value="">🌐 الرموز الموحدة (لكل المجموعات العادية)</option>${groups.filter(g => g.own_symbols).map(g => `<option value="${g.id}" ${g.id === tgt ? 'selected' : ''}>🔐 ${esc(gName(g))} (رموز خاصة)</option>`).join('')}</select></div>
+        ${groups.some(g => !g.own_symbols) ? `<div><label>جعل رموز مجموعة خاصة بها</label><select id="own-g">${groups.filter(g => !g.own_symbols).map(g => `<option value="${g.id}">${esc(gName(g))}</option>`).join('')}</select></div>
+        <div><button class="btn sm secondary" id="own-empty">تبدأ فاضية</button> <button class="btn sm ghost" id="own-copy">نسخ الرموز الحالية</button></div>` : ''}</div>
+      <div class="muted" style="font-size:.82rem">المجموعة ذات الرموز الخاصة (مثل دورة قديمة أو دورة تجريبية) لا تتأثر بالرموز الموحدة، ولا تؤثر عليها.</div></div>`;
     const rows = (kind, basic) => {
       const l = list.filter(s => s.kind === kind && s.is_basic === basic);
       return l.map((s, i) => `<div class="sg-sym" data-ms="${s.id}">
@@ -118,7 +132,7 @@ export async function render(el, { query }) {
         <button class="btn sm ghost" data-up ${i ? '' : 'disabled'} title="تقديم">↑</button><button class="btn sm ghost" data-move>${basic ? '⬇ غير أساسي' : '⬆ أساسي'}</button><button class="btn sm danger" data-del title="حذف">${icon('trash')}</button></div>`).join('') || '<div class="muted">لا توجد رموز</div>';
     };
     const paint = () => {
-      d.innerHTML = `<div class="alert">هذه الرموز واحدة لكل مجموعات المشرفات. أي تعديل هنا (الإيموجي، الاسم، الترتيب، الإضافة، الحذف) يظهر فورًا عند كل المشرفات، وهن يستخدمنها فقط دون تعديل.</div>
+      d.innerHTML = head() + (tgt ? `<div class="alert ok">رموز خاصة بـ«${esc(gName(groups.find(g => g.id === tgt)))}» فقط. أضيفي الرموز الأساسية التي تحتاجينها لهذه الدورة.</div>` : `<div class="alert">هذه الرموز واحدة لكل مجموعات المشرفات (عدا المجموعات ذات الرموز الخاصة). أي تعديل هنا (الإيموجي، الاسم، الترتيب، الإضافة، الحذف) يظهر فورًا عند كل المشرفات، وهن يستخدمنها فقط دون تعديل.</div>`) + `
         <div class="card sg-basic"><h2>⭐ الرموز الأساسية <small class="muted">(تدخل في التقرير)</small></h2>
           <div class="muted" style="margin-bottom:.6rem">أول رمز أساسي في كل قائمة هو أعلى تقييم (يُستخدم للتميز). اختاري «يُحسب غيابًا» لرموز الغياب، و«إنجاز ناقص» للإنجاز غير المكتمل. رموز التلاوة يمكن ربطها بخيار من القائمة المنسدلة 1 لدى المعلمات ليظهر الرمز تلقائيًا.</div>
           <div class="grid-2">${KINDS.map(([k, l]) => `<div><h3>${l}</h3><div data-kindlist="${k}">${rows(k, true)}</div><button class="btn sm secondary" data-add="${k}" data-basic="1">+ إضافة ${k === 'activity' ? 'فعالية' : 'رمز'}</button></div>`).join('')}</div></div>
@@ -126,43 +140,52 @@ export async function render(el, { query }) {
           <div class="grid-2">${KINDS.map(([k, l]) => `<div><h3>${l}</h3><div data-kindlist-nb="${k}">${rows(k, false)}</div><button class="btn sm secondary" data-add="${k}" data-basic="0">+ إضافة ${k === 'activity' ? 'فعالية' : 'رمز'}</button></div>`).join('')}</div></div>`;
     };
     d.addEventListener('change', async e => {
+      if (e.target.id === 'sym-tgt') { symTarget = e.target.value; return symbols(p); }
       const t = e.target, r = t.closest('[data-ms]'); if (!r || !t.dataset.f) return;
       try {
         let v = t.value.trim(); if (t.dataset.f === 'linked_option_id' && !v) v = null;
         if (!v && t.dataset.f === 'emoji') return toast('الرمز لا يكون فارغًا', 'warn');
-        await run(sb.from('sup_master_symbols').update({ [t.dataset.f]: v }).eq('id', r.dataset.ms));
-        list.find(x => x.id === r.dataset.ms)[t.dataset.f] = v; toast('تم الحفظ — يُطبَّق على كل المجموعات');
+        await run(sb.from(TB).update({ [t.dataset.f]: v }).eq('id', r.dataset.ms));
+        list.find(x => x.id === r.dataset.ms)[t.dataset.f] = v; toast(tgt ? 'تم الحفظ' : 'تم الحفظ — يُطبَّق على كل المجموعات');
       } catch (err) { toastError(err); }
     });
     d.addEventListener('click', async e => {
       const b = e.target.closest('button'); if (!b) return;
       try {
+        if (b.id === 'own-empty' || b.id === 'own-copy') {
+          const gid = d.querySelector('#own-g').value, g = groups.find(x => x.id === gid), empty = b.id === 'own-empty';
+          if (!(await confirmDialog(`ستصير رموز «${gName(g)}» خاصة بها${empty ? '، وتبدأ فاضية (تُحذف الرموز غير المستخدمة)، وتضيفين رموزها بنفسك' : '، مع نسخة من الرموز الحالية'}. متابعة؟`, { confirmText: 'نعم' }))) return;
+          await run(sb.rpc('sup_make_own_symbols', { p_group: gid, p_empty: empty }));
+          toast('صارت رموز المجموعة خاصة بها'); symTarget = gid; return symbols(p);
+        }
         if (b.dataset.add) {
           const kind = b.dataset.add, basic = b.dataset.basic === '1'; const same = list.filter(s => s.kind === kind);
-          list.push(await run(sb.from('sup_master_symbols').insert({ kind, emoji: '⭐', label: kind === 'activity' ? 'فعالية جديدة' : 'رمز جديد', is_basic: basic, sort_order: Math.max(0, ...same.map(s => s.sort_order)) + 1 }).select().single()));
-          toast('أُضيف الرمز لكل المجموعات'); return paint();
+          const row = { kind, emoji: '⭐', label: kind === 'activity' ? 'فعالية جديدة' : 'رمز جديد', is_basic: basic, sort_order: Math.max(0, ...same.map(s => s.sort_order)) + 1 };
+          if (tgt) Object.assign(row, { group_id: tgt, exclude_from_report: !basic });
+          list.push(await run(sb.from(TB).insert(row).select().single()));
+          toast(tgt ? 'أُضيف الرمز — عدّلي الإيموجي والاسم' : 'أُضيف الرمز لكل المجموعات'); return paint();
         }
         const r = b.closest('[data-ms]'); if (!r) return; const s = list.find(x => x.id === r.dataset.ms);
         if (b.hasAttribute('data-up')) {
           const l = list.filter(x => x.kind === s.kind && x.is_basic === s.is_basic); const i = l.indexOf(s); if (i < 1) return;
           const a = l[i - 1]; let so = a.sort_order; if (so === s.sort_order) so = s.sort_order - 1;
-          await run(sb.from('sup_master_symbols').update({ sort_order: s.sort_order }).eq('id', a.id)); await run(sb.from('sup_master_symbols').update({ sort_order: so }).eq('id', s.id));
+          await run(sb.from(TB).update({ sort_order: s.sort_order }).eq('id', a.id)); await run(sb.from(TB).update({ sort_order: so }).eq('id', s.id));
           a.sort_order = s.sort_order; s.sort_order = so; list.sort((x, y) => x.sort_order - y.sort_order); return paint();
         }
         if (b.hasAttribute('data-move')) {
-          await run(sb.from('sup_master_symbols').update({ is_basic: !s.is_basic }).eq('id', s.id)); s.is_basic = !s.is_basic;
+          await run(sb.from(TB).update(tgt ? { is_basic: !s.is_basic, exclude_from_report: s.is_basic } : { is_basic: !s.is_basic }).eq('id', s.id)); s.is_basic = !s.is_basic;
           toast(s.is_basic ? 'نُقل إلى الرموز الأساسية' : 'نُقل إلى الرموز غير الأساسية'); return paint();
         }
         if (b.hasAttribute('data-del')) {
-          const ids = (await run(sb.from('sup_symbols').select('id').eq('master_id', s.id))).map(x => x.id);
+          const ids = tgt ? [s.id] : (await run(sb.from('sup_symbols').select('id').eq('master_id', s.id))).map(x => x.id);
           let used = 0;
           for (let i = 0; i < ids.length; i += 100) {
             const part = ids.slice(i, i + 100);
             const q = s.kind === 'activity' ? sb.from('sup_activity_marks').select('id', { count: 'exact', head: true }).in('activity_id', part) : sb.from('sup_marks').select('id', { count: 'exact', head: true }).in('symbol_id', part);
             const { count } = await q; used += count || 0;
           }
-          if (!(await confirmDialog(`حذف الرمز «${s.emoji} ${s.label}» من كل المجموعات؟${used ? ` استُخدم ${used} مرة في المتابعة، وسيُحذف من المتابعة أيضًا.` : ''}`, { danger: true, confirmText: 'حذف', requireText: used ? 'حذف' : null }))) return;
-          await run(sb.from('sup_master_symbols').delete().eq('id', s.id)); list = list.filter(x => x.id !== s.id); toast('تم الحذف'); return paint();
+          if (!(await confirmDialog(`حذف الرمز «${s.emoji} ${s.label}»${tgt ? '' : ' من كل المجموعات'}؟${used ? ` استُخدم ${used} مرة في المتابعة، وسيُحذف من المتابعة أيضًا.` : ''}`, { danger: true, confirmText: 'حذف', requireText: used ? 'حذف' : null }))) return;
+          await run(sb.from(TB).delete().eq('id', s.id)); list = list.filter(x => x.id !== s.id); toast('تم الحذف'); return paint();
         }
       } catch (err) { toastError(err); }
     });

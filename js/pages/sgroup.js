@@ -1,5 +1,7 @@
 // صفحة مجموعة المشرفة: المتابعة اليومية بالرموز + التقارير (الأسبوعي، الغيابات، نهاية الدورة، اليومي، الناقص) + الإعداد
 import { sb, run, rpc, fetchAll, canEdit, isAdmin, isSupervisor, getFieldOptions, getSettings, invalidate } from '../db.js';
+import { prevReachedMap, prevReachedHtml } from '../reached.js';
+import { getCourses } from '../db.js';
 import { RS_KEY, rsMerge, sameActivity } from '../supreport.js';
 import { avatarHtml, iconPicker } from '../imagepick.js';
 import { optionChip } from './teacher.js';
@@ -35,7 +37,7 @@ export async function render(el, { id, query }) {
   if (query.tab) nav.tab = query.tab;
   const saveNav = () => localStorage.setItem(LS, JSON.stringify(nav));
 
-  let G, GS = {}, courseName = '', syms = [], students = [], marks = [], acts = [], tps = [], pss = [], tevs = new Map(), fopts = [], fieldNames = ['القائمة 1', 'القائمة 2'];
+  let G, GS = {}, prevR = new Map(), courseName = '', syms = [], students = [], marks = [], acts = [], tps = [], pss = [], tevs = new Map(), fopts = [], fieldNames = ['القائمة 1', 'القائمة 2'];
   let markMap, actMap, psBySt, stById, symById;
   // الرموز الموحدة من «إعدادات الإدارة» (الرموز القديمة غير الموحدة تبقى لعرض ما سُجّل بها فقط)
   const live = () => syms.some(s => s.master_id) ? syms.filter(s => s.master_id) : syms;
@@ -53,6 +55,8 @@ export async function render(el, { id, query }) {
     [syms, students, marks, acts] = await Promise.all(['sup_symbols', 'sup_students', 'sup_marks', 'sup_activity_marks'].map(q));
     if (G.course_id) courseName = isSupervisor() ? ((await rpc('sup_my_groups')).find(x => x.id === id)?.course_name || '')
       : (await run(sb.from('courses').select('name').eq('id', G.course_id)))[0]?.name || '';
+    // أين وصلت الطالبة في الدورة السابقة (يظهر بخط صغير بجانب الاسم)
+    try { const cs = await getCourses(); const cur = cs.find(c => c.id === G.course_id); prevR = cur ? await prevReachedMap(cs, cur, students.map(x => x.student_id).filter(Boolean)) : new Map(); } catch { prevR = new Map(); }
     invalidate('settings');
     try { GS = (await getSettings())[RS_KEY] || {}; } catch { GS = {}; }
     await loadTeacher();
@@ -90,7 +94,9 @@ export async function render(el, { id, query }) {
 
   // ------------------------------------------------ منطق الرموز (منقول من ملف المتابعة)
   const spw = () => G.sessions_per_week || 1;
-  const sessionKeys = () => { const k = []; for (let d = 1; d <= spw(); d++) k.push({ kind: 'lqa', d }, { kind: 'btq', d }); return k; };
+  // آخر لقاء في الدورة (آخر أسبوع، آخر يوم): تلاوة فقط بدون بطاقة
+  const noCard = (w, d) => w === (G.total_weeks || 0) && d === spw();
+  const sessionKeys = (w = 0) => { const k = []; for (let d = 1; d <= spw(); d++) { k.push({ kind: 'lqa', d }); if (!noCard(w, d)) k.push({ kind: 'btq', d }); } return k; };
   const val = (w, kind, d, sid) => { const m = markMap.get(`${sid}|${w}|${d}|${kind}`); return m ? symById.get(m.symbol_id) || null : null; };
   const isAbs = s => s?.meaning === 'absence';
   const isInc = s => s?.meaning === 'incomplete';
@@ -99,7 +105,7 @@ export async function render(el, { id, query }) {
   // أول لقاء تحضره الطالبة مع المعلمة (أول لقاء تلاوة غير مسجّل كغياب) لا يكون له رمز
   const firstMeeting = sid => { for (let w = 1; w <= (G.total_weeks || 1); w++) for (let d = 1; d <= spw(); d++) if (!isAbs(val(w, 'lqa', d, sid))) return { w, d }; return null; };
   const isFirst = (w, d, sid) => { const f = firstMeeting(sid); return !!f && f.w === w && f.d === d; };
-  const allTop = (w, sid) => sessionKeys().every(s => {
+  const allTop = (w, sid) => sessionKeys(w).every(s => {
     if (s.kind === 'lqa' && isFirst(w, s.d, sid) && !val(w, 'lqa', s.d, sid)) return true; // أول لقاء بلا رمز لا يُسقط التميز
     const top = (s.kind === 'lqa' ? T() : B()).find(x => x.is_basic !== false); if (!top) return false; // أعلى رمز = أول رمز أساسي
     if (s.kind === 'btq' && followup(w, s.d, sid)) return false;
@@ -164,11 +170,11 @@ export async function render(el, { id, query }) {
     const tInfo = ps.map(r0 => { const r = tevs.get(`${r0.id}|${w}`) || {}; const bits = m ? [r[m + '_opt1_id'] ? chip(r[m + '_opt1_id']) : '', r[m + '_opt2_id'] ? chip(r[m + '_opt2_id']) : '', r[m + '_note'] ? `<span class="muted">«${esc(r[m + '_note'])}»</span>` : ''].filter(Boolean) : [];
       return `<span class="sg-tinfo">👩‍🏫 ${esc(periodLabel(r0))}${bits.length ? ' — ' + bits.join(' ') : ''}</span>`; }).join('');
     return `<div class="sg-row" data-sid="${sid}">
-      <div class="sg-row-top"><span class="sg-name"><span class="sg-idx">${idx}</span>${esc(s.full_name)}${s.seat_flag ? ' 🪑' : ''}${dup ? ` <span class="badge warn" title="${esc(ps.map(periodLabel).join(' + '))}">⚠ في أكثر من فترة</span>` : ''}${s.student_id ? '' : ' <span class="badge grey">غير مربوطة بسجل الدورة</span>'}${(bl => bl ? ` <span class="badge err" title="تُفتح بعد الضغط على «تعويض» في ذلك اللقاء">🚫 موقوفة عن التصحيح — بطاقة الأسبوع ${bl.week_no} اللقاء ${bl.day_no}</span>` : '')(blockOf(sid))}</span>
+      <div class="sg-row-top"><span class="sg-name"><span class="sg-idx">${idx}</span>${esc(s.full_name)}${s.seat_flag ? ' 🪑' : ''}${prevReachedHtml(prevR.get(s.student_id))}${dup ? ` <span class="badge warn" title="${esc(ps.map(periodLabel).join(' + '))}">⚠ في أكثر من فترة</span>` : ''}${s.student_id ? '' : ' <span class="badge grey">غير مربوطة بسجل الدورة</span>'}${(bl => bl ? ` <span class="badge err" title="تُفتح بعد الضغط على «تعويض» في ذلك اللقاء">🚫 موقوفة عن التصحيح — بطاقة الأسبوع ${bl.week_no} اللقاء ${bl.day_no}</span>` : '')(blockOf(sid))}</span>
         <span class="sg-acts">${A().map(a => `<button class="sg-btn act ${actVal(w, sid, a.id) ? 'sel' : ''}" data-act="${a.id}" title="${esc(a.label)}" ${ro ? 'disabled' : ''}>${esc(a.emoji)}</button>`).join('')}</span></div>
       ${tInfo ? `<div class="sg-tline">${tInfo}</div>` : ''}
       <div class="sg-opts"><span class="sg-k">تلاوة</span>${first ? '<span class="sg-btn ghost">🆕 أول لقاء مع المعلمة — بدون رمز</span>' : ''}${btns(lqaList, 'lqa')}</div>
-      <div class="sg-opts"><span class="sg-k">بطاقة</span>${followup(w, d, sid) ? '<span class="sg-btn ghost">▫️ غياب تابع</span>' : btns(B(), 'btq') + chlBtn(sid, w, d) + compBtn(sid, w, d)}</div></div>`;
+      <div class="sg-opts"><span class="sg-k">بطاقة</span>${noCard(w, d) ? '<span class="sg-btn ghost">🏁 آخر لقاء في الدورة — تلاوة فقط، بدون بطاقة</span>' + chlBtn(sid, w, d) : followup(w, d, sid) ? '<span class="sg-btn ghost">▫️ غياب تابع</span>' : btns(B(), 'btq') + chlBtn(sid, w, d) + compBtn(sid, w, d)}</div></div>`;
   }
   // بطاقة غير منجزة (غياب أو ناقص) تُوقف الطالبة عن التصحيح عند المعلمة حتى تُعوَّض
   const cardMissed = m => { const y = m && symById.get(m.symbol_id); return !!y && m.kind === 'btq' && (y.meaning === 'absence' || y.meaning === 'incomplete'); };
@@ -213,7 +219,7 @@ export async function render(el, { id, query }) {
 
   // ------------------------------------------------ التقرير الأسبوعي
   function drawWeekly() {
-    const w = nav.week, wName = ordName(w), keys = sessionKeys(), R = roster(), S = rs();
+    const w = nav.week, wName = ordName(w), keys = sessionKeys(w), R = roster(), S = rs();
     const num = n => S.ar_digits ? toAr(n) : String(n);
     const base = { 'الأسبوع': wName, 'رقم الأسبوع': num(w), 'اسم التميز': G.excellence_label, 'رمز التميز': G.excellence_emoji, 'المجموعة': G.name, 'الدورة': courseName };
     const exc = [];
@@ -253,7 +259,7 @@ export async function render(el, { id, query }) {
   // ------------------------------------------------ الغيابات
   const plural = (c, t) => c <= 0 ? null : c === 1 ? `غياب ${t}` : c === 2 ? `غيابين ${t}` : `${c} غيابات ${t}`;
   function weekAbsence(w, sid) {
-    let tc = 0, bc = 0, fc = 0; const keys = sessionKeys();
+    let tc = 0, bc = 0, fc = 0; const keys = sessionKeys(w);
     keys.forEach(k => {
       if (k.kind === 'lqa') { if (isAbs(val(w, 'lqa', k.d, sid))) tc++; }
       else if (followup(w, k.d, sid)) fc++; else if (isAbs(val(w, 'btq', k.d, sid))) bc++;
@@ -263,7 +269,7 @@ export async function render(el, { id, query }) {
     return [plural(tc, 'تلاوة'), plural(bc, 'بطاقة')].filter(Boolean).join(' / ');
   }
   // عدد غيابات الطالبة في أسبوع (التلاوة + البطاقة، بدون «غياب تابع»)
-  const weekAbsCount = (w, sid) => sessionKeys().reduce((t, k) => t + (k.kind === 'lqa' ? (isAbs(val(w, 'lqa', k.d, sid)) ? 1 : 0) : (!followup(w, k.d, sid) && isAbs(val(w, 'btq', k.d, sid)) ? 1 : 0)), 0);
+  const weekAbsCount = (w, sid) => sessionKeys(w).reduce((t, k) => t + (k.kind === 'lqa' ? (isAbs(val(w, 'lqa', k.d, sid)) ? 1 : 0) : (!followup(w, k.d, sid) && isAbs(val(w, 'btq', k.d, sid)) ? 1 : 0)), 0);
   function drawAbsence() {
     const W = nav.week, last = W === G.total_weeks;
     let body = '';
@@ -283,7 +289,7 @@ export async function render(el, { id, query }) {
   function drawFinal() {
     const TW = G.total_weeks || nav.week, R = roster();
     const full = R.filter(s => { for (let w = 1; w <= TW; w++) if (!isExcellent(w, s.id)) return false; return true; });
-    const tot = R.map(s => { let t = 0; for (let w = 1; w <= TW; w++) sessionKeys().forEach(k => { if (k.kind === 'lqa') { if (isAbs(val(w, 'lqa', k.d, s.id))) t++; } else if (!followup(w, k.d, s.id) && isAbs(val(w, 'btq', k.d, s.id))) t++; }); return { s, t }; })
+    const tot = R.map(s => { let t = 0; for (let w = 1; w <= TW; w++) sessionKeys(w).forEach(k => { if (k.kind === 'lqa') { if (isAbs(val(w, 'lqa', k.d, s.id))) t++; } else if (!followup(w, k.d, s.id) && isAbs(val(w, 'btq', k.d, s.id))) t++; }); return { s, t }; })
       .filter(x => x.t >= 2).sort((a, b) => b.t - a.t);
     pane().innerHTML = (nav.week < TW ? `<div class="alert warn">الدورة لم تنتهِ بعد (الأسبوع المختار ${nav.week} من ${TW}). التقرير يحسب كل أسابيع الدورة.</div>` : '')
       + outBox('متميزات الدورة كاملةً', `*متميزات الدورة كاملةً*\n\n` + (full.length ? full.map((s, i) => `${i + 1}. ${s.full_name}`).join('\n') + '\n' : 'لا توجد طالبات متميزات بكل أسابيع الدورة بعد\n'), 140)
@@ -291,7 +297,7 @@ export async function render(el, { id, query }) {
   }
 
   // ------------------------------------------------ التقرير اليومي والناقص
-  const btqStatus = (sid, w, d) => { if (followup(w, d, sid)) return 'absent'; const v = val(w, 'btq', d, sid); if (!v) return 'nodata'; return isAbs(v) ? 'absent' : 'present'; };
+  const btqStatus = (sid, w, d) => { if (noCard(w, d)) return 'nodata'; if (followup(w, d, sid)) return 'absent'; const v = val(w, 'btq', d, sid); if (!v) return 'nodata'; return isAbs(v) ? 'absent' : 'present'; };
   function excludedByHistory(sid, tw, td) { // آلية الاستبعاد التراكمية للبطاقة
     let st = 'normal', ab = 0;
     outer: for (let w = 1; w <= tw; w++) for (let d = 1; d <= (w === tw ? td : spw()); d++) {
@@ -333,7 +339,7 @@ export async function render(el, { id, query }) {
   function openIncomplete() {
     const w = nav.week, d = nav.day, lines = [];
     roster().forEach(s => {
-      const te = !val(w, 'lqa', d, s.id) && !isFirst(w, d, s.id), be = !followup(w, d, s.id) && !val(w, 'btq', d, s.id);
+      const te = !val(w, 'lqa', d, s.id) && !isFirst(w, d, s.id), be = !noCard(w, d) && !followup(w, d, s.id) && !val(w, 'btq', d, s.id);
       let r = te && be ? 'ما سُجّل شيء (تلاوة وبطاقة فارغة)' : te ? 'التلاوة فارغة' : be ? 'البطاقة فارغة' : isInc(val(w, 'btq', d, s.id)) ? 'إنجاز ناقص' : null;
       if (r) lines.push(`${s.full_name} — ${r}`);
     });
@@ -430,7 +436,7 @@ export async function render(el, { id, query }) {
         <tr>${[1, 2].map(() => `<th>${esc(f1)}</th><th>${esc(f2)}</th><th>ملاحظات</th>`).join('')}</tr></thead><tbody>
         ${ps.map(x => `<tr><td>${esc(x.teacher_periods?.teachers?.full_name)} / ${esc(x.teacher_periods?.name)}</td>${['m1', 'm2'].map(k => `<td>${chip(x[k + '_opt1_id'])}</td><td>${chip(x[k + '_opt2_id'])}</td><td>${esc(x[k + '_note'] || '—')}</td>`).join('')}</tr>`).join('')}
         </tbody></table></div>` : '<div class="muted">لم تُوزَّع على معلمة في هذه الدورة.</div>'}
-      ${ev ? `<div class="section-title">${icon('star')} التقييم</div><dl class="kv"><dt>المقرر</dt><dd>${esc(ev.curriculum || '—')}</dd><dt>حالة التلاوة</dt><dd>${esc(ev.recitation_status || '—')}</dd>
+      ${ev ? `<div class="section-title">${icon('star')} التقييم</div><dl class="kv">${ev.curriculum ? `<dt>المقرر (قديم)</dt><dd>${esc(ev.curriculum)}</dd>` : ''}<dt>حالة التلاوة</dt><dd>${esc(ev.recitation_status || '—')}</dd>
         <dt>اللحون الجلية</dt><dd>${esc(ev.clear_errors || '—')}</dd><dt>الملاحظات</dt><dd>${esc(ev.notes || '—')}</dd><dt>التوصية</dt><dd>${esc(ev.recommendation || '—')}</dd></dl>` : ''}`, foot: '<button class="btn ghost" data-close>إغلاق</button>' });
     m.el.querySelector('#st-save')?.addEventListener('click', async () => {
       const f = m.el.querySelector('#st-f'); if (!f.reportValidity()) return;
