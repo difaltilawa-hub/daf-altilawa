@@ -499,3 +499,4 @@ button.badge { border: 0; font: inherit; }
   .set-gtitle { display: none; }
   .set-menu button { width: auto; background: var(--rose-50, #fdf1f5); }
 }
+.sg-toggle .sg-pull { margin-inline-start: auto; background: var(--rose-50); border-style: dashed; }

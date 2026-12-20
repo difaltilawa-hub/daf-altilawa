@@ -167,7 +167,8 @@ export async function render(el, { id, query }) {
     // في أول لقاء: تظهر رموز الغياب فقط (ولو سُجّل رمز آخر يظهر أيضًا)
     const lqaList = first ? T().filter(x => isAbs(x) || cur.lqa?.id === x.id) : T();
     const m = d <= 2 ? 'm' + d : null;
-    const tInfo = ps.map(r0 => { const r = tevs.get(`${r0.id}|${w}`) || {}; const bits = m ? [r[m + '_opt1_id'] ? chip(r[m + '_opt1_id']) : '', r[m + '_opt2_id'] ? chip(r[m + '_opt2_id']) : '', r[m + '_note'] ? `<span class="muted">«${esc(r[m + '_note'])}»</span>` : ''].filter(Boolean) : [];
+    const tInfo = ps.map(r0 => { const r = tevs.get(`${r0.id}|${w}`) || {}; const o1 = m ? r[m + '_opt1_id'] : null, unl = o1 && !syms.some(y => y.kind === 'tilawa' && y.linked_option_id === o1);
+      const bits = m ? [o1 ? chip(o1) + (unl ? ' <span class="badge warn" title="اربطي رمز التلاوة بهذا الخيار من «الإعدادات ← رموز المشرفات»">⚠️ غير مربوط برمز</span>' : '') : '', r[m + '_opt2_id'] ? chip(r[m + '_opt2_id']) : '', r[m + '_note'] ? `<span class="muted">«${esc(r[m + '_note'])}»</span>` : ''].filter(Boolean) : [];
       return `<span class="sg-tinfo">👩‍🏫 ${esc(periodLabel(r0))}${bits.length ? ' — ' + bits.join(' ') : ''}</span>`; }).join('');
     return `<div class="sg-row" data-sid="${sid}">
       <div class="sg-row-top"><span class="sg-name"><span class="sg-idx">${idx}</span>${esc(s.full_name)}${s.seat_flag ? ' 🪑' : ''}${prevReachedHtml(prevR.get(s.student_id))}${dup ? ` <span class="badge warn" title="${esc(ps.map(periodLabel).join(' + '))}">⚠ في أكثر من فترة</span>` : ''}${s.student_id ? '' : ' <span class="badge grey">غير مربوطة بسجل الدورة</span>'}${(bl => bl ? ` <span class="badge err" title="تُفتح بعد الضغط على «تعويض» في ذلك اللقاء">🚫 موقوفة عن التصحيح — بطاقة الأسبوع ${bl.week_no} اللقاء ${bl.day_no}</span>` : '')(blockOf(sid))}</span>
@@ -193,7 +194,7 @@ export async function render(el, { id, query }) {
   function drawTrack() {
     const P = pane();
     if (!T().length || !B().length) { P.innerHTML = emptyState('لا توجد رموز تقييم بعد — تضيفها الإدارة من «الإعدادات» ← رموز المشرفات', 'star'); return; }
-    let head = `<div class="sg-toggle"><button data-view="periods" class="${nav.view === 'periods' ? 'active' : ''}">حسب المعلمة والفترة</button><button data-view="card" class="${nav.view === 'card' ? 'active' : ''}">عرض بطاقة (كل الطالبات)</button></div>`;
+    let head = `<div class="sg-toggle"><button data-view="periods" class="${nav.view === 'periods' ? 'active' : ''}">حسب المعلمة والفترة</button><button data-view="card" class="${nav.view === 'card' ? 'active' : ''}">عرض بطاقة (كل الطالبات)</button>${ro ? '' : '<button id="sg-pull" class="sg-pull" title="يكمّل رموز التلاوة من تقييمات المعلمات المربوطة (لا يغيّر ما سجّلتِه بيدك)">🔄 جلب تقييمات المعلمات</button>'}</div>`;
     let ids = [];
     if (nav.view === 'periods') {
       // الفترات الفعلية من قسم المعلمات في الدورة
@@ -473,6 +474,7 @@ export async function render(el, { id, query }) {
       if (b.dataset.day) { nav.day = +b.dataset.day; saveNav(); return draw(); }
       if (b.dataset.tab) { nav.tab = b.dataset.tab; saveNav(); root.querySelectorAll('#sg-tabs [data-tab]').forEach(x => x.classList.toggle('active', x === b)); return drawPane(); }
       if (b.dataset.view) { nav.view = b.dataset.view; saveNav(); return drawTrack(); }
+      if (b.id === 'sg-pull') { b.disabled = true; const n = await rpc('sup_backfill_teacher', { p_group: id }); toast(n ? `تم تسجيل ${n} رمز تلاوة من تقييمات المعلمات` : 'لا يوجد جديد — تأكدي أن رموز التلاوة مربوطة بخيارات المعلمة', n ? 'success' : 'info'); await load(); drawPane(); return; }
       if (b.dataset.tid && b.closest('.sg-ttabs')) { nav.tid = b.dataset.tid; nav.pid = null; saveNav(); return drawTrack(); }
       if (b.dataset.pid && b.closest('.sg-ptabs')) { nav.pid = b.dataset.pid; saveNav(); return drawTrack(); }
       if (b.id === 'g-icon') return iconPicker({ title: 'أيقونة المجموعة', current: G.icon, name: G.name, onSave: async v => {
