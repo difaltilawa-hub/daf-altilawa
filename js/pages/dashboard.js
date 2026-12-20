@@ -1,4 +1,4 @@
-import { sb, run, rpc, getCourses, currentCourseOf, getSettings, invalidate, isAdmin } from '../db.js';
+import { sb, run, rpc, getCourses, currentCourseOf, getSettings, invalidate, isAdmin, isSupervisor } from '../db.js';
 import { esc, options, pct, courseBadge, fmtDate, emptyState } from '../ui.js';
 import { icon } from '../icons.js';
 
@@ -20,7 +20,39 @@ export async function loadAnnouncements() {
 const stat = (label, value, cls = '', hint = '') =>
   `<div class="stat ${cls}"><div class="label">${esc(label)}</div><div class="value">${esc(value ?? 0)}</div>${hint ? `<div class="hint">${esc(hint)}</div>` : ''}</div>`;
 
+// أقسام الصفحة الرئيسية التي يمكن إظهارها للزوار (بدون تسجيل دخول)
+export const PUBLIC_SECTIONS = HOME_SECTIONS.filter(([k]) => k !== 'quick_links');
+
+/** الصفحة الرئيسية العامة (للزوار والمشرفات): أرقام إجمالية فقط من الدالة public_home */
+export function publicHomeHtml(d) {
+  const S = d.sections || {}, st = d.stats || {}, c = d.course || null, a = d.attendance || {};
+  const recorded = (a.present || 0) + (a.excused || 0) + (a.unexcused || 0);
+  return `${S.announcements ? announcementsHtml(d.announcements || []) : ''}
+    ${S.stats ? `<div class="stats">
+      ${stat('إجمالي الطالبات', st.total_students, 'accent')}
+      ${c ? stat('المشاركات في الدورة', c.total_enrolled, 'accent', c.name) : ''}
+      ${c ? stat('الجديدات', c.new_count) : ''}${c ? stat('المستمرات', c.continuing_count, 'ok') : ''}
+      ${(st.levels || []).map(l => stat(`طالبات ${l.name}`, l.count, '', 'في الدورة الحالية')).join('')}
+      ${stat('الأجزاء المنجزة', st.juz_completed_total, 'ok')}
+      ${stat('اجتزن اختبارات الأجزاء', st.students_passed_tests, 'ok')}
+      ${stat('شهادات صادرة', st.certificates_issued)}</div>` : ''}
+    ${(S.attendance && recorded) || (S.course && c) ? `<div class="grid-2">
+      ${S.attendance && recorded ? `<div class="card"><h2>الحضور والإنجاز ${c ? `<small>— ${esc(c.name)}</small>` : ''}</h2><dl class="kv">
+        <dt>نسبة الحضور</dt><dd>${pct(100 * a.present / recorded)}</dd><dt>بطاقات الإنجاز المنجزة</dt><dd>${a.cards_done} من ${a.cards_eligible}</dd></dl></div>` : ''}
+      ${S.course && c ? `<div class="card"><h2>الدورة الحالية</h2><dl class="kv"><dt>الدورة</dt><dd>${esc(c.name)}</dd><dt>الحالة</dt><dd>${courseBadge(c.status)}</dd>
+        <dt>البداية</dt><dd>${fmtDate(c.start_date)}</dd><dt>النهاية</dt><dd>${fmtDate(c.end_date)}</dd><dt>عدد الأسابيع</dt><dd>${c.weeks_count}</dd></dl></div>` : ''}</div>` : ''}
+    ${S.per_course && (d.per_course || []).length ? `<div class="card"><h2>إحصائيات الدورات</h2><div class="table-wrap"><table>
+      <thead><tr><th>الدورة</th><th>الحالة</th><th class="num">المشاركات</th><th class="num">جديدات</th><th class="num">مستمرات</th></tr></thead>
+      <tbody>${d.per_course.map(s => `<tr><td>${esc(s.name)}</td><td>${courseBadge(s.status)}</td><td class="num"><b>${s.total_enrolled}</b></td><td class="num">${s.new_count}</td><td class="num">${s.continuing_count}</td></tr>`).join('')}</tbody></table></div></div>` : ''}`;
+}
+
 export async function render(el, { query }) {
+  if (isSupervisor()) {
+    const d = await rpc('public_home');
+    el.innerHTML = `<div class="page-head"><div><h1>الصفحة الرئيسية</h1><div class="sub">أهلًا بك في دفء التلاوة</div></div>
+      <div class="actions"><a class="btn" href="#/supervision">${icon('flower')} مجموعاتي</a></div></div>${publicHomeHtml(d)}`;
+    return;
+  }
   const courses = await getCourses();
   const cur = courses.find(c => c.id === query.course) || currentCourseOf(courses);
   invalidate('settings');

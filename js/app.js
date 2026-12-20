@@ -42,7 +42,7 @@ const NAV = [
   ['settings', 'settings', 'الإعدادات'],
 ];
 
-const SUP_NAV = [['supervision', 'flower', 'مجموعاتي'], ['teachers', 'user', 'المعلمات (اطلاع)']];
+const SUP_NAV = [['', 'home', 'الصفحة الرئيسية'], ['supervision', 'flower', 'مجموعاتي'], ['teachers', 'user', 'المعلمات (اطلاع)']];
 const navFor = role => role === 'supervisor' ? SUP_NAV : NAV.filter(n => !n || n[3] !== 'admin' || ['admin', 'general_supervisor'].includes(role));
 
 // أيقونة الموقع (تُحدَّد من «إعدادات الإدارة ← الصفحة الرئيسية والأيقونات»)
@@ -82,6 +82,23 @@ function renderNotConfigured() {
   </div></div>`;
 }
 
+// الصفحة الرئيسية العامة للزوار (قبل تسجيل الدخول)
+async function renderPublic() {
+  $('#app').innerHTML = `<div class="public-wrap"><header class="public-top">${brandHtml()}<a class="btn" href="#/login" id="go-login">${icon('lock')} تسجيل الدخول</a></header>
+    <main class="content public-content" id="pub">${loader()}</main></div>`;
+  try {
+    const { publicHomeHtml } = await import('./pages/dashboard.js');
+    const { data, error } = await sb.rpc('public_home'); if (error) throw error;
+    if (data?.branding && (data.branding.logo || null) !== LOGO) applyBranding(data.branding.logo || null);
+    const html = publicHomeHtml(data || {});
+    $('#pub').innerHTML = html.trim() ? html : `<div class="card" style="text-align:center"><h2>أهلًا بك في دفء التلاوة</h2></div>`;
+  } catch (e) {
+    // قبل تنفيذ تحديث 011 تظهر صفحة الدخول مباشرة
+    console.warn('public home', e); renderLogin();
+  }
+}
+const showAnon = () => (location.hash.replace(/^#\/?/, '').startsWith('login') ? renderLogin() : renderPublic());
+
 function renderLogin() {
   $('#app').innerHTML = `<div class="auth-wrap"><div class="auth-card">${brandHtml()}
     <form id="login-form" novalidate>
@@ -93,6 +110,7 @@ function renderLogin() {
     <div style="display:flex;justify-content:space-between;margin-top:1rem;font-size:.85rem">
       <a href="#" id="forgot">نسيت كلمة المرور؟</a><a href="#" id="signup">إنشاء حساب جديد</a>
     </div>
+    <div style="text-align:center;margin-top:1rem;font-size:.85rem"><a href="#/">← العودة للصفحة الرئيسية</a></div>
   </div></div>`;
   const msg = t => { $('#login-msg').innerHTML = t ? `<div class="alert err">${esc(t)}</div>` : ''; };
   $('#login-form').addEventListener('submit', async e => {
@@ -176,7 +194,7 @@ async function route() {
   if (!session.profile) return;
   let { page, id, query } = parseHash();
   // المشرفة لا ترى إلا صفحات المتابعة
-  if (session.profile.role === 'supervisor' && !['supervision', 'sgroup', 'teachers', 'teacher'].includes(page)) { page = 'supervision'; id = null; }
+  if (session.profile.role === 'supervisor' && !['', 'supervision', 'sgroup', 'teachers', 'teacher'].includes(page)) { page = 'supervision'; id = null; }
   const loaderFn = routes[page] || routes[''];
   const view = $('#view'); if (!view) return;
   document.querySelectorAll('#nav a').forEach(a => {
@@ -204,7 +222,7 @@ async function boot() {
   if (!brandingLoaded) { brandingLoaded = true; await loadBranding(); }
   const { data } = await sb.auth.getSession();
   session.user = data.session?.user || null;
-  if (!session.user) { session.profile = null; return renderLogin(); }
+  if (!session.user) { session.profile = null; return showAnon(); }
   try {
     const rows = await run(sb.from('profiles').select('*').eq('id', session.user.id));
     session.profile = rows[0] || null;
@@ -214,11 +232,12 @@ async function boot() {
   }
   if (!session.profile || !session.profile.is_active) { const u = session.user; session.profile = null; session.user = u; return renderPending(); }
   invalidate();
+  if (/^#\/?login/.test(location.hash)) history.replaceState(null, '', '#/');
   renderShell();
   route();
 }
 
-window.addEventListener('hashchange', route);
+window.addEventListener('hashchange', () => { if (sb && !session.user) return showAnon(); route(); });
 const offlineBar = () => {
   let bar = $('.offline-bar');
   if (!navigator.onLine && !bar) { bar = document.createElement('div'); bar.className = 'offline-bar'; bar.textContent = 'انقطع الاتصال بالإنترنت — لن تُحفظ التعديلات حتى يعود الاتصال.'; document.body.appendChild(bar); }

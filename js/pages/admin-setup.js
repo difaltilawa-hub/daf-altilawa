@@ -6,7 +6,7 @@ import { icon } from '../icons.js';
 import { RS_KEY, RS_DEFAULT, rsMerge } from '../supreport.js';
 import { teacherFieldsPane } from './teacher-fields.js';
 import { avatarHtml, iconPicker, shrinkImage } from '../imagepick.js';
-import { HOME_SECTIONS, announcementsHtml } from './dashboard.js';
+import { HOME_SECTIONS, PUBLIC_SECTIONS, announcementsHtml } from './dashboard.js';
 import { applyBranding } from '../app.js';
 import { modal } from '../ui.js';
 
@@ -227,6 +227,7 @@ export async function render(el, { query }) {
     const sets = await getSettings();
     let logo = sets.site_branding?.logo || null;
     let L = Object.assign(Object.fromEntries(HOME_SECTIONS.map(([k]) => [k, true])), sets.home_layout || {});
+    let PUB = Object.assign(Object.fromEntries(PUBLIC_SECTIONS.map(([k]) => [k, true])), L.public || {});
     let anns = await run(sb.from('home_announcements').select('*').order('sort_order').order('created_at', { ascending: false }));
     const saveSetting = (key, value, description) => run(sb.from('app_settings').upsert({ key, value, description, updated_at: new Date().toISOString() }, { onConflict: 'key' }));
     const d = fresh(p);
@@ -235,12 +236,14 @@ export async function render(el, { query }) {
         <div class="card"><div class="card-head"><h2>أيقونة الموقع</h2><button class="btn sm" id="logo-edit">${icon('edit')} تغيير الأيقونة</button></div>
           <div style="display:flex;gap:1rem;align-items:center">${avatarHtml(logo || '📖', '', 72)}<div class="muted" style="font-size:.9rem">تظهر في أعلى القائمة الجانبية، وفي صفحة الدخول، وفي تبويب المتصفح. يمكن اختيار إيموجي أو رفع صورة (يفضَّل مربعة).</div></div></div>
         <div class="card"><h2>الأقسام الظاهرة في الصفحة الرئيسية</h2>
-          <div class="home-toggles">${HOME_SECTIONS.map(([k, l]) => `<label><input type="checkbox" data-sec="${k}" ${L[k] !== false ? 'checked' : ''}> ${l}</label>`).join('')}</div>
-          <div class="muted" style="font-size:.85rem;margin-top:.5rem">الصفحة الرئيسية تظهر للمديرة والمشرفة العامة ومُدخلة البيانات والاطلاع. المشرفات يرين الإعلانات المسموح لهن بها في صفحة «مجموعاتي».</div></div></div>
+          <div class="table-wrap"><table><thead><tr><th>القسم</th><th>داخل النظام (الإدارة ومُدخلات البيانات)</th><th>للزوار والمشرفات</th></tr></thead><tbody>
+          ${HOME_SECTIONS.map(([k, l]) => `<tr><td>${l}</td><td><input type="checkbox" data-sec="${k}" ${L[k] !== false ? 'checked' : ''} aria-label="${l} داخل النظام"></td>
+            <td>${PUBLIC_SECTIONS.some(x => x[0] === k) ? `<input type="checkbox" data-pub="${k}" ${PUB[k] !== false ? 'checked' : ''} aria-label="${l} للزوار">` : '<span class="muted">—</span>'}</td></tr>`).join('')}</tbody></table></div>
+          <div class="muted" style="font-size:.85rem;margin-top:.5rem">«للزوار» = الصفحة الرئيسية التي يراها أي شخص يفتح الموقع قبل تسجيل الدخول، وتراها المشرفات أيضًا. تظهر فيها الأرقام الإجمالية فقط، بدون أسماء الطالبات أو بياناتهن.</div></div></div>
         <div class="card" style="margin-top:1.2rem"><div class="card-head"><h2>📣 الإعلانات والصور</h2><button class="btn sm" id="ann-add">${icon('plus')} إضافة إعلان</button></div>
           <div class="muted" style="margin-bottom:.4rem">صورة (مثل إعلان أو تصميم) مع عنوان ونص ورابط اختياري. تظهر أعلى الصفحة الرئيسية حسب الترتيب.</div>
           ${anns.map(a => `<div class="ann-admin" data-ann="${a.id}"><div class="thumb">${a.image ? `<img src="${a.image}" alt="">` : 'بدون صورة'}</div>
-            <div><b>${esc(a.title || '(بدون عنوان)')}</b> ${a.is_active ? '<span class="badge ok">ظاهر</span>' : '<span class="badge grey">مخفي</span>'} ${a.show_to_supervisors ? '<span class="badge">يظهر للمشرفات</span>' : ''}
+            <div><b>${esc(a.title || '(بدون عنوان)')}</b> ${a.is_active ? '<span class="badge ok">ظاهر</span>' : '<span class="badge grey">مخفي</span>'} ${a.show_public ? '<span class="badge">يظهر للزوار</span>' : ''} ${a.show_to_supervisors ? '<span class="badge">يظهر للمشرفات</span>' : ''}
               ${a.body ? `<div class="muted" style="font-size:.85rem;white-space:pre-line">${esc(a.body.slice(0, 160))}</div>` : ''}<small class="muted">الترتيب: ${a.sort_order}</small></div>
             <div style="white-space:nowrap"><button class="btn sm ghost" data-aedit>${icon('edit')}</button><button class="btn sm ghost" data-ahide>${a.is_active ? 'إخفاء' : 'إظهار'}</button><button class="btn sm danger" data-adel>${icon('trash')}</button></div></div>`).join('') || '<div class="muted">لا توجد إعلانات بعد.</div>'}</div>
         ${anns.some(a => a.is_active) ? `<div class="card" style="margin-top:1.2rem"><h2>معاينة</h2>${announcementsHtml(anns.filter(a => a.is_active))}</div>` : ''}`;
@@ -254,7 +257,8 @@ export async function render(el, { query }) {
         <div class="field"><label>الصورة</label><div id="an-prev" style="margin-bottom:.4rem">${img ? `<img src="${img}" style="max-width:100%;max-height:220px;border-radius:12px">` : '<span class="muted">لا توجد صورة</span>'}</div>
           <input type="file" id="an-file" accept="image/*"> ${img ? '<button type="button" class="btn sm ghost" id="an-noimg">إزالة الصورة</button>' : ''}</div>
         <div class="grid-2"><div class="field"><label>الترتيب</label><input type="number" id="an-sort" value="${a?.sort_order ?? anns.length + 1}"></div>
-          <div class="field"><label>&nbsp;</label><label><input type="checkbox" id="an-sup" ${a ? (a.show_to_supervisors ? 'checked' : '') : 'checked'}> يظهر للمشرفات أيضًا</label>
+          <div class="field"><label>&nbsp;</label><label><input type="checkbox" id="an-pub" ${a ? (a.show_public !== false ? 'checked' : '') : 'checked'}> يظهر للزوار في الصفحة الرئيسية العامة</label>
+          <label><input type="checkbox" id="an-sup" ${a ? (a.show_to_supervisors ? 'checked' : '') : 'checked'}> يظهر للمشرفات في «مجموعاتي»</label>
           <label><input type="checkbox" id="an-active" ${a ? (a.is_active ? 'checked' : '') : 'checked'}> ظاهر</label></div></div>`,
         foot: `<button class="btn" id="an-save">${icon('check')} حفظ</button><button class="btn ghost" data-close>إلغاء</button>` });
       const q = s2 => m.el.querySelector(s2);
@@ -265,7 +269,7 @@ export async function render(el, { query }) {
         const link = q('#an-link').value.trim();
         if (link && !/^https?:\/\//i.test(link)) return toast('الرابط يجب أن يبدأ بـ https://', 'warn');
         const row = { title: q('#an-title').value.trim(), body: q('#an-body').value.trim() || null, link: link || null, image: img,
-          sort_order: +q('#an-sort').value || 0, show_to_supervisors: q('#an-sup').checked, is_active: q('#an-active').checked };
+          sort_order: +q('#an-sort').value || 0, show_to_supervisors: q('#an-sup').checked, show_public: q('#an-pub').checked, is_active: q('#an-active').checked };
         if (!row.title && !row.body && !row.image) return toast('أضيفي عنوانًا أو نصًا أو صورة', 'warn');
         try {
           if (a) await run(sb.from('home_announcements').update(row).eq('id', a.id)); else await run(sb.from('home_announcements').insert(row));
@@ -274,8 +278,8 @@ export async function render(el, { query }) {
       });
     };
     d.addEventListener('change', async e => {
-      const t = e.target; if (!t.dataset.sec) return;
-      try { L = { ...L, [t.dataset.sec]: t.checked }; await saveSetting('home_layout', L, 'الأقسام الظاهرة في الصفحة الرئيسية'); invalidate('settings'); toast('تم الحفظ'); } catch (err) { toastError(err); }
+      const t = e.target; if (!t.dataset.sec && !t.dataset.pub) return;
+      try { if (t.dataset.pub) PUB = { ...PUB, [t.dataset.pub]: t.checked }; else L = { ...L, [t.dataset.sec]: t.checked }; L = { ...L, public: PUB }; await saveSetting('home_layout', L, 'الأقسام الظاهرة في الصفحة الرئيسية'); invalidate('settings'); toast('تم الحفظ'); } catch (err) { toastError(err); }
     });
     d.addEventListener('click', async e => {
       const b = e.target.closest('button'); if (!b) return;

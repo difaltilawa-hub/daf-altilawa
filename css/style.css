@@ -417,3 +417,10 @@ td.num, th.num { text-align: center; }
 .ann-admin .thumb img { width: 100%; height: 100%; object-fit: cover; }
 @media (max-width: 640px) { .ann { flex-direction: column; } .ann-admin { grid-template-columns: 1fr; } }
 .sg-card-icon .av { width: 44px; height: 44px; }
+
+/* ---------- تحديث 011: الصفحة الرئيسية العامة ---------- */
+.public-wrap { min-height: 100vh; }
+.public-top { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .9rem clamp(1rem, 4vw, 2.5rem);
+  background: #fff; border-bottom: 1px solid var(--rose-100, #f6dbe5); position: sticky; top: 0; z-index: 5; }
+.public-top .brand { margin: 0; padding: 0; border: 0; }
+.public-content { max-width: 1150px; margin: 0 auto; }
