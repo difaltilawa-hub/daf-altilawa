@@ -480,3 +480,22 @@ button.badge { border: 0; font: inherit; }
 .tabs .tab-link { display: inline-flex; align-items: center; white-space: nowrap; font-size: .92rem; padding: .6rem 1rem; color: var(--muted); font-weight: 600; border-bottom: 3px solid transparent; }
 .tabs .tab-link:hover { color: var(--rose-700); }
 .tabs button { white-space: nowrap; }
+
+/* 019: صفحة الإعدادات الموحّدة */
+.set-layout { display: grid; grid-template-columns: 250px 1fr; gap: 1.2rem; align-items: start; }
+.set-menu { padding: .8rem; position: sticky; top: 1rem; }
+.set-group + .set-group { margin-top: .8rem; padding-top: .8rem; border-top: 1px solid var(--grey-pink-light); }
+.set-gtitle { font-size: .78rem; font-weight: 700; color: var(--muted); padding: 0 .6rem .4rem; letter-spacing: .02em; }
+.set-menu button { display: flex; align-items: center; gap: .6rem; width: 100%; text-align: start; background: transparent; border: 0; border-radius: 10px; padding: .6rem .7rem; font: inherit; font-size: .95rem; color: var(--text, #4a2b3a); cursor: pointer; transition: background .15s; }
+.set-menu button:hover { background: var(--rose-50, #fdf1f5); }
+.set-menu button.active { background: var(--rose-100, #f9dfe9); color: var(--rose-700, #8c3d5e); font-weight: 700; }
+.set-ic { width: 1.6rem; text-align: center; font-size: 1.05rem; }
+.set-body { min-width: 0; }
+.set-title { margin: .2rem 0 1rem; font-size: 1.25rem; }
+@media (max-width: 900px) {
+  .set-layout { grid-template-columns: 1fr; }
+  .set-menu { position: static; display: flex; flex-wrap: wrap; gap: .4rem; }
+  .set-group { display: contents; }
+  .set-gtitle { display: none; }
+  .set-menu button { width: auto; background: var(--rose-50, #fdf1f5); }
+}

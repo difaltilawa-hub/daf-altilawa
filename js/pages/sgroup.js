@@ -192,7 +192,7 @@ export async function render(el, { id, query }) {
   }
   function drawTrack() {
     const P = pane();
-    if (!T().length || !B().length) { P.innerHTML = emptyState('لا توجد رموز تقييم بعد — تضيفها الإدارة من «إعدادات الإدارة» ← الرموز', 'star'); return; }
+    if (!T().length || !B().length) { P.innerHTML = emptyState('لا توجد رموز تقييم بعد — تضيفها الإدارة من «الإعدادات» ← رموز المشرفات', 'star'); return; }
     let head = `<div class="sg-toggle"><button data-view="periods" class="${nav.view === 'periods' ? 'active' : ''}">حسب المعلمة والفترة</button><button data-view="card" class="${nav.view === 'card' ? 'active' : ''}">عرض بطاقة (كل الطالبات)</button></div>`;
     let ids = [];
     if (nav.view === 'periods') {
@@ -366,8 +366,8 @@ export async function render(el, { id, query }) {
           <div class="field"><label>عدد لقاءات (أيام) كل أسبوع</label><input type="number" min="1" max="7" data-g="sessions_per_week" value="${G.sessions_per_week}" ${ro ? 'disabled' : ''}></div>
           <div class="muted" style="font-size:.85rem">كل يوم فيه «لقاء تلاوة» يتبعه «إنجاز بطاقة». اللقاء الأول لدى المعلمة = اليوم الأول، واللقاء الثاني = اليوم الثاني. أول لقاء تحضره الطالبة لا يكون له رمز، وما قبله يُسجَّل غيابًا.</div></div>
       </div>
-      <div class="alert" style="margin-top:1.2rem">📊 نصوص التقرير الأسبوعي والتقارير الإضافية واحدة لكل المجموعات، وتُعدَّل من صفحة ${isAdmin() ? '<a href="#/admin-setup?tab=report">إعدادات الإدارة ← التقرير الأسبوعي</a>' : '«إعدادات الإدارة» لدى المشرفة العامة'}.</div>
-      <div class="card sg-legend" style="margin-top:1.2rem"><div class="card-head"><h2>⭐ الرموز والتميز والتحدي</h2>${isAdmin() ? '<a class="btn sm secondary" href="#/admin-setup?tab=symbols">🔒 تعديلها من إعدادات الإدارة</a>' : ''}</div>
+      <div class="alert" style="margin-top:1.2rem">📊 نصوص التقرير الأسبوعي والتقارير الإضافية واحدة لكل المجموعات، وتُعدَّل من صفحة ${isAdmin() ? '<a href="#/settings?tab=report">إعدادات الإدارة ← التقرير الأسبوعي</a>' : '«إعدادات الإدارة» لدى المشرفة العامة'}.</div>
+      <div class="card sg-legend" style="margin-top:1.2rem"><div class="card-head"><h2>⭐ الرموز والتميز والتحدي</h2>${isAdmin() ? '<a class="btn sm secondary" href="#/settings?tab=symbols">🔒 تعديلها من إعدادات الإدارة</a>' : ''}</div>
         <div class="muted" style="margin-bottom:.6rem">الرموز موحدة لكل المجموعات وتحددها الإدارة (المديرة والمشرفة العامة)، وهنا للاطلاع فقط.</div>
         <div class="grid-2">
           ${[['tilawa', 'لقاء التلاوة'], ['bataqa', 'إنجاز البطاقة'], ['activity', 'الفعاليات']].map(([k, l]) => `<div><h3>${l}</h3><div class="sg-legend-list">${live().filter(x => x.kind === k).map(x => `<span class="sg-btn ${x.is_basic === false ? 'nb' : ''}" data-legend="${x.id}">${esc(x.emoji)} ${esc(x.label)}</span>`).join('') || '<span class="muted">لا توجد</span>'}</div></div>`).join('')}

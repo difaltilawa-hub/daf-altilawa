@@ -57,7 +57,7 @@ export async function render(el) {
       return;
     }
     el.innerHTML = `<div class="page-head"><div><h1>المشرفات والمتابعة</h1><div class="sub">لكل مشرفة مجموعة فيها طالباتها ومتابعتهن اليومية بالرموز والتقارير. المشرفة ترى مجموعاتها وطالباتها، وصفحات المعلمات للاطلاع فقط. المشرفة العامة لها كل الصلاحيات.</div></div>
-        <div class="actions">${isAdmin() ? '<a class="btn secondary" href="#/admin-setup">🔒 إعدادات الإدارة (الرموز والتقرير)</a>' : ''}${canEdit() ? `<button class="btn" id="add">${icon('plus')} إضافة مجموعة</button>` : ''}</div></div>
+        <div class="actions">${isAdmin() ? '<a class="btn secondary" href="#/settings?tab=symbols">⚙️ الإعدادات (الرموز والتقرير)</a>' : ''}${canEdit() ? `<button class="btn" id="add">${icon('plus')} إضافة مجموعة</button>` : ''}</div></div>
       <div class="card"><div class="table-wrap"><table>
         <thead><tr><th>المجموعة</th><th>الدورة</th><th>المشرفات</th><th class="num">الطالبات</th><th class="num">الأسابيع × اللقاءات</th><th>الحالة</th><th></th></tr></thead>
         <tbody>${groups.length ? groups.map(g => `<tr data-id="${g.id}" ${g.is_active ? '' : 'style="opacity:.6"'}>

@@ -104,7 +104,7 @@ export async function render(el, { id, query }) {
       </div>
       <div class="sg-weeks tp-weeks"><span class="muted">الأسبوع</span>${Array.from({ length: WEEKS }, (_, i) => `<button class="sg-chip ${i + 1 === state.week ? 'active' : ''}" data-week="${i + 1}">${i + 1}</button>`).join('')}<small class="muted">— لكل أسبوع لقاءان</small></div>
       ${!all && p.notes ? `<div class="alert">${esc(p.notes)}</div>` : ''}
-      ${!opts1.length && !opts2.length ? `<div class="alert warn">لم تُحدَّد خيارات الخانتين المنسدلتين بعد. ${isAdmin() ? 'أضيفيها من <a href="#/admin-setup?tab=teacherFields">إعدادات الإدارة ← قوائم المعلمات</a>.' : ''}</div>` : ''}
+      ${!opts1.length && !opts2.length ? `<div class="alert warn">لم تُحدَّد خيارات الخانتين المنسدلتين بعد. ${isAdmin() ? 'أضيفيها من <a href="#/settings?tab=teacherFields">إعدادات الإدارة ← قوائم المعلمات</a>.' : ''}</div>` : ''}
       <div class="table-wrap"><table class="tp-table">
         <thead><tr><th class="num" rowspan="2">#</th><th rowspan="2">الطالبة</th>${all ? '<th rowspan="2">الفترة</th>' : ''}<th rowspan="2">المستوى</th>
           ${M.map(([, l]) => `<th colspan="3" style="text-align:center;border-inline-start:2px solid var(--rose-200)">${l} <small class="muted">— الأسبوع ${state.week}</small></th>`).join('')}${ro ? '' : '<th rowspan="2"></th>'}</tr>

@@ -28,21 +28,21 @@ const FIELDS = [
 ];
 const uid = () => Math.random().toString(36).slice(2, 10);
 
-import { SETTINGS_TABS } from './settings.js';
+export const ADMIN_TABS = TABS;
 let symTarget = '';
+// الصفحة القديمة #/settings تفتح الآن صفحة «الإعدادات» الموحّدة
 export async function render(el, { query }) {
-  if (!isAdmin()) { el.innerHTML = `<div class="alert err">هذه الصفحة للمديرة والمشرفة العامة فقط.</div>`; return; }
+  const q = new URLSearchParams(query); if (!q.get('tab') && location.hash.includes('report-settings')) q.set('tab', 'report'); if (!q.get('tab')) q.set('tab', 'home');
+  history.replaceState(null, '', '#/settings?' + q.toString());
+  const m = await import('./settings.js'); return m.render(el, { query: Object.fromEntries(q) });
+}
+// تُرسم تبويبات الإدارة داخل صفحة «الإعدادات» (el = مكان المحتوى)
+export async function adminPane(el, tabKey, query = {}) {
+  if (!isAdmin()) { el.innerHTML = `<div class="alert err">هذا التبويب للمديرة والمشرفة العامة فقط.</div>`; return; }
   if (query.group) symTarget = query.group;
-  let tab = TABS.some(t => t[0] === query.tab) ? query.tab : (query.tab === undefined && location.hash.includes('report-settings') ? 'report' : 'home');
-  el.innerHTML = `<div class="page-head"><div><h1>الإعدادات</h1><div class="sub">🔒 تبويبات الإدارة للمديرة والمشرفة العامة فقط. ما يُحفظ هنا يُطبَّق تلقائيًا على كل المجموعات، والمشرفات والمعلمات يستخدمنه دون تعديل.</div></div>
-      <div class="actions"><a class="btn secondary" href="#/import-reports">📥 إدراج تقارير قديمة</a><a class="btn ghost" href="#/supervision">المشرفات والمتابعة</a></div></div>
-    <div class="tabs set-tabs" id="as-tabs">${SETTINGS_TABS.map(([k, l]) => `<a class="tab-link" href="#/settings?tab=${k}">${l}</a>`).join('')}${TABS.map(([k, l]) => `<button data-tab="${k}" class="${k === tab ? 'active' : ''}">${l}</button>`).join('')}</div><div id="as-pane"></div>`;
+  const tab = TABS.some(t => t[0] === tabKey) ? tabKey : 'home';
+  el.innerHTML = '<div id="as-pane"></div>';
   const P = () => el.querySelector('#as-pane');
-  el.querySelector('#as-tabs').addEventListener('click', e => {
-    const b = e.target.closest('[data-tab]'); if (!b) return; tab = b.dataset.tab;
-    el.querySelectorAll('#as-tabs [data-tab]').forEach(x => x.classList.toggle('active', x === b));
-    history.replaceState(null, '', '#/admin-setup?tab=' + tab); draw();
-  });
   async function draw() {
     const p = P(); p.innerHTML = '<div class="loader"></div>';
     try { await ({ home, report, symbols, challenge, teacherFields })[tab](p); } catch (e) { p.innerHTML = `<div class="alert err">${esc(e.message)}</div>`; }

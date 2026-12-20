@@ -71,7 +71,7 @@ export async function render(el, { query }) {
   el.innerHTML = `
     <div class="page-head">
       <div><h1>الصفحة الرئيسية</h1><div class="sub">${on('stats') ? 'إحصائيات محدثة مباشرة من قاعدة البيانات' : 'أهلًا بك في دفء التلاوة'}</div></div>
-      <div class="actions">${isAdmin() ? `<a class="btn ghost sm" href="#/admin-setup?tab=home">${icon('settings')} تخصيص الصفحة</a>` : ''}
+      <div class="actions">${isAdmin() ? `<a class="btn ghost sm" href="#/settings?tab=home">${icon('settings')} تخصيص الصفحة</a>` : ''}
         ${courses.length ? `<label class="muted" style="margin:0">الدورة:</label><select id="course-sel" style="width:auto">${options([...courses].reverse(), cur?.id, { label: 'name' })}</select>` : ''}
       </div>
     </div>

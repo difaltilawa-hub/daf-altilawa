@@ -3,23 +3,32 @@ import { esc, options, mapOptions, emptyState, formModal, toast, toastError, con
 import { icon, TAG_ICONS } from '../icons.js';
 import { VALUE_TYPES, REQ_KINDS, ROLES, TAG_COLORS } from '../constants.js';
 
-const TABS = [['tags', 'إدارة الخانات والعلامات المخصصة'], ['levels', 'المستويات'], ['notes', 'أنواع الملاحظات'], ['reqs', 'أنواع الاستحقاقات'], ['course', 'إعدادات الدورة'], ['account', 'الحساب والصلاحيات']];
-
-// تبويبات «إعدادات الإدارة» تظهر هنا أيضًا (صفحة إعدادات واحدة)
-export const ADMIN_LINKS = [['home', '🎨 الصفحة الرئيسية والأيقونة'], ['report', '📊 التقرير الأسبوعي'], ['symbols', '⭐ رموز المشرفات'], ['challenge', '🏆 التميز والتحدي'], ['teacherFields', '👩‍🏫 قوائم المعلمات']];
+const TABS = [['tags', 'الخانات والعلامات'], ['levels', 'المستويات'], ['notes', 'أنواع الملاحظات'], ['reqs', 'أنواع الاستحقاقات'], ['course', 'إعدادات الدورة'], ['account', 'الحساب والصلاحيات']];
 export const SETTINGS_TABS = TABS;
+// كل الإعدادات في صفحة واحدة، مقسّمة في مجموعات (تحديث 019)
+const GROUPS = [
+  { title: 'الطالبات والدورات', items: [['course', '📚', 'إعدادات الدورة'], ['levels', '📶', 'المستويات'], ['reqs', '📅', 'أنواع الاستحقاقات'], ['notes', '📝', 'أنواع الملاحظات'], ['tags', '🏷️', 'الخانات والعلامات']] },
+  { title: 'المشرفات والمعلمات', admin: true, items: [['symbols', '⭐', 'رموز المشرفات'], ['challenge', '🏆', 'التميز والتحدي'], ['report', '📊', 'التقرير الأسبوعي'], ['teacherFields', '👩‍🏫', 'قوائم المعلمات']] },
+  { title: 'الموقع والحسابات', items: [['home', '🎨', 'الصفحة الرئيسية والشعار', true], ['account', '👥', 'الحساب والصلاحيات']] },
+];
+const ADMIN_KEYS = ['home', 'report', 'symbols', 'challenge', 'teacherFields'];
 export async function render(el, { query }) {
-  let tab = query.tab || 'tags';
-  if (tab === 'teacherFields') { location.hash = '#/admin-setup?tab=teacherFields'; return; }
-  el.innerHTML = `<div class="page-head"><div><h1>الإعدادات</h1><div class="sub">${isAdmin() ? 'التحكم في خصائص النظام دون الحاجة لتعديل البرمجة' : 'عرض فقط — التعديل متاح للمديرة'}</div></div>${isAdmin() ? '<div class="actions"><a class="btn secondary" href="#/import-reports">📥 إدراج تقارير قديمة</a></div>' : ''}</div>
-    <div class="tabs set-tabs">${TABS.map(([k, l]) => `<button data-tab="${k}" class="${k === tab ? 'active' : ''}">${l}</button>`).join('')}${isAdmin() ? ADMIN_LINKS.map(([k, l]) => `<a class="tab-link" href="#/admin-setup?tab=${k}">${l}</a>`).join('') : ''}</div><div id="pane"></div>`;
-  el.querySelector('.tabs').addEventListener('click', e => {
+  const admin = isAdmin();
+  const groups = GROUPS.filter(g => admin || !g.admin).map(g => ({ ...g, items: g.items.filter(i => admin || !ADMIN_KEYS.includes(i[0])) })).filter(g => g.items.length);
+  const all = groups.flatMap(g => g.items.map(i => i[0]));
+  let tab = all.includes(query.tab) ? query.tab : all[0];
+  el.innerHTML = `<div class="page-head"><div><h1>الإعدادات</h1><div class="sub">${admin ? 'كل إعدادات الموقع في مكان واحد. اختاري القسم من القائمة.' : 'عرض فقط — التعديل متاح للمديرة'}</div></div>${admin ? '<div class="actions"><a class="btn secondary" href="#/import-reports">📥 إدراج تقارير قديمة</a></div>' : ''}</div>
+    <div class="set-layout">
+      <nav class="set-menu card">${groups.map(g => `<div class="set-group"><div class="set-gtitle">${g.title}</div>${g.items.map(([k, ic, l]) => `<button type="button" data-tab="${k}" class="${k === tab ? 'active' : ''}"><span class="set-ic">${ic}</span><span>${l}</span></button>`).join('')}</div>`).join('')}</nav>
+      <div class="set-body"><div id="pane"></div></div>
+    </div>`;
+  el.querySelector('.set-menu').addEventListener('click', e => {
     const b = e.target.closest('[data-tab]'); if (!b) return; tab = b.dataset.tab;
-    el.querySelectorAll('[data-tab]').forEach(x => x.classList.toggle('active', x === b)); draw();
+    el.querySelectorAll('.set-menu [data-tab]').forEach(x => x.classList.toggle('active', x === b));
+    history.replaceState(null, '', '#/settings?tab=' + tab); draw();
   });
   const pane = () => el.querySelector('#pane');
-  const draw = async () => { pane().innerHTML = '<div class="loader"></div>'; try { await ({ tags, levels, notes, reqs, course, account })[tab](pane()); } catch (e) { pane().innerHTML = `<div class="alert err">${esc(e.message)}</div>`; } };
-  const admin = isAdmin();
+  const draw = async () => { pane().innerHTML = '<div class="loader"></div>'; try { if (ADMIN_KEYS.includes(tab)) { const m = await import('./admin-setup.js'); await m.adminPane(pane(), tab, query); } else await ({ tags, levels, notes, reqs, course, account })[tab](pane()); } catch (e) { pane().innerHTML = `<div class="alert err">${esc(e.message)}</div>`; } };
 
   // ------------------------------------------------ العلامات
   async function tags(p) {

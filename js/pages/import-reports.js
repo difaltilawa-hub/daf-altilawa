@@ -51,7 +51,7 @@ export async function render(el, { query }) {
 
   el.innerHTML = `
     <div class="page-head"><div><h1>📥 إدراج تقارير الدورات القديمة</h1><div class="sub">الصقي نص التقرير الأسبوعي كما هو، فيقرأ الموقع الأسماء والرموز ويملأ خانات المتابعة لذلك الأسبوع</div></div>
-      <div class="actions"><a class="btn ghost" href="#/admin-setup">🔒 إعدادات الإدارة</a></div></div>
+      <div class="actions"><a class="btn ghost" href="#/settings?tab=symbols">⚙️ الإعدادات</a></div></div>
     <div class="card">
       <div class="filters">
         <div><label>الدورة</label><select id="ir-course">${options([...courses].reverse(), st.course, { empty: '— اختاري الدورة —' })}</select></div>
@@ -91,7 +91,7 @@ export async function render(el, { query }) {
     opts.push({ id: 'chl' + (G.challenge_day || 2), name: 'تحدي' });
     $('#ir-setup').innerHTML = `
       <div class="ir-box">
-        <div><b>رموز هذه المجموعة:</b> ${G.own_symbols ? `<span class="badge ok">رموز خاصة بهذه الدورة</span> لا تتأثر برموز الإدارة ولا تؤثر على الدورات الأخرى. <a class="btn sm ghost" href="#/admin-setup?tab=symbols&group=${G.id}">✏️ تعديل رموزها</a>` : `<span class="badge info">الرموز الموحدة</span> <button class="btn sm secondary" id="ir-own">جعل رموز هذه الدورة خاصة بها</button> <button class="btn sm ghost" id="ir-own-empty">خاصة وتبدأ فاضية</button> <small class="muted">(للدورات القديمة التي كانت لها رموز مختلفة)</small>`}</div>
+        <div><b>رموز هذه المجموعة:</b> ${G.own_symbols ? `<span class="badge ok">رموز خاصة بهذه الدورة</span> لا تتأثر برموز الإدارة ولا تؤثر على الدورات الأخرى. <a class="btn sm ghost" href="#/settings?tab=symbols&group=${G.id}">✏️ تعديل رموزها</a>` : `<span class="badge info">الرموز الموحدة</span> <button class="btn sm secondary" id="ir-own">جعل رموز هذه الدورة خاصة بها</button> <button class="btn sm ghost" id="ir-own-empty">خاصة وتبدأ فاضية</button> <small class="muted">(للدورات القديمة التي كانت لها رموز مختلفة)</small>`}</div>
         <div class="ir-legend">${liveSyms().filter(s => s.kind !== 'activity').map(s => `<span class="badge grey" title="${esc(s.label)}">${esc(s.emoji)} ${esc(s.label)} <small>(${s.kind === 'tilawa' ? 'تلاوة' : s.kind === 'bataqa' ? 'بطاقة' : 'تحدي'})</small></span>`).join(' ')}</div>
       </div>
       <div class="ir-box"><b>ترتيب الخانات في سطر التقرير</b> <small class="muted">(من اليمين بعد الاسم)</small>
