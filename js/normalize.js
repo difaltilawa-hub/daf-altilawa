@@ -142,3 +142,10 @@ export function matchEntries(entries, students, aliases = [], enrolledIds = new 
     return res;
   });
 }
+
+/** الاسم للعرض بدون إيموجي (للتقارير وصفحات المعلمات والمشرفات). صفحة الطالبات والتقارير العامة تعرض الاسم كما هو. */
+export function plainName(name) {
+  return String(name ?? '')
+    .replace(/[\p{Extended_Pictographic}\p{Regional_Indicator}\u{1F3FB}-\u{1F3FF}\u200D\uFE0E\uFE0F\u20E3]/gu, '')
+    .replace(/\s+/g, ' ').trim();
+}

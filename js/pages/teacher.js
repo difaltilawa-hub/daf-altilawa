@@ -2,7 +2,7 @@ import { sb, run, fetchAll, getCourses, getFieldOptions, getSettings, getLevels,
 import { openLevelChange } from '../components.js';
 import { esc, options, emptyState, formModal, modal, toast, toastError, confirmDialog, arCompare, debounce, participationBadge } from '../ui.js';
 import { icon } from '../icons.js';
-import { normalizeName, parseNameList, matchEntries } from '../normalize.js';
+import { normalizeName, parseNameList, matchEntries, plainName } from '../normalize.js';
 import { exportXlsx } from '../xlsx.js';
 import { openTeacherForm } from './teachers.js';
 import { avatarHtml, iconPicker } from '../imagepick.js';
@@ -26,7 +26,7 @@ export async function render(el, { id, query }) {
   const M = [['m1', 'اللقاء الأول'], ['m2', 'اللقاء الثاني']];
   const opts1 = allOpts.filter(o => o.field_no === 1), opts2 = allOpts.filter(o => o.field_no === 2);
   const ro = !canEdit();
-  let periods = [], rows = [], enr = [], courseAssign = [];
+  let periods = [], rows = [], enr = [], courseAssign = [], blocks = new Map();
   const state = { period: query.period || '', q: '', o1: '', o2: '', level: '' };
 
   async function load() {
@@ -34,8 +34,12 @@ export async function render(el, { id, query }) {
       run(sb.from('teacher_periods').select('*').eq('teacher_id', id).eq('course_id', course.id).order('sort_order').order('name')),
       fetchAll(() => sb.from('v_enrollments').select('student_id, course_id, full_name, student_no, participation_status, current_level_id, current_level_name').eq('course_id', course.id)),
     ]);
+    enr = enr.map(e => ({ ...e, full_name: plainName(e.full_name) })); // أسماء الطالبات عند المعلمات بدون إيموجي
     const pids = periods.map(p => p.id);
     rows = pids.length ? await fetchAll(() => sb.from('period_students').select('*').in('period_id', pids)) : [];
+    // الطالبات الموقوفات عن التصحيح (بطاقة غير منجزة لم تُعوَّض عند المشرفة)
+    blocks = new Map();
+    try { for (const b of await run(sb.rpc('card_blocks', { p_course: course.id }))) if (!blocks.has(b.student_id)) blocks.set(b.student_id, b); } catch { /* قبل تحديث 012 */ }
     courseAssign = await fetchAll(() => sb.from('period_students').select('id, student_id, period_id, teacher_periods(name, teacher_id, teachers(full_name))').eq('course_id', course.id));
     if (state.period && !periods.some(p => p.id === state.period)) state.period = '';
     if (!state.period && periods.length) state.period = periods[0].id;
@@ -85,12 +89,12 @@ export async function render(el, { id, query }) {
           <tr>${M.map(() => `<th style="border-inline-start:2px solid var(--rose-200)">${esc(f1)}</th><th>${esc(f2)}</th><th>ملاحظات</th>`).join('')}</tr></thead>
         <tbody>${list.length ? list.map((r, i) => { const e = enrOf(r.student_id); return `<tr data-row="${r.id}">
           <td class="num muted">${i + 1}</td>
-          <td style="min-width:115px">${isSupervisor() ? `<b>${esc(e.full_name)}</b>` : `<a href="#/student/${r.student_id}">${esc(e.full_name)}</a>`}${e.participation_status === 'withdrawn' ? ' <span class="badge err">منسحبة</span>' : ''}${dupNote(r)}</td>
+          <td style="min-width:115px">${isSupervisor() ? `<b>${esc(e.full_name)}</b>` : `<a href="#/student/${r.student_id}">${esc(e.full_name)}</a>`}${e.participation_status === 'withdrawn' ? ' <span class="badge err">منسحبة</span>' : ''}${dupNote(r)}${(b => b ? `<div class="badge err tp-block" title="${esc(b.group_name)}">🚫 لا تدخل التصحيح — لم تنجز بطاقة الأسبوع ${b.week_no} اللقاء ${b.day_no} (${esc(b.emoji)} ${esc(b.label)}) حتى تعوّض</div>` : '')(blocks.get(r.student_id))}</td>
           ${all ? `<td>${esc(periods.find(x => x.id === r.period_id)?.name)}</td>` : ''}
           <td>${ro ? esc(e.current_level_name || '—') : `<select class="inline-input" data-level>${options(levels.filter(l => l.is_active || l.id === e.current_level_id), e.current_level_id, { empty: e.current_level_id ? null : '—' })}</select>`}</td>
-          ${M.map(([m]) => `<td style="border-inline-start:2px solid var(--rose-100)">${colorSelect(opts1, r[m + '_opt1_id'], `data-f="${m}_opt1_id"`, ro)}</td>
-            <td>${colorSelect(opts2, r[m + '_opt2_id'], `data-f="${m}_opt2_id"`, ro)}</td>
-            <td><textarea class="inline-input" data-f="${m}_note" rows="1" style="min-height:34px" maxlength="2000" ${ro ? 'disabled' : ''}>${esc(r[m + '_note'])}</textarea></td>`).join('')}
+          ${M.map(([m]) => { const lk = ro || blocks.has(r.student_id); return `<td style="border-inline-start:2px solid var(--rose-100)">${colorSelect(opts1, r[m + '_opt1_id'], `data-f="${m}_opt1_id"`, lk)}</td>
+            <td>${colorSelect(opts2, r[m + '_opt2_id'], `data-f="${m}_opt2_id"`, lk)}</td>
+            <td><textarea class="inline-input" data-f="${m}_note" rows="1" style="min-height:34px" maxlength="2000" ${lk ? 'disabled' : ''}>${esc(r[m + '_note'])}</textarea></td>`; }).join('')}
           ${ro ? '' : `<td><button class="btn sm danger icon" data-remove title="إزالة من الفترة">${icon('x')}</button></td>`}</tr>`; }).join('')
           : `<tr><td colspan="12">${emptyState(rows.length ? 'لا توجد نتائج مطابقة' : 'لم تُضف طالبات لهذه الفترة بعد', 'users')}</td></tr>`}</tbody>
       </table></div>`;

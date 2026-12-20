@@ -424,3 +424,7 @@ td.num, th.num { text-align: center; }
   background: #fff; border-bottom: 1px solid var(--rose-100, #f6dbe5); position: sticky; top: 0; z-index: 5; }
 .public-top .brand { margin: 0; padding: 0; border: 0; }
 .public-content { max-width: 1150px; margin: 0 auto; }
+
+/* ---------- تحديث 012: الإيقاف عن التصحيح ---------- */
+.tp-block { display: block; margin-top: .3rem; white-space: normal; line-height: 1.5; font-size: .75rem; border-radius: 10px; padding: .3rem .5rem; }
+.sg-comp { border-style: dashed; }

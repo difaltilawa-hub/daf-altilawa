@@ -5,7 +5,7 @@ import { avatarHtml, iconPicker } from '../imagepick.js';
 import { optionChip } from './teacher.js';
 import { esc, modal, toast, toastError, confirmDialog, arCompare, emptyState, debounce, participationBadge } from '../ui.js';
 import { icon } from '../icons.js';
-import { matchKey, matchEntries } from '../normalize.js';
+import { matchKey, matchEntries, plainName } from '../normalize.js';
 
 const ORD = ['الأول', 'الثاني', 'الثالث', 'الرابع', 'الخامس', 'السادس', 'السابع', 'الثامن', 'التاسع', 'العاشر'];
 const toAr = n => String(n).replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[d]);
@@ -71,6 +71,7 @@ export async function render(el, { id, query }) {
     } catch (e) { console.warn('teacher data', e); tps = []; pss = []; }
   }
   function build() {
+    for (const s of students) s.full_name = plainName(s.full_name); // الأسماء بدون إيموجي في المتابعة والتقارير
     syms.sort((a, b) => a.sort_order - b.sort_order);
     markMap = new Map(marks.map(m => [`${m.sup_student_id}|${m.week_no}|${m.day_no}|${m.kind}`, m]));
     actMap = new Map(); for (const a of acts) { const k = a.sup_student_id + '|' + a.activity_id; if (!actMap.has(k)) actMap.set(k, []); actMap.get(k).push(a); }
@@ -114,7 +115,7 @@ export async function render(el, { id, query }) {
     if (ex && ex.symbol_id === symId) { // الضغط على نفس الرمز يلغيه
       await run(sb.from('sup_marks').delete().eq('id', ex.id)); markMap.delete(k); marks = marks.filter(m => m.id !== ex.id); return;
     }
-    const row = await run(sb.from('sup_marks').upsert({ group_id: id, sup_student_id: sid, week_no: w, day_no: d, kind, symbol_id: symId, source: 'manual' }, { onConflict: 'sup_student_id,week_no,day_no,kind' }).select().single());
+    const row = await run(sb.from('sup_marks').upsert({ group_id: id, sup_student_id: sid, week_no: w, day_no: d, kind, symbol_id: symId, source: 'manual', compensated_at: null }, { onConflict: 'sup_student_id,week_no,day_no,kind' }).select().single());
     markMap.set(k, row); marks = marks.filter(m => m.id !== row.id && !(m.sup_student_id === sid && m.week_no === w && m.day_no === d && m.kind === kind)); marks.push(row);
     // أي غياب يلغي الفعاليات المفعّلة لهذه الطالبة من هذا الأسبوع
     if (isAbs(symById.get(symId))) for (const a of A()) if (actVal(w, sid, a.id)) await setAct(sid, a.id, w, false);
@@ -158,11 +159,19 @@ export async function render(el, { id, query }) {
     const tInfo = ps.map(r => { const bits = m ? [r[m + '_opt1_id'] ? chip(r[m + '_opt1_id']) : '', r[m + '_opt2_id'] ? chip(r[m + '_opt2_id']) : '', r[m + '_note'] ? `<span class="muted">«${esc(r[m + '_note'])}»</span>` : ''].filter(Boolean) : [];
       return `<span class="sg-tinfo">👩‍🏫 ${esc(periodLabel(r))}${bits.length ? ' — ' + bits.join(' ') : ''}</span>`; }).join('');
     return `<div class="sg-row" data-sid="${sid}">
-      <div class="sg-row-top"><span class="sg-name"><span class="sg-idx">${idx}</span>${esc(s.full_name)}${s.seat_flag ? ' 🪑' : ''}${dup ? ` <span class="badge warn" title="${esc(ps.map(periodLabel).join(' + '))}">⚠ في أكثر من فترة</span>` : ''}${s.student_id ? '' : ' <span class="badge grey">غير مربوطة بسجل الدورة</span>'}</span>
+      <div class="sg-row-top"><span class="sg-name"><span class="sg-idx">${idx}</span>${esc(s.full_name)}${s.seat_flag ? ' 🪑' : ''}${dup ? ` <span class="badge warn" title="${esc(ps.map(periodLabel).join(' + '))}">⚠ في أكثر من فترة</span>` : ''}${s.student_id ? '' : ' <span class="badge grey">غير مربوطة بسجل الدورة</span>'}${(bl => bl ? ` <span class="badge err" title="تُفتح بعد الضغط على «تعويض» في ذلك اللقاء">🚫 موقوفة عن التصحيح — بطاقة الأسبوع ${bl.week_no} اللقاء ${bl.day_no}</span>` : '')(blockOf(sid))}</span>
         <span class="sg-acts">${A().map(a => `<button class="sg-btn act ${actVal(w, sid, a.id) ? 'sel' : ''}" data-act="${a.id}" title="${esc(a.label)}" ${ro ? 'disabled' : ''}>${esc(a.emoji)}</button>`).join('')}</span></div>
       ${tInfo ? `<div class="sg-tline">${tInfo}</div>` : ''}
       <div class="sg-opts"><span class="sg-k">تلاوة</span>${first ? '<span class="sg-btn ghost">🆕 أول لقاء مع المعلمة — بدون رمز</span>' : ''}${btns(lqaList, 'lqa')}</div>
-      <div class="sg-opts"><span class="sg-k">بطاقة</span>${followup(w, d, sid) ? '<span class="sg-btn ghost">▫️ غياب تابع</span>' : btns(B(), 'btq') + chlBtn(sid, w, d)}</div></div>`;
+      <div class="sg-opts"><span class="sg-k">بطاقة</span>${followup(w, d, sid) ? '<span class="sg-btn ghost">▫️ غياب تابع</span>' : btns(B(), 'btq') + chlBtn(sid, w, d) + compBtn(sid, w, d)}</div></div>`;
+  }
+  // بطاقة غير منجزة (غياب أو ناقص) تُوقف الطالبة عن التصحيح عند المعلمة حتى تُعوَّض
+  const cardMissed = m => { const y = m && symById.get(m.symbol_id); return !!y && m.kind === 'btq' && (y.meaning === 'absence' || y.meaning === 'incomplete'); };
+  const blockOf = sid => marks.filter(m => m.sup_student_id === sid && cardMissed(m) && !m.compensated_at).sort((a, b) => a.week_no - b.week_no || a.day_no - b.day_no)[0] || null;
+  function compBtn(sid, w, d) {
+    const m = markMap.get(`${sid}|${w}|${d}|btq`); if (!cardMissed(m)) return '';
+    return m.compensated_at ? `<button class="sg-btn sel sg-comp" data-comp="1" ${ro ? 'disabled' : ''} title="إلغاء التعويض">✅ عوّضت البطاقة</button>`
+      : `<button class="sg-btn sg-comp" data-comp="1" ${ro ? 'disabled' : ''} title="بعد أن تنجز الطالبة البطاقة">🔁 تعويض</button>`;
   }
   // زر «أنجزت التحدي» ضمن رموز إنجاز البطاقة في يوم التحدي من أسابيع التحدي
   function chlBtn(sid, w, d) {
@@ -358,7 +367,7 @@ export async function render(el, { id, query }) {
       <div class="filters"><div class="grow"><label>بحث</label><input type="search" id="pk-q" placeholder="اسم الطالبة"></div>
         <div><label>&nbsp;</label><label style="font-weight:500"><input type="checkbox" id="pk-all"> تحديد الظاهرات</label></div></div>
       <div class="table-wrap" style="max-height:55vh"><table><thead><tr><th></th><th>الطالبة</th><th>الرقم</th><th>المشاركة</th><th>تنبيه</th></tr></thead><tbody>
-      ${list.map(r => `<tr data-pk="${r.student_id}" data-name="${esc(r.full_name)}"><td><input type="checkbox" data-pkc ${inGroup.has(r.student_id) ? 'checked' : ''}></td><td>${esc(r.full_name)}</td><td>${r.student_no}</td>
+      ${list.map(r => `<tr data-pk="${r.student_id}" data-name="${esc(r.full_name)}"><td><input type="checkbox" data-pkc ${inGroup.has(r.student_id) ? 'checked' : ''}></td><td>${esc(plainName(r.full_name))}</td><td>${r.student_no}</td>
         <td>${participationBadge(r.participation_status)}</td><td>${r.other_groups ? `<span class="badge warn">⚠ في: ${esc(r.other_groups)}</span>` : ''}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">لا توجد طالبات مسجلات في الدورة</td></tr>'}
       </tbody></table></div>`, foot: `<button class="btn" id="pk-go">${icon('check')} حفظ الاختيار</button><button class="btn ghost" data-close>إلغاء</button>` });
     const rowsEl = [...m.el.querySelectorAll('tr[data-pk]')];
@@ -454,6 +463,13 @@ export async function render(el, { id, query }) {
       if (b.id === 'incomplete') return openIncomplete();
       if (b.hasAttribute('data-copy')) return copyText(b.closest('.sg-out').querySelector('textarea').value);
       const row = b.closest('.sg-row');
+      if (row && b.dataset.comp) {
+        const sid = row.dataset.sid, k = `${sid}|${nav.week}|${nav.day}|btq`, m = markMap.get(k); if (!m) return;
+        const v = m.compensated_at ? null : new Date().toISOString();
+        await run(sb.from('sup_marks').update({ compensated_at: v }).eq('id', m.id)); m.compensated_at = v;
+        toast(v ? 'تم التعويض — تستطيع المعلمة إدخالها التصحيح' : 'أُلغي التعويض');
+        const idx = row.querySelector('.sg-idx').textContent; row.outerHTML = rowHtml(sid, idx); return;
+      }
       if (row && (b.dataset.sym || b.dataset.act)) {
         const sid = row.dataset.sid; row.classList.add('busy');
         if (b.dataset.sym) await setMark(sid, nav.week, nav.day, b.dataset.kind, b.dataset.sym); else await toggleAct(sid, b.dataset.act, nav.week);
