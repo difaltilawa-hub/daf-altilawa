@@ -23,6 +23,7 @@ const routes = {
   'report-settings': () => import('./pages/admin-setup.js'),
   reports: () => import('./pages/reports.js'),
   settings: () => import('./pages/settings.js'),
+  account: () => import('./pages/account.js'),
 };
 
 const NAV = [
@@ -42,8 +43,8 @@ const NAV = [
   ['settings', 'settings', 'الإعدادات'],
 ];
 
-const SUP_NAV = [['', 'home', 'الصفحة الرئيسية'], ['supervision', 'flower', 'مجموعاتي'], ['teachers', 'user', 'المعلمات (اطلاع)']];
-const navFor = role => role === 'supervisor' ? SUP_NAV : role === 'teacher' ? [['', 'home', 'الصفحة الرئيسية'], [session.profile?.teacher_id ? 'teacher/' + session.profile.teacher_id : '', 'user', 'صفحتي']] : NAV.filter(n => !n || n[3] !== 'admin' || ['admin', 'general_supervisor'].includes(role));
+const SUP_NAV = [['', 'home', 'الصفحة الرئيسية'], ['supervision', 'flower', 'مجموعاتي'], ['teachers', 'user', 'المعلمات (اطلاع)'], ['account', 'settings', 'حسابي']];
+const navFor = role => role === 'supervisor' ? SUP_NAV : role === 'teacher' ? [['', 'home', 'الصفحة الرئيسية'], [session.profile?.teacher_id ? 'teacher/' + session.profile.teacher_id : '', 'user', 'صفحتي'], ['account', 'settings', 'حسابي']] : NAV.filter(n => !n || n[3] !== 'admin' || ['admin', 'general_supervisor'].includes(role));
 
 // أيقونة الموقع (تُحدَّد من «إعدادات الإدارة ← الصفحة الرئيسية والأيقونات»)
 let LOGO = null, brandingLoaded = false;
@@ -164,8 +165,8 @@ function renderShell() {
     <aside class="sidebar" id="sidebar">${brandHtml()}
       <nav class="nav" id="nav">${navFor(p.role).map(n => n ? `<a href="#/${n[0]}" data-page="${n[0]}">${icon(n[1])}<span>${n[2]}</span></a>` : '<div class="nav-sep"></div>').join('')}</nav>
       <div class="sidebar-foot">
-        <div class="user-chip"><button class="av-btn" id="my-avatar" title="تغيير أيقونة حسابي">${avatarHtml(p.avatar, p.full_name || p.email, 34)}</button>
-          <div><div style="font-weight:600">${esc(p.full_name || p.email)}</div><small>${esc(ROLES[p.role])}</small></div></div>
+        <div class="user-chip"><button class="av-btn" id="my-avatar" title="حسابي">${avatarHtml(p.avatar, p.full_name || p.email, 34)}</button>
+          <div><a href="#/account" data-name style="display:block;font-weight:600;color:inherit;text-decoration:none" title="حسابي">${esc(p.full_name || p.email)}</a><small>${esc(ROLES[p.role])}</small></div></div>
         <button class="btn ghost sm" id="logout">${icon('logout')} تسجيل الخروج</button>
       </div>
     </aside>
@@ -175,10 +176,7 @@ function renderShell() {
     </div>
   </div>`;
   $('#logout').onclick = async () => { await sb.auth.signOut(); };
-  $('#my-avatar').onclick = () => iconPicker({ title: 'أيقونة حسابي', current: p.avatar, name: p.full_name || p.email, onSave: async v => {
-    const { error } = await sb.rpc('set_my_avatar', { p_avatar: v }); if (error) throw new Error(arabicError(error));
-    p.avatar = v; $('#my-avatar').innerHTML = avatarHtml(v, p.full_name || p.email, 34); toast('تم حفظ الأيقونة');
-  } });
+  $('#my-avatar').onclick = () => { location.hash = '#/account'; toggleSidebar(false); };
   $('#menu-btn').onclick = () => toggleSidebar(true);
   $('#nav').addEventListener('click', () => toggleSidebar(false));
 }
@@ -194,9 +192,9 @@ async function route() {
   if (!session.profile) return;
   let { page, id, query } = parseHash();
   // المشرفة لا ترى إلا صفحات المتابعة
-  if (session.profile.role === 'supervisor' && !['', 'supervision', 'sgroup', 'teachers', 'teacher'].includes(page)) { page = 'supervision'; id = null; }
+  if (session.profile.role === 'supervisor' && !['', 'supervision', 'sgroup', 'teachers', 'teacher', 'account'].includes(page)) { page = 'supervision'; id = null; }
   // المعلمة: الصفحة الرئيسية وصفحتها فقط
-  if (session.profile.role === 'teacher' && !(page === '' || page === 'student' || (page === 'teacher' && id && id === session.profile.teacher_id))) { const h = session.profile.teacher_id ? '#/teacher/' + session.profile.teacher_id : '#/'; if (location.hash !== h) { history.replaceState(null, '', h); } page = session.profile.teacher_id ? 'teacher' : ''; id = session.profile.teacher_id || null; query = {}; }
+  if (session.profile.role === 'teacher' && !(page === '' || page === 'student' || page === 'account' || (page === 'teacher' && id && id === session.profile.teacher_id))) { const h = session.profile.teacher_id ? '#/teacher/' + session.profile.teacher_id : '#/'; if (location.hash !== h) { history.replaceState(null, '', h); } page = session.profile.teacher_id ? 'teacher' : ''; id = session.profile.teacher_id || null; query = {}; }
   const loaderFn = routes[page] || routes[''];
   const view = $('#view'); if (!view) return;
   document.querySelectorAll('#nav a').forEach(a => {

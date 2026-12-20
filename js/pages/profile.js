@@ -4,6 +4,7 @@ import { esc, fmtDate, fmtDateTime, pct, generalBadge, participationBadge, cours
 import { icon } from '../icons.js';
 import { ACTION_TYPES, TEST_RESULTS, juzLabel } from '../constants.js';
 import { juzChips, juzShort, openCertFile } from '../juzpick.js';
+import { lapsedChecker, LAPSED_BADGE } from '../lapsed.js';
 import { openStudentForm, openEnrollForm, openLevelChange, openStatusChange, tagButtons, bindTagEvents, notesBlock, bindNoteEvents } from '../components.js';
 
 export async function render(el, { id }) {
@@ -29,11 +30,12 @@ export async function render(el, { id }) {
   const doneJuz = new Set(juzP.filter(j => j.completed).map(j => j.juz_no));
   const passedJuz = new Set(juzT.filter(t => t.result === 'passed').map(t => t.juz_no));
   const certJuz = new Set(certs.filter(c => c.issued).map(c => c.juz_no));
+  const isLapsedSt = lapsedChecker(courses)(enr.map(e => e.course_id), st.general_status);
   const notEnrolled = courses.filter(c => !enr.some(e => e.course_id === c.id));
 
   el.innerHTML = `
     <div class="page-head">
-      <div><h1>${esc(st.full_name)}</h1><div class="sub">الرقم التعريفي: <b>${st.student_no}</b> · ${generalBadge(st.general_status)}</div></div>
+      <div><h1>${esc(st.full_name)}</h1><div class="sub">الرقم التعريفي: <b>${st.student_no}</b> · ${generalBadge(st.general_status)}${isLapsedSt ? ' ' + LAPSED_BADGE : ''}</div></div>
       <div class="actions">
         ${canEdit() ? `<button class="btn secondary" id="edit">${icon('edit')} تعديل البيانات</button>` : ''}
         ${canEdit() && notEnrolled.length ? `<select id="enroll-course" style="width:auto">${'<option value="">تسجيل في دورة...</option>' + notEnrolled.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select>` : ''}
@@ -47,7 +49,7 @@ export async function render(el, { id }) {
         ${st.student_aliases?.length ? `<dt>صيغ أخرى للاسم</dt><dd>${st.student_aliases.map(a => esc(a.alias)).join('، ')}</dd>` : ''}
         <dt>رقم التواصل</dt><dd dir="ltr" style="text-align:end">${esc(st.phone || '—')}</dd>
         <dt>تاريخ التسجيل</dt><dd>${fmtDate(st.registered_on)}</dd>
-        <dt>الحالة العامة</dt><dd>${generalBadge(st.general_status)}</dd>
+        <dt>الحالة العامة</dt><dd>${generalBadge(st.general_status)}${isLapsedSt ? ' ' + LAPSED_BADGE : ''}</dd>
         ${st.notes ? `<dt>ملاحظات</dt><dd style="font-weight:400">${esc(st.notes)}</dd>` : ''}
       </dl></div>
       <div class="card"><h2>ملخص المسيرة</h2>

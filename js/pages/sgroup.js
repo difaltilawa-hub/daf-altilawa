@@ -262,16 +262,21 @@ export async function render(el, { id, query }) {
     if (tc + bc + fc === keys.length) return 'غياب كامل الأسبوع';
     return [plural(tc, 'تلاوة'), plural(bc, 'بطاقة')].filter(Boolean).join(' / ');
   }
+  // عدد غيابات الطالبة في أسبوع (التلاوة + البطاقة، بدون «غياب تابع»)
+  const weekAbsCount = (w, sid) => sessionKeys().reduce((t, k) => t + (k.kind === 'lqa' ? (isAbs(val(w, 'lqa', k.d, sid)) ? 1 : 0) : (!followup(w, k.d, sid) && isAbs(val(w, 'btq', k.d, sid)) ? 1 : 0)), 0);
   function drawAbsence() {
     const W = nav.week, last = W === G.total_weeks;
     let body = '';
     roster().forEach(s => {
       const en = []; for (let w = 1; w <= W; w++) { const d = weekAbsence(w, s.id); if (d) en.push({ w, d }); }
       if (!en.length || (!last && !en.some(e => e.w === W))) return;
+      // غياب واحد فقط من بداية الدورة لا يُكتب في التقرير — من غيابين فأكثر
+      let total = 0; for (let w = 1; w <= W; w++) total += weekAbsCount(w, s.id);
+      if (total < 2) return;
       body += `• ${s.full_name}${s.seat_flag ? ' 🪑' : ''}\n` + en.map(e => `> ${toAr(e.w)}: ${e.d}`).join('\n') + '\n\n';
     });
     pane().innerHTML = outBox('تقرير متكررات الغياب', `*تقرير متكررات الغياب الأسبوع ${ordName(W)} ⛔️*\n\n${body || 'لا توجد غيابات متكررة حتى هذا الأسبوع ✅\n'}`, 240)
-      + '<div class="muted">تظهر الطالبة إذا كان عندها غياب في الأسبوع المختار، مع كل غياباتها السابقة. في آخر أسبوع تظهر كل من غابت. علامة 🪑 تُفعَّل من الإعداد ← الطالبات.</div>';
+      + '<div class="muted">تظهر الطالبة إذا كان عندها غياب في الأسبوع المختار، وكان مجموع غياباتها من بداية الدورة غيابين أو أكثر (غياب واحد لا يُكتب)، مع كل غياباتها السابقة. في آخر أسبوع تظهر كل من غابت. علامة 🪑 تُفعَّل من الإعداد ← الطالبات.</div>';
   }
 
   // ------------------------------------------------ نهاية الدورة

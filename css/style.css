@@ -457,3 +457,7 @@ td.num, th.num { text-align: center; }
 .tp-juz { margin-top: .25rem; font-size: .75rem; display: flex; flex-wrap: wrap; gap: .2rem; align-items: center; }
 button.badge { border: 0; font: inherit; }
 @media print { .jz-pop, .jz-caret { display: none !important; } }
+
+/* ---------- تحديث 016: حسابي ---------- */
+.acc-avatar { display: flex; gap: 1rem; align-items: center; margin-bottom: 1rem; }
+.acc-grid .card + .card { margin-top: 1.2rem; }
