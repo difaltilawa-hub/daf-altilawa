@@ -5,8 +5,8 @@ import { normalizeName } from '../normalize.js';
 import { exportXlsx } from '../xlsx.js';
 
 const STATES = ['', 'present', 'excused', 'unexcused'];
-const SYM = { '': '·', present: '✓', excused: 'ع', unexcused: 'غ' };
-const TXT = { '': 'غير مسجل', present: 'حاضرة / منجزة', excused: 'غائبة بعذر', unexcused: 'غائبة دون عذر' };
+const SYM = { '': '·', present: '✓', excused: 'ع', unexcused: 'غ', partial: 'ن', followup: 'ت' };
+const TXT = { '': 'غير مسجل', present: 'حاضرة / منجزة', excused: 'غائبة بعذر', unexcused: 'غائبة دون عذر', partial: 'إنجاز ناقص (يُحسب منجزة)', followup: 'غياب تابع (لا يُحتسب)' };
 
 export async function render(el, { query }) {
   const courses = await getCourses();
@@ -22,16 +22,22 @@ export async function render(el, { query }) {
   const map = new Map(att.map(a => [a.student_id + '|' + a.requirement_id, a]));
   const weeks = [...new Set(reqs.map(r => r.week_no))];
   const state = { week: query.week || '', q: '', kind: '' };
-  const stateOf = a => !a ? '' : a.status === 'present' ? 'present' : a.excuse === 'excused' ? 'excused' : 'unexcused';
+  const stateOf = a => !a ? '' : a.status === 'followup' ? 'followup' : a.status === 'present' ? (a.note === 'إنجاز ناقص' ? 'partial' : 'present') : a.excuse === 'excused' ? 'excused' : 'unexcused';
+  // الدورة التلقائية: تتعبأ من متابعة المشرفات وتُعرض فقط
+  const auto = !!course.auto_attendance, edit = canEdit() && !auto;
+  // اسم مختصر لكل خانة حسب اليوم: تلاوة ١، بطاقة ١، تلاوة ٢ …
+  const dayOf = new Map(); { const cnt = new Map(); for (const r of reqs) { const k = r.week_no + '|' + r.kind; cnt.set(k, (cnt.get(k) || 0) + 1); dayOf.set(r.id, cnt.get(k)); } }
+  const short = r => r.kind === 'meeting' ? `تلاوة ${dayOf.get(r.id)}` : r.kind === 'card' ? `بطاقة ${dayOf.get(r.id)}` : r.title;
   const locked = (e, r) => e.withdrawn_on && r.due_date && r.due_date > e.withdrawn_on;
 
   el.innerHTML = `
     <div class="page-head">
-      <div><h1>الحضور والإنجاز</h1><div class="sub">لقاءات التلاوة وبطاقات الإنجاز — اضغطي على الخانة لتغيير الحالة، ويُحفظ التغيير فورًا</div></div>
+      <div><h1>الحضور والإنجاز</h1><div class="sub">${auto ? 'هذه الدورة تتعبأ تلقائيًا من متابعة المشرفات' : 'لقاءات التلاوة وبطاقات الإنجاز — اضغطي على الخانة لتغيير الحالة، ويُحفظ التغيير فورًا'}</div></div>
       <div class="actions"><select id="course" style="width:auto"><option value="all">📚 كل الدورات</option>${options([...courses].reverse(), course.id)}</select>
         <button class="btn ghost" id="exp">${icon('download')} تصدير</button><button class="btn ghost" onclick="window.print()">${icon('printer')} طباعة</button></div>
     </div>
     <div class="print-title"><h2>الحضور والإنجاز — ${esc(course.name)}</h2></div>
+    ${auto ? `<div class="alert ok">🔄 <b>تعبئة تلقائية:</b> الخانات تتعبأ من رموز المشرفات وتتحدّث معها، والتعديل يكون من صفحة المشرفة. لإيقافها: صفحة الدورة ← تعديل الدورة.</div>` : ''}
     <div class="stats" id="stats"></div>
     <div class="card">
       <div class="filters">
@@ -40,7 +46,7 @@ export async function render(el, { query }) {
         <div class="grow"><label>بحث</label><input type="search" id="q" placeholder="اسم الطالبة"></div>
       </div>
       <div class="legend" style="margin-bottom:.7rem">
-        ${STATES.map(s => `<span><button class="att-cell ${s}" tabindex="-1">${SYM[s]}</button>${TXT[s]}</span>`).join('')}
+        ${[...STATES, 'partial', 'followup'].map(s => `<span><button class="att-cell ${s}" tabindex="-1">${SYM[s]}</button>${TXT[s]}</span>`).join('')}
         <span><button class="att-cell locked" tabindex="-1"></button>بعد تاريخ الانسحاب (لا يُحتسب)</span>
       </div>
       ${!reqs.length ? `<div class="alert warn">لا توجد استحقاقات لهذه الدورة. أضيفيها من صفحة الدورة ← إدارة الاستحقاقات.</div>` : ''}
@@ -51,9 +57,10 @@ export async function render(el, { query }) {
   const summary = (e, list) => {
     let p = 0, ex = 0, un = 0, el2 = 0;
     for (const r of list) {
-      if (locked(e, r)) continue; el2++;
+      if (locked(e, r)) continue;
       const s = stateOf(map.get(e.student_id + '|' + r.id));
-      if (s === 'present') p++; else if (s === 'excused') ex++; else if (s === 'unexcused') un++;
+      if (s === 'followup') continue; el2++;
+      if (s === 'present' || s === 'partial') p++; else if (s === 'excused') ex++; else if (s === 'unexcused') un++;
     }
     return { p, ex, un, eligible: el2, rate: p + ex + un ? (100 * p / (p + ex + un)) : null };
   };
@@ -76,13 +83,13 @@ export async function render(el, { query }) {
       <thead>
         <tr><th rowspan="2">الطالبة</th>${wk.map(w => `<th colspan="${vr.filter(r => r.week_no === w).length}">الأسبوع ${w}</th>`).join('')}
           <th rowspan="2">✓</th><th rowspan="2">بعذر</th><th rowspan="2">دون عذر</th><th rowspan="2">النسبة</th></tr>
-        <tr>${vr.map(r => `<th style="font-weight:500;font-size:.75rem;white-space:normal;min-width:60px" title="${esc(r.title)}${r.due_date ? ' — ' + r.due_date : ''}">${esc(r.title)}
-          ${canEdit() ? `<br><button class="btn sm ghost" style="padding:0 .3rem;font-size:.7rem" data-all="${r.id}" title="تسجيل غير المسجلات حاضرات">✓ للكل</button>` : ''}</th>`).join('')}</tr>
+        <tr>${vr.map(r => `<th style="font-weight:500;font-size:.75rem;white-space:normal;min-width:60px" title="${esc(r.title)}${r.due_date ? ' — ' + r.due_date : ''}">${esc(short(r))}
+          ${edit ? `<br><button class="btn sm ghost" style="padding:0 .3rem;font-size:.7rem" data-all="${r.id}" title="تسجيل غير المسجلات حاضرات">✓ للكل</button>` : ''}</th>`).join('')}</tr>
       </thead>
       <tbody>${list.map(e => { const s = summary(e, vr); return `<tr data-sid="${e.student_id}">
         <td><a href="#/student/${e.student_id}">${esc(e.full_name)}</a>${e.participation_status === 'withdrawn' ? ' <span class="badge err">منسحبة</span>' : e.participation_status === 'paused' ? ' <span class="badge warn">متوقفة</span>' : ''}</td>
         ${vr.map(r => { const lk = locked(e, r); const st = stateOf(map.get(e.student_id + '|' + r.id));
-          return `<td><button class="att-cell ${lk ? 'locked' : st}" data-req="${r.id}" ${lk || !canEdit() ? 'disabled' : ''} title="${esc(r.title)}: ${lk ? 'بعد الانسحاب' : TXT[st]}" aria-label="${esc(e.full_name)} ${esc(r.title)} ${TXT[st]}">${lk ? '' : SYM[st]}</button></td>`; }).join('')}
+          return `<td><button class="att-cell ${lk ? 'locked' : st}" data-req="${r.id}" ${lk || !edit ? 'disabled' : ''} title="${esc(r.title)}: ${lk ? 'بعد الانسحاب' : TXT[st]}${(n => n && st !== 'partial' && st !== 'followup' ? ' — ' + n : '')(map.get(e.student_id + '|' + r.id)?.note)}" aria-label="${esc(e.full_name)} ${esc(r.title)} ${TXT[st]}">${lk ? '' : SYM[st]}</button></td>`; }).join('')}
         <td>${s.p}</td><td>${s.ex}</td><td>${s.un}</td><td>${pct(s.rate)}</td></tr>`; }).join('')}</tbody></table>`;
     drawStats();
   }
@@ -130,7 +137,7 @@ export async function render(el, { query }) {
 
   el.querySelector('#exp').addEventListener('click', () => {
     const vr = visibleReqs();
-    const rows = [['الرقم', 'الطالبة', 'حالة المشاركة', ...vr.map(r => `أ${r.week_no} - ${r.title}`), 'حاضرة/منجزة', 'بعذر', 'دون عذر', 'النسبة %'],
+    const rows = [['الرقم', 'الطالبة', 'حالة المشاركة', ...vr.map(r => `أ${r.week_no} - ${short(r)}`), 'حاضرة/منجزة', 'بعذر', 'دون عذر', 'النسبة %'],
       ...enr.map(e => { const s = summary(e, vr); return [e.student_no, e.full_name, e.participation_status === 'withdrawn' ? 'منسحبة' : '',
         ...vr.map(r => locked(e, r) ? 'بعد الانسحاب' : TXT[stateOf(map.get(e.student_id + '|' + r.id))]), s.p, s.ex, s.un, s.rate == null ? '' : Math.round(s.rate * 10) / 10]; })];
     exportXlsx(rows, `الحضور - ${course.name}`, 'الحضور');

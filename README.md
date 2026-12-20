@@ -54,6 +54,7 @@ supabase/016_my_account.sql صفحة حسابي (الجوال، النبذة، �
 supabase/017_import_reports.sql إدراج تقارير الدورات القديمة كنصوص + رموز خاصة لكل دورة قديمة
 supabase/018_last_meeting_own_symbols.sql آخر لقاء بدون بطاقة + رموز خاصة فاضية (نفّذيه بعد 017)
 supabase/021_teacher_link_backfill.sql ربط تقييم المعلمة برمز التلاوة بأثر رجعي
+supabase/022_auto_attendance.sql الحضور والإنجاز بالأيام + تعبئة تلقائية من المشرفات
 supabase/schema.sql      الجداول والعلاقات والفهارس والدوال وسياسات RLS والإعدادات الأولية
 docs/                    أدلة الإعداد والنشر وتقرير الاختبار
 tests/db_scenarios.sql   اختبار سيناريوهات قاعدة البيانات

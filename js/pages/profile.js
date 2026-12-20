@@ -170,8 +170,8 @@ export async function render(el, { id }) {
       <div class="table-wrap"><table class="att-table"><thead><tr><th>الأسبوع</th>${[...new Set(reqs.map(r => r.week_no))].length ? '' : ''}<th>الاستحقاقات</th></tr></thead><tbody>
         ${[...new Set(reqs.map(r => r.week_no))].map(w => `<tr><td>الأسبوع ${w}</td><td style="text-align:start">${reqs.filter(r => r.week_no === w).map(r => {
           const x = attMap.get(r.id); const locked = e.withdrawn_on && r.due_date && r.due_date > e.withdrawn_on;
-          const cls = locked ? 'locked' : !x ? '' : x.status === 'present' ? 'present' : x.excuse === 'excused' ? 'excused' : 'unexcused';
-          const t = locked ? 'بعد الانسحاب' : !x ? 'غير مسجل' : x.status === 'present' ? 'حاضرة/منجزة' : x.excuse === 'excused' ? 'غائبة بعذر' : 'غائبة دون عذر';
+          const cls = locked ? 'locked' : !x ? '' : x.status === 'followup' ? 'followup' : x.status === 'present' ? 'present' : x.excuse === 'excused' ? 'excused' : 'unexcused';
+          const t = locked ? 'بعد الانسحاب' : !x ? 'غير مسجل' : x.status === 'followup' ? 'غياب تابع' : x.status === 'present' ? (x.note === 'إنجاز ناقص' ? 'منجزة (ناقص)' : 'حاضرة/منجزة') : x.excuse === 'excused' ? 'غائبة بعذر' : 'غائبة دون عذر';
           return `<span class="badge ${cls === 'present' ? 'ok' : cls === 'excused' ? 'warn' : cls === 'unexcused' ? 'err' : 'grey'}" style="margin:2px">${esc(r.title)}: ${t}</span>`;
         }).join('')}</td></tr>`).join('')}
       </tbody></table></div>

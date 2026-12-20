@@ -17,13 +17,14 @@ export function openCourseForm(course, onSaved, nextNo = 1, defaultWeeks = 5) {
         <div class="field"><label>عدد الأسابيع</label><input type="number" name="weeks_count" min="1" max="52" required value="${esc(c.weeks_count ?? defaultWeeks)}">
           <div class="help">تُنشأ الاستحقاقات (لقاءات التلاوة وبطاقات الإنجاز) تلقائيًا لكل أسبوع.</div></div>
       </div>
+      <div class="field"><label>تعبئة «الحضور والإنجاز» تلقائيًا من متابعة المشرفات</label><select name="auto_attendance"><option value="1" ${c.auto_attendance !== false ? 'selected' : ''}>نعم — تتعبأ من رموز المشرفات (للعرض فقط)</option><option value="0" ${c.auto_attendance === false ? 'selected' : ''}>لا — أعبّئها بيدي (للدورات السابقة)</option></select></div>
       <div class="field"><label>ملاحظات</label><textarea name="notes" maxlength="2000">${esc(c.notes)}</textarea></div>`,
     onSubmit: async d => {
       if (d.start_date && d.end_date && d.end_date < d.start_date) throw new Error('تاريخ النهاية يجب أن يكون بعد تاريخ البداية');
       const weeks = parseInt(d.weeks_count, 10);
       if (course) {
         await run(sb.from('courses').update({ course_no: +d.course_no, name: d.name.trim(), start_date: d.start_date || null, end_date: d.end_date || null,
-          status: d.status, weeks_count: weeks, notes: d.notes.trim() || null }).eq('id', c.id));
+          status: d.status, weeks_count: weeks, notes: d.notes.trim() || null, auto_attendance: d.auto_attendance !== '0' }).eq('id', c.id));
         if (weeks > c.weeks_count) await rpc('generate_course_requirements', { p_course: c.id });
         if (d.start_date && d.start_date !== c.start_date) {
           // تحديث تواريخ الاستحقاقات حسب تاريخ البداية الجديد
@@ -39,6 +40,7 @@ export function openCourseForm(course, onSaved, nextNo = 1, defaultWeeks = 5) {
       } else {
         await rpc('create_course', { p_name: d.name.trim(), p_course_no: +d.course_no, p_start: d.start_date || null, p_end: d.end_date || null,
           p_status: d.status, p_notes: d.notes.trim() || null, p_weeks: weeks });
+        if (d.auto_attendance === '0') await run(sb.from('courses').update({ auto_attendance: false }).eq('course_no', +d.course_no));
         toast('تم إنشاء الدورة. لم تتأثر بيانات الدورات السابقة.');
       }
       invalidate('courses');

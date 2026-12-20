@@ -500,3 +500,6 @@ button.badge { border: 0; font: inherit; }
   .set-menu button { width: auto; background: var(--rose-50, #fdf1f5); }
 }
 .sg-toggle .sg-pull { margin-inline-start: auto; background: var(--rose-50); border-style: dashed; }
+.att-cell.partial { background: #eef6e9; color: #5b7d3a; border-color: #cfe0bf; }
+.att-cell.followup { background: #f3f0f2; color: var(--grey-pink); border-color: var(--grey-pink-light); }
+.att-cell:disabled:not(.locked) { cursor: default; opacity: 1; }
