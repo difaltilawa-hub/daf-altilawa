@@ -1,5 +1,6 @@
 // صفحة مجموعة المشرفة: المتابعة اليومية بالرموز + التقارير (الأسبوعي، الغيابات، نهاية الدورة، اليومي، الناقص) + الإعداد
-import { sb, run, rpc, fetchAll, canEdit, isSupervisor, getFieldOptions, getSettings } from '../db.js';
+import { sb, run, rpc, fetchAll, canEdit, isAdmin, isSupervisor, getFieldOptions, getSettings, invalidate } from '../db.js';
+import { RS_KEY, rsMerge, sameActivity } from '../supreport.js';
 import { optionChip } from './teacher.js';
 import { esc, modal, toast, toastError, confirmDialog, arCompare, emptyState, debounce, participationBadge } from '../ui.js';
 import { icon } from '../icons.js';
@@ -10,13 +11,7 @@ const toAr = n => String(n).replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[d]);
 const ordName = n => ORD[n - 1] || 'رقم ' + toAr(n);
 const stripNum = s => String(s).replace(/^[\s]*[\d٠-٩]+[\s]*[.\-)ـ:،]?[\s]*/, '').replace(/\s+/g, ' ').trim();
 const MEANINGS = { normal: 'عادي', absence: 'يُحسب غيابًا', incomplete: 'إنجاز ناقص' };
-// نصوص التقرير الأسبوعي الافتراضية (تُعدَّل من الإعداد ← إعدادات التقرير الأسبوعي)
-const RS_DEFAULT = {
-  title: '*تقرير الأسبوع {الأسبوع}✨:*', intro: '', row: '{الرقم}. {الاسم} : {الرموز}', footer: '',
-  empty_slot: '—', followup: '▫️', first_meeting: '', ar_digits: false,
-  exc_title: '*{اسم التميز} {رمز التميز}✨:*\n> للأسبوع {الأسبوع} {رمز التميز}', exc_empty: 'لا توجد طالبات متميزات هذا الأسبوع',
-  legend_title: '*رموز الدورة:*', followup_label: 'غياب تابع', act_title: '*{الفعالية} 💐{رمز الفعالية}*', act_empty: 'لا توجد طالبات مفعّلة لهذه الفعالية',
-};
+const stripStars = t => String(t).replace(/[*_~>]/g, '').trim();
 const fill = (tpl, vars) => String(tpl ?? '').replace(/\{([^{}]+)\}/g, (m, k) => k in vars ? vars[k] : m);
 const TABS = [['track', '📋 المتابعة'], ['weekly', '📊 التقرير الأسبوعي'], ['absence', '🚫 الغيابات'], ['final', '🏁 نهاية الدورة'], ['setup', '⚙️ الإعداد']];
 
@@ -39,12 +34,16 @@ export async function render(el, { id, query }) {
   if (query.tab) nav.tab = query.tab;
   const saveNav = () => localStorage.setItem(LS, JSON.stringify(nav));
 
-  let G, courseName = '', syms = [], students = [], marks = [], acts = [], tps = [], pss = [], fopts = [], fieldNames = ['القائمة 1', 'القائمة 2'];
+  let G, GS = {}, courseName = '', syms = [], students = [], marks = [], acts = [], tps = [], pss = [], fopts = [], fieldNames = ['القائمة 1', 'القائمة 2'];
   let markMap, actMap, psBySt, stById, symById;
-  const T = () => syms.filter(s => s.kind === 'tilawa'), B = () => syms.filter(s => s.kind === 'bataqa'), A = () => syms.filter(s => s.kind === 'activity');
-  const C = () => syms.find(s => s.kind === 'challenge') || null; // رمز التحدي
-  const chlOn = () => !!(G.challenge_enabled && C());
-  const rs = () => Object.assign({}, RS_DEFAULT, G.report_settings || {});
+  // الرموز الموحدة من «إعدادات الإدارة» (الرموز القديمة غير الموحدة تبقى لعرض ما سُجّل بها فقط)
+  const live = () => syms.some(s => s.master_id) ? syms.filter(s => s.master_id) : syms;
+  const T = () => live().filter(s => s.kind === 'tilawa'), B = () => live().filter(s => s.kind === 'bataqa'), A = () => live().filter(s => s.kind === 'activity');
+  const C = () => live().find(s => s.kind === 'challenge') || null; // رمز التحدي
+  const chlWeeks = () => (G.challenge_weeks || []).filter(n => n >= 1 && n <= (G.total_weeks || 1));
+  // التحدي مفعّل في هذا الأسبوع؟ (بدون تحديد أسابيع = كل الأسابيع)
+  const chlOn = w => !!(G.challenge_enabled && C()) && (w == null || !chlWeeks().length || chlWeeks().includes(w));
+  const rs = () => rsMerge(GS); // إعدادات التقرير العامة لكل المجموعات
 
   async function load() {
     const rows = await run(sb.from('sup_groups').select('*').eq('id', id));
@@ -53,6 +52,8 @@ export async function render(el, { id, query }) {
     [syms, students, marks, acts] = await Promise.all(['sup_symbols', 'sup_students', 'sup_marks', 'sup_activity_marks'].map(q));
     if (G.course_id) courseName = isSupervisor() ? ((await rpc('sup_my_groups')).find(x => x.id === id)?.course_name || '')
       : (await run(sb.from('courses').select('name').eq('id', G.course_id)))[0]?.name || '';
+    invalidate('settings');
+    try { GS = (await getSettings())[RS_KEY] || {}; } catch { GS = {}; }
     await loadTeacher();
     build();
   }
@@ -99,8 +100,8 @@ export async function render(el, { id, query }) {
   });
   // إنجاز التحدي في الأسبوع (في يوم التحدي المحدد)
   const chlDone = (w, sid) => { for (let d = 1; d <= 7; d++) if (markMap.has(`${sid}|${w}|${d}|chl`)) return true; return false; };
-  // التميز: إذا كان التحدي مفعّلًا فمن تنجزه تأخذ التميز ومن لا تنجزه يسقط عنها (أو يلزم معه أعلى رمز حسب الإعداد)
-  const isExcellent = (w, sid) => !chlOn() ? allTop(w, sid) : G.excellence_rule === 'both' ? allTop(w, sid) && chlDone(w, sid) : chlDone(w, sid);
+  // التميز: أعلى رمز في كل اللقاءات، وفي أسابيع التحدي يلزم معه إنجاز التحدي (من لا تنجزه يسقط عنها التميز حتى لو أنجزت المطلوب)
+  const isExcellent = (w, sid) => allTop(w, sid) && (!chlOn(w) || chlDone(w, sid));
 
   async function setAct(sid, aid, w, on) {
     const row = await run(sb.from('sup_activity_marks').upsert({ group_id: id, sup_student_id: sid, activity_id: aid, week_no: w, is_on: on }, { onConflict: 'sup_student_id,activity_id,week_no' }).select().single());
@@ -159,17 +160,18 @@ export async function render(el, { id, query }) {
       <div class="sg-row-top"><span class="sg-name"><span class="sg-idx">${idx}</span>${esc(s.full_name)}${s.seat_flag ? ' 🪑' : ''}${dup ? ` <span class="badge warn" title="${esc(ps.map(periodLabel).join(' + '))}">⚠ في أكثر من فترة</span>` : ''}${s.student_id ? '' : ' <span class="badge grey">غير مربوطة بسجل الدورة</span>'}</span>
         <span class="sg-acts">${A().map(a => `<button class="sg-btn act ${actVal(w, sid, a.id) ? 'sel' : ''}" data-act="${a.id}" title="${esc(a.label)}" ${ro ? 'disabled' : ''}>${esc(a.emoji)}</button>`).join('')}</span></div>
       ${tInfo ? `<div class="sg-tline">${tInfo}</div>` : ''}
-      <div class="sg-opts"><span class="sg-k">تلاوة</span>${first ? '<span class="sg-btn ghost">🆕 أول لقاء مع المعلمة — بدون رمز</span>' : ''}${btns(lqaList, 'lqa')}</div>${G.challenge_kind === 'lqa' ? chlRow(sid, w, d) : ''}
-      <div class="sg-opts"><span class="sg-k">بطاقة</span>${followup(w, d, sid) ? '<span class="sg-btn ghost">▫️ غياب تابع</span>' : btns(B(), 'btq')}</div>${G.challenge_kind !== 'lqa' ? chlRow(sid, w, d) : ''}</div>`;
+      <div class="sg-opts"><span class="sg-k">تلاوة</span>${first ? '<span class="sg-btn ghost">🆕 أول لقاء مع المعلمة — بدون رمز</span>' : ''}${btns(lqaList, 'lqa')}</div>
+      <div class="sg-opts"><span class="sg-k">بطاقة</span>${followup(w, d, sid) ? '<span class="sg-btn ghost">▫️ غياب تابع</span>' : btns(B(), 'btq') + chlBtn(sid, w, d)}</div></div>`;
   }
-  function chlRow(sid, w, d) {
-    if (!chlOn() || d !== G.challenge_day) return '';
+  // زر «أنجزت التحدي» ضمن رموز إنجاز البطاقة في يوم التحدي من أسابيع التحدي
+  function chlBtn(sid, w, d) {
+    if (!chlOn(w) || d !== G.challenge_day) return '';
     const c = C(), done = markMap.has(`${sid}|${w}|${d}|chl`);
-    return `<div class="sg-opts sg-chl"><span class="sg-k">التحدي</span><button class="sg-btn ${done ? 'sel' : ''}" data-sym="${c.id}" data-kind="chl" ${ro ? 'disabled' : ''}>${esc(c.emoji)} ${esc(c.label)}</button>${done ? '' : '<small class="muted">لم تُسجَّل — يسقط التميز</small>'}</div>`;
+    return `<button class="sg-btn sg-chlbtn ${done ? 'sel' : ''}" data-sym="${c.id}" data-kind="chl" ${ro ? 'disabled' : ''}>${esc(c.emoji)} ${esc(c.label)}</button>${done ? '' : '<small class="muted">بدون التحدي يسقط التميز</small>'}`;
   }
   function drawTrack() {
     const P = pane();
-    if (!T().length || !B().length) { P.innerHTML = emptyState('لا توجد رموز تقييم بعد — أضيفيها من تبويب ⚙️ الإعداد ← الرموز', 'star'); return; }
+    if (!T().length || !B().length) { P.innerHTML = emptyState('لا توجد رموز تقييم بعد — تضيفها الإدارة من «إعدادات الإدارة» ← الرموز', 'star'); return; }
     let head = `<div class="sg-toggle"><button data-view="periods" class="${nav.view === 'periods' ? 'active' : ''}">حسب المعلمة والفترة</button><button data-view="card" class="${nav.view === 'card' ? 'active' : ''}">عرض بطاقة (كل الطالبات)</button></div>`;
     let ids = [];
     if (nav.view === 'periods') {
@@ -207,20 +209,30 @@ export async function render(el, { id, query }) {
         if (k.kind === 'btq' && followup(w, k.d, s.id)) { slots.push(S.followup); continue; }
         const v = val(w, k.kind, k.d, s.id); slots.push(v && v.is_basic !== false ? v.emoji : S.empty_slot);
       }
-      if (chlOn() && C().is_basic !== false && chlDone(w, s.id)) slots.push(C().emoji);
+      if (chlOn(w) && C().is_basic !== false && chlDone(w, s.id)) slots.push(C().emoji);
       if (isExcellent(w, s.id)) { slots.push(G.excellence_emoji); exc.push(s.full_name); }
       return fill(S.row, { ...base, 'الرقم': num(i + 1), 'الاسم': s.full_name, 'الرموز': slots.join(' ') });
     });
-    const general = [fill(S.title, base), S.intro ? fill(S.intro, base) : null, '', ...rowsT, S.footer ? '\n' + fill(S.footer, base) : null].filter(x => x !== null).join('\n') + '\n';
+    const general = [fill(S.title, base), '', ...rowsT].join('\n') + '\n';
     const excT = fill(S.exc_title, base) + '\n\n' + (exc.length ? exc.map((n, i) => `${num(i + 1)}. ${n}`).join('\n') : S.exc_empty) + '\n';
     const symT = fill(S.legend_title, base) + '\n\n' + [...T(), ...B()].filter(s => s.is_basic !== false).map(s => `${s.emoji} : ${s.label}`).join('\n') + `\n${S.followup} : ${S.followup_label}`
-      + (S.first_meeting ? `\n${S.first_meeting} : أول لقاء مع المعلمة` : '') + (chlOn() && C().is_basic !== false ? `\n${C().emoji} : ${C().label}` : '') + `\n${G.excellence_emoji} : ${G.excellence_label}`;
-    const actBoxes = A().filter(a => a.is_basic !== false).map(a => {
-      const names = R.filter(s => actVal(w, s.id, a.id)).map(s => s.full_name);
-      return outBox(a.label, fill(S.act_title, { ...base, 'الفعالية': a.label, 'رمز الفعالية': a.emoji }) + '\n\n' + (names.length ? names.map((n, i) => `${toAr(i + 1)}. ${n}`).join('\n') : S.act_empty), 100);
+      + (S.first_meeting ? `\n${S.first_meeting} : أول لقاء مع المعلمة` : '') + (chlOn(w) && C().is_basic !== false ? `\n${C().emoji} : ${C().label}` : '') + `\n${G.excellence_emoji} : ${G.excellence_label}`;
+    const namesOf = a => R.filter(s => actVal(w, s.id, a.id)).map(s => s.full_name);
+    const list = (names, empty) => names.length ? names.map((n, i) => `${num(i + 1)}. ${n}`).join('\n') : empty;
+    // التقارير الإضافية (من صفحة إعدادات التقرير): كل تقرير مربوط برمز فعالية
+    const extra = (S.extra || []).filter(x => x && x.activity);
+    const linked = new Set();
+    const extraBoxes = extra.map(x => {
+      const a = A().find(s => sameActivity(s, x.activity));
+      if (!a) return outBox(x.title ? stripStars(x.title) : x.activity, `(لا توجد في هذه المجموعة فعالية باسم «${x.activity}»)`, 60);
+      linked.add(a.id);
+      const t = fill(x.title || '', { ...base, 'الفعالية': a.label, 'رمز الفعالية': a.emoji });
+      return outBox('📌 ' + (stripStars(t).split('\n')[0] || a.label), (t ? t + '\n\n' : '') + list(namesOf(a), x.empty || S.act_empty), 110);
     }).join('');
-    pane().innerHTML = `<div class="muted" style="margin-bottom:.6rem">تقرير الأسبوع ${wName} — يتحدّث تلقائيًا حسب الأسبوع المختار. لتعديل المقدمة والعناوين والإيموجي: ⚙️ الإعداد ← إعدادات التقرير الأسبوعي. (القائمة 2 وملاحظات المعلمة لا تدخل في التقرير.)</div>
-      ${outBox('📋 التقرير الأسبوعي', general, 200)}${outBox('المتميزات', excT, 110)}${outBox('رموز الدورة', symT, 150)}${actBoxes}`;
+    // قوائم الفعاليات الأخرى: الأسماء فقط بدون عنوان
+    const actBoxes = A().filter(a => a.is_basic !== false && !linked.has(a.id)).map(a => outBox(`${a.emoji} ${a.label}`, list(namesOf(a), S.act_empty), 90)).join('');
+    pane().innerHTML = `<div class="muted" style="margin-bottom:.6rem">تقرير الأسبوع ${wName} — يتحدّث تلقائيًا حسب الأسبوع المختار. العناوين والإيموجي والتقارير الإضافية تُعدَّل من صفحة «إعدادات الإدارة» (للمديرة والمشرفة العامة) وتُطبَّق على كل المجموعات. (القائمة 2 وملاحظات المعلمة لا تدخل في التقرير.)</div>
+      ${outBox('📋 التقرير الأسبوعي', general, 200)}${outBox('المتميزات', excT, 110)}${outBox('رموز الدورة', symT, 150)}${extraBoxes}${actBoxes}`;
   }
 
   // ------------------------------------------------ الغيابات
@@ -310,21 +322,9 @@ export async function render(el, { id, query }) {
   }
 
   // ------------------------------------------------ الإعداد
-  function symRows(kind, basic) {
-    const list = syms.filter(s => s.kind === kind && (s.is_basic !== false) === basic);
-    return list.map((s, i) => `<div class="sg-sym" data-symrow="${s.id}">
-      <input class="sg-emoji" data-f="emoji" value="${esc(s.emoji)}" maxlength="8" aria-label="الرمز" ${ro ? 'disabled' : ''}>
-      <input data-f="label" value="${esc(s.label)}" maxlength="60" aria-label="الدلالة" ${ro ? 'disabled' : ''}>
-      ${kind === 'tilawa' ? `<select data-f="linked_option_id" title="ربط بخيار القائمة 1 لدى المعلمة" ${ro ? 'disabled' : ''}><option value="">— بدون ربط بالمعلمة —</option>${fopts.filter(o => o.field_no === 1).map(o => `<option value="${o.id}" ${s.linked_option_id === o.id ? 'selected' : ''}>👩‍🏫 ${esc(o.label)}</option>`).join('')}</select>` : ''}
-      ${kind === 'activity' ? ''
-        : `<select data-f="meaning" ${ro ? 'disabled' : ''}>${Object.entries(MEANINGS).map(([k, l]) => `<option value="${k}" ${s.meaning === k ? 'selected' : ''}>${l}</option>`).join('')}</select>`}
-      ${ro ? '' : `<button class="btn sm ghost" data-up ${i ? '' : 'disabled'} title="تقديم">↑</button><button class="btn sm ghost" data-move title="${basic ? 'نقل إلى غير الأساسية' : 'نقل إلى الأساسية'}">${basic ? '⬇ غير أساسي' : '⬆ أساسي'}</button><button class="btn sm danger" data-symdel title="حذف">${icon('trash')}</button>`}</div>`).join('') || '<div class="muted">لا توجد رموز</div>';
-  }
   function drawSetup() {
     const R = roster();
-    const S = rs(), unlinked = R.filter(x => !x.student_id).length;
-    const rsField = (k, label, hint = '', area = false) => `<div class="field"><label>${label}</label>${hint ? `<div class="muted" style="font-size:.8rem">${hint}</div>` : ''}
-      ${area ? `<textarea data-rs="${k}" rows="2" ${ro ? 'disabled' : ''}>${esc(S[k])}</textarea>` : `<input data-rs="${k}" value="${esc(S[k])}" ${ro ? 'disabled' : ''}>`}</div>`;
+    const unlinked = R.filter(x => !x.student_id).length;
     pane().innerHTML = `
       <div class="grid-2">
         <div class="card"><div class="card-head"><h2>الطالبات (${R.length})</h2>${!ro && G.course_id ? `<button class="btn sm" id="pick">${icon('users')} اختيار الطالبات من الدورة</button>` : ''}</div>
@@ -340,45 +340,14 @@ export async function render(el, { id, query }) {
           <div class="field"><label>عدد لقاءات (أيام) كل أسبوع</label><input type="number" min="1" max="7" data-g="sessions_per_week" value="${G.sessions_per_week}" ${ro ? 'disabled' : ''}></div>
           <div class="muted" style="font-size:.85rem">كل يوم فيه «لقاء تلاوة» يتبعه «إنجاز بطاقة». اللقاء الأول لدى المعلمة = اليوم الأول، واللقاء الثاني = اليوم الثاني. أول لقاء تحضره الطالبة لا يكون له رمز، وما قبله يُسجَّل غيابًا.</div></div>
       </div>
-      <div class="card" style="margin-top:1.2rem"><div class="card-head"><h2>📊 إعدادات التقرير الأسبوعي</h2>
-        ${ro ? '' : `<div><button class="btn sm ghost" id="rs-reset">استعادة الافتراضي</button>${canEdit() ? ' <button class="btn sm secondary" id="rs-all">تطبيق على كل المجموعات</button>' : ''}</div>`}</div>
-        <div class="muted" style="margin-bottom:.6rem">عدّلي النصوص كما تحبين. يمكن استخدام: {الأسبوع} {رقم الأسبوع} {المجموعة} {الدورة} {اسم التميز} {رمز التميز}، وفي سطر الطالبة: {الرقم} {الاسم} {الرموز}. يُحفظ عند الخروج من الخانة.</div>
-        <div class="grid-2" style="gap:.2rem 1.2rem">
-          ${rsField('title', 'عنوان التقرير')}${rsField('intro', 'مقدمة (تظهر تحت العنوان)', 'اتركيها فارغة إن لم تحتاجيها', true)}
-          ${rsField('row', 'سطر كل طالبة')}${rsField('footer', 'خاتمة التقرير', 'اختياري', true)}
-          ${rsField('empty_slot', 'رمز اللقاء الفارغ')}${rsField('followup', 'رمز الغياب التابع')}
-          ${rsField('followup_label', 'اسم الغياب التابع في «رموز الدورة»')}${rsField('first_meeting', 'رمز أول لقاء مع المعلمة', 'اتركيه فارغًا ليُحذف من سطر الطالبة')}
-          ${rsField('exc_title', 'عنوان المتميزات', '', true)}${rsField('exc_empty', 'نص عند عدم وجود متميزات')}
-          ${rsField('legend_title', 'عنوان «رموز الدورة»')}${rsField('act_title', 'عنوان قائمة كل فعالية', 'يمكن استخدام {الفعالية} {رمز الفعالية}')}
-          <div class="field"><label><input type="checkbox" data-rs="ar_digits" ${S.ar_digits ? 'checked' : ''} ${ro ? 'disabled' : ''}> ترقيم الطالبات بالأرقام العربية (١، ٢، ٣)</label></div>
-        </div></div>
-      <div class="card sg-basic" style="margin-top:1.2rem"><h2>⭐ الرموز الأساسية <small class="muted">(تدخل في التقرير)</small></h2>
-        <div class="alert" style="margin-bottom:.6rem">👩‍🏫 يمكنك ربط كل رمز من رموز لقاء التلاوة بخيار من القائمة المنسدلة 1 لدى المعلمات: عندما تختار المعلمة هذا الخيار يظهر الرمز تلقائيًا هنا وفي التقرير (اللقاء الأول = اليوم الأول، واللقاء الثاني = اليوم الثاني، في الأسبوع الحالي للدورة حسب تاريخ بدايتها).</div>
-        <div class="muted" style="margin-bottom:.6rem">تظهر في التقرير الأسبوعي وفي «رموز الدورة». أول رمز أساسي في كل قائمة هو أعلى تقييم (يُستخدم للتميز). اختاري «يُحسب غيابًا» لرموز الغياب، و«إنجاز ناقص» لرمز الإنجاز غير المكتمل.</div>
+      <div class="alert" style="margin-top:1.2rem">📊 نصوص التقرير الأسبوعي والتقارير الإضافية واحدة لكل المجموعات، وتُعدَّل من صفحة ${isAdmin() ? '<a href="#/admin-setup?tab=report">إعدادات الإدارة ← التقرير الأسبوعي</a>' : '«إعدادات الإدارة» لدى المشرفة العامة'}.</div>
+      <div class="card sg-legend" style="margin-top:1.2rem"><div class="card-head"><h2>⭐ الرموز والتميز والتحدي</h2>${isAdmin() ? '<a class="btn sm secondary" href="#/admin-setup?tab=symbols">🔒 تعديلها من إعدادات الإدارة</a>' : ''}</div>
+        <div class="muted" style="margin-bottom:.6rem">الرموز موحدة لكل المجموعات وتحددها الإدارة (المديرة والمشرفة العامة)، وهنا للاطلاع فقط.</div>
         <div class="grid-2">
-          <div><h3>رموز لقاء التلاوة</h3><div data-kindlist="tilawa">${symRows('tilawa', true)}</div>${ro ? '' : '<button class="btn sm secondary" data-addsym="tilawa" data-basic="1">+ إضافة رمز</button>'}</div>
-          <div><h3>رموز إنجاز البطاقة</h3><div data-kindlist="bataqa">${symRows('bataqa', true)}</div>${ro ? '' : '<button class="btn sm secondary" data-addsym="bataqa" data-basic="1">+ إضافة رمز</button>'}</div>
-          <div><h3>رموز الفعاليات</h3><div class="muted" style="font-size:.85rem">تظهر بجانب اسم الطالبة وتستمر للأسابيع التالية حتى تُلغى، ولها قائمة في التقرير الأسبوعي. أي غياب يلغيها لذلك الأسبوع.</div><div data-kindlist="activity">${symRows('activity', true)}</div>${ro ? '' : '<button class="btn sm secondary" data-addsym="activity" data-basic="1">+ إضافة فعالية</button>'}</div>
-          <div><h3>رمز التميز</h3><div class="muted" style="font-size:.85rem">يظهر أمام اسم الطالبة في التقرير الأسبوعي إذا حصلت على أعلى رمز في كل لقاءات الأسبوع${chlOn() ? ' (وحاليًا حسب التحدي)' : ''}.</div>
-            <div class="sg-sym"><input class="sg-emoji" data-g="excellence_emoji" value="${esc(G.excellence_emoji)}" maxlength="8" ${ro ? 'disabled' : ''}><input data-g="excellence_label" value="${esc(G.excellence_label)}" maxlength="60" ${ro ? 'disabled' : ''}></div></div>
-        </div>
-        ${C() ? `<div class="sg-chl-box"><h3>🏆 رمز التحدي</h3>
-          <label class="sg-switch"><input type="checkbox" data-g="challenge_enabled" ${G.challenge_enabled ? 'checked' : ''} ${ro ? 'disabled' : ''}> <b>تفعيل التحدي</b></label>
-          <div class="sg-sym" data-symrow="${C().id}"><input class="sg-emoji" data-f="emoji" value="${esc(C().emoji)}" maxlength="8" ${ro ? 'disabled' : ''}><input data-f="label" value="${esc(C().label)}" maxlength="60" ${ro ? 'disabled' : ''}></div>
-          <div class="sg-sym"><label>يظهر في:</label><select data-g="challenge_day" ${ro ? 'disabled' : ''}>${Array.from({ length: spw() }, (_, i) => `<option value="${i + 1}" ${G.challenge_day === i + 1 ? 'selected' : ''}>اليوم ${ordName(i + 1)}</option>`).join('')}${G.challenge_day > spw() ? `<option selected value="${G.challenge_day}">اليوم ${ordName(G.challenge_day)} (غير موجود)</option>` : ''}</select>
-            <select data-g="challenge_kind" ${ro ? 'disabled' : ''}><option value="lqa" ${G.challenge_kind === 'lqa' ? 'selected' : ''}>مع لقاء التلاوة</option><option value="btq" ${G.challenge_kind === 'btq' ? 'selected' : ''}>مع إنجاز البطاقة (التقييم)</option></select></div>
-          <div class="field" style="margin:.4rem 0 0"><label>التميز عند تفعيل التحدي</label><select data-g="excellence_rule" ${ro ? 'disabled' : ''}>
-            <option value="challenge" ${G.excellence_rule !== 'both' ? 'selected' : ''}>من تنجز التحدي تأخذ التميز، ومن لا تنجزه يسقط عنها</option>
-            <option value="both" ${G.excellence_rule === 'both' ? 'selected' : ''}>يلزم أعلى رمز في كل اللقاءات + إنجاز التحدي</option></select></div>
-          <div class="muted" style="font-size:.85rem">عند التفعيل يظهر زر «${esc(C().label)}» لكل طالبة في اليوم المحدد من كل أسبوع.</div></div>` : ''}
-      </div>
-      <div class="card sg-nonbasic" style="margin-top:1.2rem"><h2>الرموز غير الأساسية <small class="muted">(للمتابعة فقط، لا تظهر في التقرير)</small></h2>
-        <div class="muted" style="margin-bottom:.6rem">تظهر في صفحة المتابعة بإطار منقّط، ولا تظهر في التقرير الأسبوعي ولا في «رموز الدورة» (يظهر مكانها «—»). رموز الغياب منها تبقى محسوبة في تقرير الغيابات.</div>
-        <div class="grid-2">
-          <div><h3>لقاء التلاوة</h3><div data-kindlist-nb="tilawa">${symRows('tilawa', false)}</div>${ro ? '' : '<button class="btn sm secondary" data-addsym="tilawa" data-basic="0">+ إضافة رمز</button>'}</div>
-          <div><h3>إنجاز البطاقة</h3><div data-kindlist-nb="bataqa">${symRows('bataqa', false)}</div>${ro ? '' : '<button class="btn sm secondary" data-addsym="bataqa" data-basic="0">+ إضافة رمز</button>'}</div>
-          <div><h3>الفعاليات</h3><div data-kindlist-nb="activity">${symRows('activity', false)}</div>${ro ? '' : '<button class="btn sm secondary" data-addsym="activity" data-basic="0">+ إضافة فعالية</button>'}</div>
-        </div></div>`;
+          ${[['tilawa', 'لقاء التلاوة'], ['bataqa', 'إنجاز البطاقة'], ['activity', 'الفعاليات']].map(([k, l]) => `<div><h3>${l}</h3><div class="sg-legend-list">${live().filter(x => x.kind === k).map(x => `<span class="sg-btn ${x.is_basic === false ? 'nb' : ''}" data-legend="${x.id}">${esc(x.emoji)} ${esc(x.label)}</span>`).join('') || '<span class="muted">لا توجد</span>'}</div></div>`).join('')}
+          <div><h3>التميز والتحدي</h3><div class="sg-legend-list"><span class="sg-btn">${esc(G.excellence_emoji)} ${esc(G.excellence_label)}</span>${C() ? `<span class="sg-btn">${esc(C().emoji)} ${esc(C().label)}</span>` : ''}</div>
+            <div class="muted" style="font-size:.85rem;margin-top:.4rem">${chlOn() ? `التحدي مفعّل في اليوم ${ordName(G.challenge_day)} من ${chlWeeks().length ? 'الأسابيع: ' + chlWeeks().join('، ') : 'كل الأسابيع'}، ومن لا تنجزه يسقط عنها التميز.` : 'التحدي غير مفعّل لهذه المجموعة.'}</div></div>
+        </div>        </div></div>`;
   }
 
   async function openPicker() {
@@ -493,38 +462,6 @@ export async function render(el, { id, query }) {
         if (!(await confirmDialog(`إزالة «${st.full_name}» من المجموعة${used ? ` مع ${used} رمز في متابعتها` : ''}؟`, { danger: true, confirmText: 'إزالة' }))) return;
         await run(sb.from('sup_students').delete().eq('id', st.id)); students = students.filter(x => x.id !== st.id); marks = marks.filter(m => m.sup_student_id !== st.id); build(); toast('تمت الإزالة'); return drawSetup();
       }
-      if (b.id === 'rs-reset') {
-        if (!(await confirmDialog('استعادة نصوص التقرير الافتراضية لهذه المجموعة؟'))) return;
-        await run(sb.from('sup_groups').update({ report_settings: {} }).eq('id', id)); G.report_settings = {}; toast('تمت الاستعادة'); return drawSetup();
-      }
-      if (b.id === 'rs-all') {
-        if (!(await confirmDialog('تطبيق إعدادات التقرير الأسبوعي لهذه المجموعة على كل المجموعات الأخرى؟'))) return;
-        const n = await rpc('sup_apply_report_settings', { p_from: id }); return toast(`طُبّقت على ${n} مجموعة`);
-      }
-      if (b.dataset.addsym) {
-        const kind = b.dataset.addsym, basic = b.dataset.basic !== '0'; const list = syms.filter(s => s.kind === kind);
-        syms.push(await run(sb.from('sup_symbols').insert({ group_id: id, kind, emoji: '⭐', label: kind === 'activity' ? 'فعالية جديدة' : 'رمز جديد', is_basic: basic, exclude_from_report: !basic, sort_order: (list.at(-1)?.sort_order || 0) + 1 }).select().single()));
-        build(); return drawSetup();
-      }
-      const sEl = b.closest('[data-symrow]');
-      if (sEl && b.hasAttribute('data-up')) {
-        const s = symById.get(sEl.dataset.symrow); const list = syms.filter(x => x.kind === s.kind && (x.is_basic !== false) === (s.is_basic !== false)); const i = list.indexOf(s); if (i < 1) return;
-        const a = list[i - 1]; let so = a.sort_order; if (so === s.sort_order) so = s.sort_order - 1;
-        await run(sb.from('sup_symbols').update({ sort_order: s.sort_order }).eq('id', a.id)); await run(sb.from('sup_symbols').update({ sort_order: so }).eq('id', s.id));
-        a.sort_order = s.sort_order; s.sort_order = so; build(); return drawSetup();
-      }
-      if (sEl && b.hasAttribute('data-move')) {
-        const s = symById.get(sEl.dataset.symrow); const nb = s.is_basic === false;
-        await run(sb.from('sup_symbols').update({ is_basic: nb, exclude_from_report: !nb }).eq('id', s.id)); s.is_basic = nb; s.exclude_from_report = !nb;
-        toast(nb ? 'نُقل إلى الرموز الأساسية' : 'نُقل إلى الرموز غير الأساسية'); return drawSetup();
-      }
-      if (sEl && b.hasAttribute('data-symdel')) {
-        const s = symById.get(sEl.dataset.symrow);
-        const used = s.kind === 'activity' ? acts.filter(a => a.activity_id === s.id).length : marks.filter(m => m.symbol_id === s.id).length;
-        if (!(await confirmDialog(`حذف الرمز «${s.emoji} ${s.label}»؟${used ? ` استُخدم ${used} مرة، وسيُحذف من المتابعة أيضًا.` : ''}`, { danger: true, confirmText: 'حذف', requireText: used ? 'حذف' : null }))) return;
-        await run(sb.from('sup_symbols').delete().eq('id', s.id));
-        syms = syms.filter(x => x.id !== s.id); marks = marks.filter(m => m.symbol_id !== s.id); acts = acts.filter(a => a.activity_id !== s.id); build(); toast('تم الحذف'); return drawSetup();
-      }
       if (b.id === 'link') { b.disabled = true; return await linkStudents(); }
       if (b.dataset.info) { e.preventDefault(); return await openStudentInfo(b.dataset.info); }
     } catch (err) { toastError(err); try { await load(); drawPane(); } catch {} }
@@ -533,24 +470,12 @@ export async function render(el, { id, query }) {
   root.addEventListener('change', async e => {
     const t = e.target;
     try {
-      if (t.dataset.rs) {
-        const next = { ...(G.report_settings || {}), [t.dataset.rs]: t.type === 'checkbox' ? t.checked : t.value };
-        await run(sb.from('sup_groups').update({ report_settings: next }).eq('id', id)); G.report_settings = next; return toast('تم الحفظ');
-      }
       if (t.closest('[data-seat]')) { const sid = t.closest('[data-seat]').dataset.seat; await run(sb.from('sup_students').update({ seat_flag: t.checked }).eq('id', sid)); stById.get(sid).seat_flag = t.checked; return toast('تم الحفظ'); }
-      const sEl = t.closest('[data-symrow]');
-      if (sEl && t.dataset.f) {
-        let v = t.type === 'checkbox' ? t.checked : t.value.trim(); if (t.dataset.f === 'linked_option_id' && !v) v = null;
-        if (v === '' && t.dataset.f === 'emoji') return toast('الرمز لا يكون فارغًا', 'warn');
-        await run(sb.from('sup_symbols').update({ [t.dataset.f]: v }).eq('id', sEl.dataset.symrow)); symById.get(sEl.dataset.symrow)[t.dataset.f] = v; return toast('تم الحفظ');
-      }
       if (t.dataset.g) {
         let v = t.type === 'checkbox' ? t.checked : t.value.trim();
-        if (t.dataset.g === 'challenge_day') v = +v;
         if (t.type === 'number') { v = parseInt(String(v).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)), 10); if (!(v >= +t.min && v <= +t.max)) return toast(`أدخلي رقمًا بين ${t.min} و${t.max}`, 'warn'); }
         await run(sb.from('sup_groups').update({ [t.dataset.g]: v }).eq('id', id)); G[t.dataset.g] = v; toast('تم الحفظ');
         if (t.type === 'number') draw();
-        else if (t.dataset.g.startsWith('challenge') || t.dataset.g === 'excellence_rule') drawSetup();
       }
     } catch (err) { toastError(err); }
   });

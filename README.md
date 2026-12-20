@@ -42,6 +42,8 @@ supabase/004_supervisors.sql قسم المشرفات والمتابعة اليو
 supabase/005_supervisors_challenge.sql الرموز الأساسية وغير الأساسية + رمز التحدي
 supabase/006_roles.sql صلاحية «مشرفة عامة» وتوسيع صلاحية «مشرفة»
 supabase/007_supervisors_course_students.sql اختيار طالبات المشرفة من الدورة + ربط رموز التلاوة بالمعلمة + إعدادات التقرير
+supabase/008_report_settings_challenge.sql إعدادات التقرير الأسبوعي العامة + تقارير الفعاليات + أسابيع التحدي
+supabase/009_admin_symbols.sql صفحة إعدادات الإدارة: رموز موحدة + التميز والتحدي + قوائم المعلمات (للإدارة فقط)
 supabase/schema.sql      الجداول والعلاقات والفهارس والدوال وسياسات RLS والإعدادات الأولية
 docs/                    أدلة الإعداد والنشر وتقرير الاختبار
 tests/db_scenarios.sql   اختبار سيناريوهات قاعدة البيانات

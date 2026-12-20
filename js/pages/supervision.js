@@ -24,7 +24,7 @@ export async function openGroupForm(g, groups, onSaved) {
       <div class="field"><label>المشرفات المسؤولات عن المجموعة</label>
         ${sups.length ? `<div style="display:flex;flex-wrap:wrap;gap:.4rem .9rem">${sups.map(u => `<label style="font-weight:500"><input type="checkbox" data-member value="${u.id}" ${mine.has(u.id) ? 'checked' : ''}> ${esc(u.full_name || u.email)}${u.is_active ? '' : ' <small class="muted">(غير مفعّل)</small>'}</label>`).join('')}</div>`
           : '<div class="alert">لا توجد حسابات مشرفات بعد. أنشئي الحساب من Supabase ثم اجعلي صلاحيته «مشرفة» من الإعدادات ← الحساب والصلاحيات.</div>'}</div>
-      ${!g && others.length ? `<div class="field"><label>نسخ الرموز والإعدادات وأسماء المعلمات من مجموعة سابقة (اختياري)</label><select name="copy_from">${options(others, '', { empty: '— لا، ابدئي بالرموز الافتراضية —' })}</select></div>` : ''}
+      ${!g && others.length ? `<div class="field"><label>نسخ الإعدادات (عدد الأسابيع واللقاءات وقالب التقرير اليومي) من مجموعة سابقة (اختياري)</label><select name="copy_from">${options(others, '', { empty: '— لا —' })}</select></div>` : ''}
       <div class="field"><label>ملاحظات</label><textarea name="notes" maxlength="1000">${esc(g?.notes)}</textarea></div>`,
     onSubmit: async (d, form) => {
       const payload = { name: d.name.trim(), course_id: d.course_id || null, total_weeks: +d.total_weeks, sessions_per_week: +d.sessions_per_week, notes: d.notes.trim() || null };
@@ -51,7 +51,7 @@ export async function render(el) {
       return;
     }
     el.innerHTML = `<div class="page-head"><div><h1>المشرفات والمتابعة</h1><div class="sub">لكل مشرفة مجموعة فيها طالباتها ومتابعتهن اليومية بالرموز والتقارير. المشرفة ترى مجموعاتها وطالباتها، وصفحات المعلمات للاطلاع فقط. المشرفة العامة لها كل الصلاحيات.</div></div>
-        <div class="actions">${canEdit() ? `<button class="btn" id="add">${icon('plus')} إضافة مجموعة</button>` : ''}</div></div>
+        <div class="actions">${isAdmin() ? '<a class="btn secondary" href="#/admin-setup">🔒 إعدادات الإدارة (الرموز والتقرير)</a>' : ''}${canEdit() ? `<button class="btn" id="add">${icon('plus')} إضافة مجموعة</button>` : ''}</div></div>
       <div class="card"><div class="table-wrap"><table>
         <thead><tr><th>المجموعة</th><th>الدورة</th><th>المشرفات</th><th class="num">الطالبات</th><th class="num">الأسابيع × اللقاءات</th><th>الحالة</th><th></th></tr></thead>
         <tbody>${groups.length ? groups.map(g => `<tr data-id="${g.id}" ${g.is_active ? '' : 'style="opacity:.6"'}>

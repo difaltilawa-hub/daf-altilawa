@@ -18,6 +18,8 @@ const routes = {
   teacher: () => import('./pages/teacher.js'),
   supervision: () => import('./pages/supervision.js'),
   sgroup: () => import('./pages/sgroup.js'),
+  'admin-setup': () => import('./pages/admin-setup.js'),
+  'report-settings': () => import('./pages/admin-setup.js'),
   reports: () => import('./pages/reports.js'),
   settings: () => import('./pages/settings.js'),
 };
@@ -29,6 +31,7 @@ const NAV = [
   ['import', 'upload', 'استيراد القوائم'],
   ['teachers', 'user', 'المعلمات'],
   ['supervision', 'flower', 'المشرفات والمتابعة'],
+  ['admin-setup', 'lock', 'إعدادات الإدارة', 'admin'],
   ['attendance', 'checklist', 'الحضور والإنجاز'],
   ['evaluations', 'star', 'التقييم والمناهج'],
   ['juz', 'book', 'إنجاز الأجزاء'],
@@ -39,7 +42,7 @@ const NAV = [
 ];
 
 const SUP_NAV = [['supervision', 'flower', 'مجموعاتي'], ['teachers', 'user', 'المعلمات (اطلاع)']];
-const navFor = role => role === 'supervisor' ? SUP_NAV : NAV;
+const navFor = role => role === 'supervisor' ? SUP_NAV : NAV.filter(n => !n || n[3] !== 'admin' || ['admin', 'general_supervisor'].includes(role));
 
 const brand = `<div class="brand"><div class="brand-logo">${icon('book')}</div><div><div class="brand-name">دفء التلاوة</div><div class="brand-sub">إدارة الطالبات والدورات</div></div></div>`;
 
