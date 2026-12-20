@@ -99,9 +99,10 @@ export async function render(el, { id }) {
     const body = d.querySelector('.course-body');
     const cid = e.course_id;
     // قسم المعلمات (تحديث 002) — لا يتعطل الملف إن لم يُنفَّذ التحديث بعد
-    const [fopts, sets, ps, twe] = await Promise.all([getFieldOptions().catch(() => []), getSettings(),
+    const [fopts, sets, ps, twe, rch] = await Promise.all([getFieldOptions().catch(() => []), getSettings(),
       run(sb.from('period_students').select('*, teacher_periods(name, time_text, teacher_id, teachers(full_name))').eq('student_id', id).eq('course_id', e.course_id)).catch(() => []),
-      run(sb.from('teacher_week_evals').select('*').eq('student_id', id).eq('course_id', e.course_id).order('week_no')).catch(() => [])]);
+      run(sb.from('teacher_week_evals').select('*').eq('student_id', id).eq('course_id', e.course_id).order('week_no')).catch(() => []),
+      run(sb.from('course_reached').select('reached, updated_at, teachers(full_name)').eq('student_id', id).eq('course_id', e.course_id)).catch(() => [])]);
     // صف لكل أسبوع فيه تقييم (تحديث 013)
     const psWeeks = ps.flatMap(x => { const ws = twe.filter(w => w.period_student_id === x.id); return ws.length ? ws.map(w => ({ x, w })) : [{ x, w: null }]; });
     const [lc, ev, tv, th, nt, reqs, at] = await Promise.all([
@@ -139,6 +140,8 @@ export async function render(el, { id }) {
           ${canEdit() ? `<button class="btn sm secondary" data-lvl>${icon('swap')} تغيير المستوى</button> <button class="btn sm ghost" data-st>تغيير حالة المشاركة</button>` : ''}
         </div>
         <div>
+          <div class="section-title">🏁 أين وصلت في نهاية الدورة</div>
+          ${rch[0] ? `<div class="alert ok" style="margin:0"><b>${esc(rch[0].reached)}</b> <small class="muted">${rch[0].teachers?.full_name ? '— ' + esc(rch[0].teachers.full_name) : ''} · ${fmtDate(rch[0].updated_at.slice(0, 10))}</small></div>` : '<div class="muted">لم تكتبه المعلمة بعد</div>'}
           <div class="section-title">${icon('star')} التقييم والمقرر</div>
           ${evl ? `<dl class="kv"><dt>المستوى عند التقييم</dt><dd>${esc(levelName(evl.level_id))}</dd><dt>المقرر</dt><dd>${esc(evl.curriculum || '—')}</dd>
             <dt>حالة التلاوة</dt><dd>${esc(evl.recitation_status || '—')}</dd><dt>اللحون الجلية</dt><dd>${esc(evl.clear_errors || '—')}</dd>
