@@ -1,5 +1,6 @@
 // خيارات قوائم المعلمات المنسدلة (للإدارة فقط) — تُعرض في صفحة «إعدادات الإدارة»
-import { sb, run, getSettings, getFieldOptions, invalidate } from '../db.js';
+import { sb, run, getSettings, getFieldOptions, getLevels, invalidate } from '../db.js';
+import { copyLevelIds } from './teacher.js';
 import { esc, emptyState, formModal, toast, toastError, confirmDialog } from '../ui.js';
 import { icon } from '../icons.js';
 import { TAG_COLORS } from '../constants.js';
@@ -7,7 +8,9 @@ import { TAG_COLORS } from '../constants.js';
 export async function teacherFieldsPane(p, { admin, redraw }) {
   const draw = redraw;
   invalidate('settings', 'field_options');
-  const [s, opts] = await Promise.all([getSettings(), getFieldOptions()]);
+  invalidate('levels');
+  const [s, opts, levels] = await Promise.all([getSettings(), getFieldOptions(), getLevels()]);
+  const copyLv = copyLevelIds(s, levels);
   const used = await run(sb.from('teacher_week_evals').select('m1_opt1_id, m1_opt2_id, m2_opt1_id, m2_opt2_id')).catch(() => run(sb.from('period_students').select('m1_opt1_id, m1_opt2_id, m2_opt1_id, m2_opt2_id')));
   const useCount = oid => used.filter(u => [u.m1_opt1_id, u.m1_opt2_id, u.m2_opt1_id, u.m2_opt2_id].includes(oid)).length;
   const names = { 1: s.teacher_field1_name || 'القائمة 1', 2: s.teacher_field2_name || 'القائمة 2' };
@@ -19,7 +22,11 @@ export async function teacherFieldsPane(p, { admin, redraw }) {
       ${opts.filter(o => o.field_no === n).map(o => `<tr data-id="${o.id}" ${o.is_active ? '' : 'style="opacity:.55"'}><td><span class="badge" style="background:${o.color}22;color:${o.color};border:1px solid ${o.color}55">${esc(o.label)}</span></td>
         <td class="num">${o.sort_order}</td><td class="num">${useCount(o.id)}</td><td>${o.is_active ? '<span class="badge ok">ظاهر</span>' : '<span class="badge grey">مخفي</span>'}</td>
         ${admin ? `<td style="white-space:nowrap"><button class="btn sm ghost" data-edit>${icon('edit')}</button><button class="btn sm ghost" data-toggle>${o.is_active ? 'إخفاء' : 'إظهار'}</button>${useCount(o.id) ? '' : `<button class="btn sm danger" data-del>${icon('trash')}</button>`}</td>` : ''}</tr>`).join('')
-        || `<tr><td colspan="5">${emptyState('لا توجد خيارات بعد')}</td></tr>`}</tbody></table></div></div>`).join('')}</div>`;
+        || `<tr><td colspan="5">${emptyState('لا توجد خيارات بعد')}</td></tr>`}</tbody></table></div></div>`).join('')}</div>
+    <div class="card" id="copy-card" style="margin-top:1rem"><div class="card-head"><h2>✍️ علامة النسخ</h2></div>
+      <div class="muted" style="margin-bottom:.6rem">تظهر في صفحة المعلمة في اللقاء الأول واللقاء الثاني لطالبات المستويات المحددة هنا فقط، وتضغط عليها المعلمة إذا كان على الطالبة نسخ.</div>
+      <div style="display:flex;flex-wrap:wrap;gap:.4rem 1.2rem">${levels.map(l => `<label style="display:flex;gap:.35rem;align-items:center"><input type="checkbox" data-copylv="${l.id}" ${copyLv.has(l.id) ? 'checked' : ''} ${admin ? '' : 'disabled'}> ${esc(l.name)}</label>`).join('') || '<span class="muted">لا توجد مستويات</span>'}</div>
+      ${admin ? '<button class="btn sm secondary" id="copy-save" style="margin-top:.7rem">حفظ المستويات</button>' : ''}</div>`;
   const optForm = (n, o) => formModal({
     title: o ? `تعديل الخيار: ${o.label}` : `خيار جديد — ${names[n]}`,
     fields: `<div class="field"><label>نص الخيار *</label><input name="label" required maxlength="60" value="${esc(o?.label)}"></div>
@@ -37,6 +44,10 @@ export async function teacherFieldsPane(p, { admin, redraw }) {
       if (o) await run(sb.from('teacher_field_options').update(payload).eq('id', o.id)); else await run(sb.from('teacher_field_options').insert({ ...payload, field_no: n }));
       invalidate('field_options'); toast('تم حفظ الخيار'); draw();
     },
+  });
+  p.querySelector('#copy-save')?.addEventListener('click', async () => {
+    const ids = [...p.querySelectorAll('[data-copylv]:checked')].map(i => i.dataset.copylv);
+    try { await run(sb.from('app_settings').upsert({ key: 'copy_level_ids', value: ids, description: 'المستويات التي تظهر لطالباتها علامة النسخ في صفحة المعلمة' })); invalidate('settings'); toast('تم حفظ مستويات علامة النسخ'); } catch (err) { toastError(err); }
   });
   p.querySelectorAll('[data-field]').forEach(card => {
     const n = +card.dataset.field;

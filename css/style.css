@@ -593,3 +593,10 @@ button.badge { border: 0; font: inherit; }
 .course-img-pick #ci-prev img { width: 192px; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 10px; border: 1px solid #f0dce4; }
 .pc-item > summary::before { display: none; }
 .hn-lock { font-size: .75rem; } .home-totals .stats { margin-bottom: 0; } .home-courses .stats { margin: .4rem 0; }
+
+/* علامة النسخ لطالبات المستوى الثاني (تحديث 030) */
+.tp-copy { display: block; margin-top: .3rem; width: 100%; padding: .2rem .4rem; border: 1px dashed var(--rose-300, #f0a8bd); border-radius: 8px; background: #fff; color: #9a5b6f; font: inherit; font-size: .78rem; cursor: pointer; }
+.tp-copy:hover:not(:disabled) { background: #fff4f7; }
+.tp-copy.on { border-style: solid; border-color: #d9822b; background: #fdf0e1; color: #a3540e; font-weight: 700; }
+.tp-copy:disabled { opacity: .55; cursor: not-allowed; }
+@media print { .tp-copy:not(.on) { display: none; } }

@@ -10,6 +10,14 @@ import { exportXlsx } from '../xlsx.js';
 import { openTeacherForm } from './teachers.js';
 import { avatarHtml, iconPicker } from '../imagepick.js';
 
+/** مستويات علامة النسخ: من الإعدادات، وإن لم تُحدَّد فالمستوى الذي في اسمه «الثاني» */
+export function copyLevelIds(settings, levels) {
+  const ids = settings.copy_level_ids;
+  if (Array.isArray(ids)) return new Set(ids);
+  return new Set(levels.filter(l => /الثاني|ثاني/.test(l.name) || /(^|\D)2(\D|$)/.test(l.name)).map(l => l.id));
+}
+const copyBtn = (m, on, dis) => `<button type="button" class="tp-copy ${on ? 'on' : ''}" data-copy="${m}" aria-pressed="${on}" title="${on ? 'على الطالبة نسخ — اضغطي للإلغاء' : 'اضغطي إذا كان على الطالبة نسخ'}" ${dis ? 'disabled' : ''}>✍️ ${on ? 'عليها نسخ' : 'نسخ'}</button>`;
+
 /** قائمة منسدلة ملونة حسب الخيار المختار */
 export function colorSelect(opts, selected, attrs = '', disabled = false) {
   const cur = opts.find(o => o.id === selected);
@@ -29,6 +37,8 @@ export async function render(el, { id, query }) {
   const f1 = settings.teacher_field1_name || 'القائمة 1', f2 = settings.teacher_field2_name || 'القائمة 2';
   const M = [['m1', 'اللقاء الأول'], ['m2', 'اللقاء الثاني']];
   const opts1 = allOpts.filter(o => o.field_no === 1), opts2 = allOpts.filter(o => o.field_no === 2);
+  // علامة النسخ: لطالبات المستويات المحددة في الإعدادات (الافتراضي: المستوى الثاني) — تحديث 030
+  const copyLv = copyLevelIds(settings, levels);
   const ro = !canEdit();
   const canEval = canEdit() || isTeacher(); // المعلمة تقيّم طالباتها فقط، ولا تدير الفترات
   let periods = [], rows = [], enr = [], courseAssign = [], blocks = new Map(), evals = new Map(), juzP = [], reached = new Map(), prevR = new Map();
@@ -115,7 +125,7 @@ export async function render(el, { id, query }) {
           <td style="min-width:115px">${isSupervisor() ? `<b>${esc(e.full_name)}</b>` : `<a href="#/student/${r.student_id}">${esc(e.full_name)}</a>`}${prevReachedHtml(prevR.get(r.student_id))}${e.participation_status === 'withdrawn' ? ' <span class="badge err">منسحبة</span>' : ''}${dupNote(r)}${reached.has(r.student_id) ? `<div class="tp-juz" title="أين وصلت في نهاية الدورة">🏁 ${esc(reached.get(r.student_id))}</div>` : ''}${(d => d.length ? `<div class="tp-juz" title="الأجزاء المنجزة">📖 ${juzChips(d)}</div>` : '')(juzP.filter(j => j.student_id === r.student_id && j.completed).map(j => j.juz_no))}${(b => b && (lockedMeeting(r, 1) || lockedMeeting(r, 2)) ? `<div class="badge err tp-block" title="${esc(b.group_name)}">🚫 لا تدخل التصحيح — لم تنجز بطاقة الأسبوع ${b.week_no} اللقاء ${b.day_no} (${esc(b.emoji)} ${esc(b.label)}) حتى تعوّض</div>` : '')(blocks.get(r.student_id))}</td>
           ${all ? `<td>${esc(periods.find(x => x.id === r.period_id)?.name)}</td>` : ''}
           <td>${ro && !isTeacher() ? esc(e.current_level_name || '—') : `<select class="inline-input" data-level>${options(levels.filter(l => l.is_active || l.id === e.current_level_id), e.current_level_id, { empty: e.current_level_id ? null : '—' })}</select>`}</td>
-          ${M.map(([m], mi) => { const lk = !canEval || lockedMeeting(r, mi + 1), v = ev(r); return `<td style="border-inline-start:2px solid var(--rose-100)" ${lockedMeeting(r, mi + 1) ? 'class="tp-locked" title="مقفل حتى تعوّض البطاقة"' : ''}>${colorSelect(opts1, v[m + '_opt1_id'], `data-f="${m}_opt1_id"`, lk)}</td>
+          ${M.map(([m], mi) => { const lk = !canEval || lockedMeeting(r, mi + 1), v = ev(r); return `<td style="border-inline-start:2px solid var(--rose-100)" ${lockedMeeting(r, mi + 1) ? 'class="tp-locked" title="مقفل حتى تعوّض البطاقة"' : ''}>${colorSelect(opts1, v[m + '_opt1_id'], `data-f="${m}_opt1_id"`, lk)}${copyLv.has(e.current_level_id) || v[m + '_copy'] ? copyBtn(m, !!v[m + '_copy'], lk) : ''}</td>
             <td ${lockedMeeting(r, mi + 1) ? 'class="tp-locked"' : ''}>${colorSelect(opts2, v[m + '_opt2_id'], `data-f="${m}_opt2_id"`, lk)}</td>
             <td ${lockedMeeting(r, mi + 1) ? 'class="tp-locked"' : ''}><textarea class="inline-input" data-f="${m}_note" rows="1" style="min-height:34px" maxlength="2000" ${lk ? 'disabled' : ''}>${esc(v[m + '_note'])}</textarea></td>`; }).join('')}
           ${ro ? '' : `<td><button class="btn sm danger icon" data-remove title="إزالة من الفترة">${icon('x')}</button></td>`}</tr>`; }).join('')
@@ -212,6 +222,18 @@ export async function render(el, { id, query }) {
     } catch (err) { toastError(err); inp.value = cur[f] || ''; }
     inp.classList.remove('saving');
   }
+  async function saveCopy(btn) {
+    const r = rows.find(x => x.id === btn.closest('tr[data-row]').dataset.row);
+    const f = btn.dataset.copy + '_copy', wk = state.week, val = !ev(r)[f];
+    btn.disabled = true;
+    try {
+      const data = { period_student_id: r.id, week_no: wk, [f]: val };
+      const row = await save({ table: 'teacher_week_evals', action: 'upsert', row: data, onConflict: 'period_student_id,week_no', key: `${r.id}|${wk}`, merge: true });
+      evals.set(`${r.id}|${wk}`, row.queued ? { ...(evals.get(`${r.id}|${wk}`) || {}), ...data } : row);
+      if (!row.queued) toast(val ? 'تم: على الطالبة نسخ' : 'تم إلغاء النسخ', 'success', 1500);
+      btn.outerHTML = copyBtn(btn.dataset.copy, val, false);
+    } catch (err) { toastError(err); btn.disabled = false; }
+  }
   table.addEventListener('change', e => {
     const lv = e.target.closest('select[data-level]');
     if (lv) {
@@ -224,6 +246,8 @@ export async function render(el, { id, query }) {
   table.addEventListener('click', async e => {
     const wb = e.target.closest('[data-week]');
     if (wb) { state.week = +wb.dataset.week; sessionStorage.setItem(WK_KEY, state.week); return drawTable(); }
+    const cb = e.target.closest('[data-copy]');
+    if (cb) return saveCopy(cb);
     if (!e.target.closest('[data-remove]')) return;
     const r = rows.find(x => x.id === e.target.closest('tr').dataset.row);
     if (!(await confirmDialog(`إزالة «${enrOf(r.student_id).full_name}» من هذه الفترة؟ ستُحذف خاناتها وملاحظاتها في هذه الفترة فقط.`, { danger: true, confirmText: 'إزالة' }))) return;

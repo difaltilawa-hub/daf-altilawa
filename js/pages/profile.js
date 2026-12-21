@@ -230,7 +230,7 @@ function courseHtml(P, e, C, staff) {
     ${psWeeks.length ? `<div class="table-wrap"><table><thead><tr><th rowspan="2">المعلمة</th><th rowspan="2">الفترة</th><th rowspan="2">الأسبوع</th>${['اللقاء الأول', 'اللقاء الثاني'].map(l => `<th colspan="2" style="text-align:center">${l}</th>`).join('')}</tr>
       <tr>${[1, 2].map(() => `<th>${esc(C.f1 || 'القائمة 1')}</th><th>${esc(C.f2 || 'القائمة 2')}</th>`).join('')}</tr></thead><tbody>
       ${psWeeks.map(({ x, w }) => `<tr><td>${staff && x.teacher_id ? `<a href="#/teacher/${x.teacher_id}?course=${cid}&period=${x.period_id}">${esc(x.teacher)}</a>` : esc(x.teacher || '—')}</td><td>${esc(x.period || '')}${x.time_text ? ` <small>(${esc(x.time_text)})</small>` : ''}</td>
-        <td class="num">${w ? w.week_no : '—'}</td>${['m1', 'm2'].map(m => `<td>${optionChip(opts.find(o => o.id === w?.[m + '_opt1_id']))}</td><td>${optionChip(opts.find(o => o.id === w?.[m + '_opt2_id']))}</td>`).join('')}</tr>`).join('')}
+        <td class="num">${w ? w.week_no : '—'}</td>${['m1', 'm2'].map(m => `<td>${optionChip(opts.find(o => o.id === w?.[m + '_opt1_id']))}</td><td>${optionChip(opts.find(o => o.id === w?.[m + '_opt2_id']))}${w?.[m + '_copy'] ? ' <span class="badge warn" title="على الطالبة نسخ">✍️ نسخ</span>' : ''}</td>`).join('')}</tr>`).join('')}
     </tbody></table></div>` : '<div class="muted">لم تُوزَّع على معلمة في هذه الدورة.</div>'}
     <div class="section-title">${icon('checklist')} الحضور والإنجاز</div>
     <div class="legend" style="margin-bottom:.4rem"><span>حاضرة/منجزة: <b>${a.present ?? 0}</b></span><span>غياب بعذر: <b>${a.absent_excused ?? 0}</b></span><span>غياب دون عذر: <b>${a.absent_unexcused ?? 0}</b></span>
