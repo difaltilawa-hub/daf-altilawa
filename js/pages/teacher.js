@@ -1,4 +1,5 @@
 import { juzChips, juzDoneModal } from '../juzpick.js';
+import { save } from '../savequeue.js';
 import { prevReachedMap, prevReachedHtml } from '../reached.js';
 import { sb, run, fetchAll, getCourses, getFieldOptions, getSettings, getLevels, currentCourseOf, canEdit, isAdmin, isSupervisor, isTeacher, invalidate } from '../db.js';
 import { openLevelChange } from '../components.js';
@@ -203,8 +204,10 @@ export async function render(el, { id, query }) {
     if ((cur[f] || null) === val) return;
     inp.classList.add('saving');
     try {
-      const row = await run(sb.from('teacher_week_evals').upsert({ period_student_id: r.id, week_no: state.week, [f]: val }, { onConflict: 'period_student_id,week_no' }).select().single());
-      evals.set(`${r.id}|${state.week}`, row); toast('تم الحفظ', 'success', 1500);
+      const wk = state.week, data = { period_student_id: r.id, week_no: wk, [f]: val };
+      const row = await save({ table: 'teacher_week_evals', action: 'upsert', row: data, onConflict: 'period_student_id,week_no', key: `${r.id}|${wk}`, merge: true });
+      evals.set(`${r.id}|${wk}`, row.queued ? { ...(evals.get(`${r.id}|${wk}`) || {}), ...data } : row);
+      if (!row.queued) toast('تم الحفظ', 'success', 1500);
       if (inp.tagName === 'SELECT') { const o = allOpts.find(x => x.id === val); inp.style.cssText = o ? `background:${o.color}22;border-color:${o.color};color:${o.color};font-weight:600` : ''; }
     } catch (err) { toastError(err); inp.value = cur[f] || ''; }
     inp.classList.remove('saving');

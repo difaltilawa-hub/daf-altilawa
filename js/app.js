@@ -1,6 +1,6 @@
 import { sb, configured, session, run, arabicError, invalidate } from './db.js';
 import { icon } from './icons.js';
-import { esc, $, toast, loader } from './ui.js';
+import { esc, $, toast, loader, modal } from './ui.js';
 import { ROLES } from './constants.js';
 import { avatarHtml, iconPicker } from './imagepick.js';
 
@@ -24,11 +24,13 @@ const routes = {
   reports: () => import('./pages/reports.js'),
   settings: () => import('./pages/settings.js'),
   account: () => import('./pages/account.js'),
+  messages: () => import('./pages/messages.js'),
   'import-reports': () => import('./pages/import-reports.js'),
 };
 
 const NAV = [
   ['', 'home', 'الصفحة الرئيسية'],
+  ['messages', 'inbox', 'الرسائل', 'admin'],
   ['students', 'users', 'الطالبات'],
   ['courses', 'calendar', 'الدورات'],
   ['teachers', 'user', 'المعلمات'],
@@ -41,8 +43,8 @@ const NAV = [
   ['settings', 'settings', 'الإعدادات'],
 ];
 
-const SUP_NAV = [['', 'home', 'الصفحة الرئيسية'], ['supervision', 'flower', 'مجموعاتي'], ['teachers', 'user', 'المعلمات (اطلاع)'], ['account', 'settings', 'حسابي']];
-const navFor = role => role === 'supervisor' ? SUP_NAV : role === 'teacher' ? [['', 'home', 'الصفحة الرئيسية'], [session.profile?.teacher_id ? 'teacher/' + session.profile.teacher_id : '', 'user', 'صفحتي'], ['account', 'settings', 'حسابي']] : NAV.filter(n => !n || n[3] !== 'admin' || ['admin', 'general_supervisor'].includes(role));
+const SUP_NAV = [['', 'home', 'الصفحة الرئيسية'], ['messages', 'inbox', 'الرسائل'], ['supervision', 'flower', 'مجموعاتي'], ['teachers', 'user', 'المعلمات (اطلاع)'], ['account', 'settings', 'حسابي']];
+const navFor = role => role === 'supervisor' ? SUP_NAV : role === 'teacher' ? [['', 'home', 'الصفحة الرئيسية'], ['messages', 'inbox', 'الرسائل'], [session.profile?.teacher_id ? 'teacher/' + session.profile.teacher_id : '', 'user', 'صفحتي'], ['account', 'settings', 'حسابي']] : NAV.filter(n => !n || n[3] !== 'admin' || ['admin', 'general_supervisor'].includes(role));
 
 // أيقونة الموقع (تُحدَّد من «إعدادات الإدارة ← الصفحة الرئيسية والأيقونات»)
 let LOGO = null, brandingLoaded = false;
@@ -83,8 +85,9 @@ function renderNotConfigured() {
 
 // الصفحة الرئيسية العامة للزوار (قبل تسجيل الدخول)
 async function renderPublic() {
-  $('#app').innerHTML = `<div class="public-wrap"><header class="public-top">${brandHtml()}<a class="btn" href="#/login" id="go-login">${icon('lock')} تسجيل الدخول</a></header>
+  $('#app').innerHTML = `<div class="public-wrap"><header class="public-top">${brandHtml()}<button class="btn" id="go-login">${icon('lock')} تسجيل الدخول</button></header>
     <main class="content public-content" id="pub">${loader()}</main></div>`;
+  $('#go-login').addEventListener('click', loginChooser);
   try {
     const { publicHomeHtml } = await import('./pages/dashboard.js');
     const { data, error } = await sb.rpc('public_home'); if (error) throw error;
@@ -97,7 +100,19 @@ async function renderPublic() {
     console.warn('public home', e); renderLogin();
   }
 }
-const showAnon = () => (location.hash.replace(/^#\/?/, '').startsWith('login') ? renderLogin() : renderPublic());
+/** زر «تسجيل الدخول»: اختيار الإدارة والمعلمات أو الطالبات */
+function loginChooser() {
+  const m = modal({ title: 'تسجيل الدخول', body: `<div class="login-choice">
+      <a class="choice" href="#/login" id="pick-staff">${icon('lock')}<b>الإدارة والمعلمات</b><small>المديرة والمشرفات والمعلمات (بالبريد وكلمة المرور)</small></a>
+      <a class="choice" href="#/student-area" id="pick-student"><span style="font-size:1.6rem">🎓</span><b>الطالبات</b><small>برقم الطالبة وكلمة السر أو رمز الدخول</small></a></div>` });
+  m.el.querySelectorAll('.choice').forEach(a => a.addEventListener('click', () => m.close()));
+}
+async function renderStudentArea() {
+  $('#app').innerHTML = `<div class="public-wrap"><header class="public-top">${brandHtml()}<div><a class="btn ghost" href="#/">الصفحة الرئيسية</a> <a class="btn secondary" href="#/login">${icon('lock')} دخول الإدارة والمعلمات</a></div></header>
+    <main class="content public-content" id="pub">${loader()}</main></div>`;
+  try { (await import('./messages.js')).renderStudentPage($('#pub')); } catch (e) { $('#pub').innerHTML = `<div class="alert err">${esc(e.message)}</div>`; }
+}
+const showAnon = () => { const h = location.hash.replace(/^#\/?/, ''); return h.startsWith('login') ? renderLogin() : h.startsWith('student-area') ? renderStudentArea() : renderPublic(); };
 
 function renderLogin() {
   $('#app').innerHTML = `<div class="auth-wrap"><div class="auth-card">${brandHtml()}
@@ -106,6 +121,7 @@ function renderLogin() {
       <div class="field"><label for="password">كلمة المرور</label><input id="password" name="password" type="password" required minlength="6" autocomplete="current-password" dir="ltr"></div>
       <div id="login-msg"></div>
       <button class="btn" style="width:100%" type="submit">${icon('lock')} تسجيل الدخول</button>
+      <div style="text-align:center;margin-top:.7rem;font-size:.9rem"><a href="#/student-area">🎓 طالبة؟ ادخلي من هنا</a> · <a href="#/">الصفحة الرئيسية</a></div>
     </form>
     <div style="display:flex;justify-content:space-between;margin-top:1rem;font-size:.85rem">
       <a href="#" id="forgot">نسيت كلمة المرور؟</a><a href="#" id="signup">إنشاء حساب جديد</a>
@@ -191,9 +207,9 @@ async function route() {
   if (!session.profile) return;
   let { page, id, query } = parseHash();
   // المشرفة لا ترى إلا صفحات المتابعة
-  if (session.profile.role === 'supervisor' && !['', 'supervision', 'sgroup', 'teachers', 'teacher', 'account'].includes(page)) { page = 'supervision'; id = null; }
+  if (session.profile.role === 'supervisor' && !['', 'supervision', 'sgroup', 'teachers', 'teacher', 'account', 'messages'].includes(page)) { page = 'supervision'; id = null; }
   // المعلمة: الصفحة الرئيسية وصفحتها فقط
-  if (session.profile.role === 'teacher' && !(page === '' || page === 'student' || page === 'account' || (page === 'teacher' && id && id === session.profile.teacher_id))) { const h = session.profile.teacher_id ? '#/teacher/' + session.profile.teacher_id : '#/'; if (location.hash !== h) { history.replaceState(null, '', h); } page = session.profile.teacher_id ? 'teacher' : ''; id = session.profile.teacher_id || null; query = {}; }
+  if (session.profile.role === 'teacher' && !(page === '' || page === 'student' || page === 'account' || page === 'messages' || (page === 'teacher' && id && id === session.profile.teacher_id))) { const h = session.profile.teacher_id ? '#/teacher/' + session.profile.teacher_id : '#/'; if (location.hash !== h) { history.replaceState(null, '', h); } page = session.profile.teacher_id ? 'teacher' : ''; id = session.profile.teacher_id || null; query = {}; }
   const loaderFn = routes[page] || routes[''];
   const view = $('#view'); if (!view) return;
   document.querySelectorAll('#nav a').forEach(a => {
@@ -234,13 +250,14 @@ async function boot() {
   if (/^#\/?login/.test(location.hash)) history.replaceState(null, '', '#/');
   renderShell();
   route();
-  if (['supervisor', 'teacher'].includes(session.profile.role)) import('./messages.js').then(m => m.refreshMsgBadge()).catch(() => {});
+  import('./savequeue.js').then(m => m.resumePending()).catch(() => {});
+  if (['supervisor', 'teacher', 'admin', 'general_supervisor'].includes(session.profile.role)) import('./messages.js').then(m => m.refreshMsgBadge()).catch(() => {});
 }
 
 window.addEventListener('hashchange', () => { if (sb && !session.user) return showAnon(); route(); });
 const offlineBar = () => {
   let bar = $('.offline-bar');
-  if (!navigator.onLine && !bar) { bar = document.createElement('div'); bar.className = 'offline-bar'; bar.textContent = 'انقطع الاتصال بالإنترنت — لن تُحفظ التعديلات حتى يعود الاتصال.'; document.body.appendChild(bar); }
+  if (!navigator.onLine && !bar) { bar = document.createElement('div'); bar.className = 'offline-bar'; bar.textContent = 'انقطع الاتصال بالإنترنت — رموز المشرفات وتقييمات المعلمات تُحفظ مؤقتًا في جهازك وتُرسل تلقائيًا عند عودة الاتصال. باقي الصفحات تحتاج الإنترنت.'; document.body.appendChild(bar); }
   if (navigator.onLine && bar) { bar.remove(); toast('عاد الاتصال بالإنترنت', 'info'); }
 };
 window.addEventListener('online', offlineBar);

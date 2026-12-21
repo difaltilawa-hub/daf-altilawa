@@ -1,5 +1,6 @@
 // صفحة مجموعة المشرفة: المتابعة اليومية بالرموز + التقارير (الأسبوعي، الغيابات، نهاية الدورة، اليومي، الناقص) + الإعداد
 import { sb, run, rpc, fetchAll, canEdit, isAdmin, isSupervisor, getFieldOptions, getSettings, invalidate } from '../db.js';
+import { save } from '../savequeue.js';
 import { prevReachedMap, prevReachedHtml } from '../reached.js';
 import { getCourses } from '../db.js';
 import { RS_KEY, rsMerge, sameActivity } from '../supreport.js';
@@ -117,16 +118,21 @@ export async function render(el, { id, query }) {
   const isExcellent = (w, sid) => allTop(w, sid) && (!chlOn(w) || chlDone(w, sid));
 
   async function setAct(sid, aid, w, on) {
-    const row = await run(sb.from('sup_activity_marks').upsert({ group_id: id, sup_student_id: sid, activity_id: aid, week_no: w, is_on: on }, { onConflict: 'sup_student_id,activity_id,week_no' }).select().single());
+    const data = { group_id: id, sup_student_id: sid, activity_id: aid, week_no: w, is_on: on };
+    let row = await save({ table: 'sup_activity_marks', action: 'upsert', row: data, onConflict: 'sup_student_id,activity_id,week_no', key: `${sid}|${aid}|${w}` });
+    if (row.queued) row = { ...data, id: 'tmp-' + sid + aid + w };
     const k = sid + '|' + aid; const arr = (actMap.get(k) || []).filter(a => a.week_no !== w); arr.push(row); actMap.set(k, arr);
     acts = acts.filter(a => !(a.sup_student_id === sid && a.activity_id === aid && a.week_no === w)); acts.push(row);
   }
   async function setMark(sid, w, d, kind, symId) {
     const k = `${sid}|${w}|${d}|${kind}`; const ex = markMap.get(k);
     if (ex && ex.symbol_id === symId) { // الضغط على نفس الرمز يلغيه
-      await run(sb.from('sup_marks').delete().eq('id', ex.id)); markMap.delete(k); marks = marks.filter(m => m.id !== ex.id); return;
+      await save({ table: 'sup_marks', action: 'delete', match: { sup_student_id: sid, week_no: w, day_no: d, kind }, key: k });
+      markMap.delete(k); marks = marks.filter(m => m.id !== ex.id); return;
     }
-    const row = await run(sb.from('sup_marks').upsert({ group_id: id, sup_student_id: sid, week_no: w, day_no: d, kind, symbol_id: symId, source: 'manual', compensated_at: null }, { onConflict: 'sup_student_id,week_no,day_no,kind' }).select().single());
+    const data = { group_id: id, sup_student_id: sid, week_no: w, day_no: d, kind, symbol_id: symId, source: 'manual', compensated_at: null };
+    let row = await save({ table: 'sup_marks', action: 'upsert', row: data, onConflict: 'sup_student_id,week_no,day_no,kind', key: k });
+    if (row.queued) row = { ...data, id: 'tmp-' + k, created_at: new Date().toISOString() };
     markMap.set(k, row); marks = marks.filter(m => m.id !== row.id && !(m.sup_student_id === sid && m.week_no === w && m.day_no === d && m.kind === kind)); marks.push(row);
     // أي غياب يلغي الفعاليات المفعّلة لهذه الطالبة من هذا الأسبوع
     if (isAbs(symById.get(symId))) for (const a of A()) if (actVal(w, sid, a.id)) await setAct(sid, a.id, w, false);
