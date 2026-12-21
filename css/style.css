@@ -592,3 +592,4 @@ button.badge { border: 0; font: inherit; }
 .course-img-pick { display: flex; gap: .8rem; align-items: flex-start; flex-wrap: wrap; }
 .course-img-pick #ci-prev img { width: 192px; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 10px; border: 1px solid #f0dce4; }
 .pc-item > summary::before { display: none; }
+.hn-lock { font-size: .75rem; } .home-totals .stats { margin-bottom: 0; } .home-courses .stats { margin: .4rem 0; }

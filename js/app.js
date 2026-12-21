@@ -89,15 +89,27 @@ async function renderPublic() {
     <main class="content public-content" id="pub">${loader()}</main></div>`;
   $('#go-login').addEventListener('click', loginChooser);
   try {
+    const r = await sb.rpc('home_data');
+    if (!$('#pub')) return; // انتقلت لصفحة الدخول أو دخلت أثناء التحميل
+    if (!r.error) {
+      const d = r.data || {};
+      if (d.branding && (d.branding.logo || null) !== LOGO) applyBranding(d.branding.logo || null);
+      const { homeHtml } = await import('./home.js');
+      const html = homeHtml(d, { staff: false });
+      $('#pub').innerHTML = html.trim() ? html : `<div class="card" style="text-align:center"><h2>أهلًا بك في دفء التلاوة</h2></div>`;
+      return;
+    }
+    // قبل تنفيذ تحديث 029: الصفحة العامة القديمة
     const { publicHomeHtml } = await import('./pages/dashboard.js');
     const { data, error } = await sb.rpc('public_home'); if (error) throw error;
+    if (!$('#pub')) return;
     if (data?.branding && (data.branding.logo || null) !== LOGO) applyBranding(data.branding.logo || null);
     const { publicMessagesHtml } = await import('./messages.js');
     const html = (await publicMessagesHtml()) + publicHomeHtml(data || {});
     $('#pub').innerHTML = html.trim() ? html : `<div class="card" style="text-align:center"><h2>أهلًا بك في دفء التلاوة</h2></div>`;
   } catch (e) {
     // قبل تنفيذ تحديث 011 تظهر صفحة الدخول مباشرة
-    console.warn('public home', e); renderLogin();
+    console.warn('public home', e); if ($('#pub')) renderLogin();
   }
 }
 /** زر «تسجيل الدخول»: اختيار الإدارة والمعلمات أو الطالبات */

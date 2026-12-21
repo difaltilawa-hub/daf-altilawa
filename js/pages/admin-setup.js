@@ -7,6 +7,7 @@ import { RS_KEY, RS_DEFAULT, rsMerge } from '../supreport.js';
 import { teacherFieldsPane } from './teacher-fields.js';
 import { avatarHtml, iconPicker, shrinkImage } from '../imagepick.js';
 import { HOME_SECTIONS, PUBLIC_SECTIONS, announcementsHtml } from './dashboard.js';
+import { TOTAL_NUMS, COURSE_NUMS } from '../home.js';
 import { applyBranding } from '../app.js';
 import { modal } from '../ui.js';
 
@@ -252,6 +253,7 @@ export async function adminPane(el, tabKey, query = {}) {
     let logo = sets.site_branding?.logo || null;
     let L = Object.assign(Object.fromEntries(HOME_SECTIONS.map(([k]) => [k, true])), sets.home_layout || {});
     let PUB = Object.assign(Object.fromEntries(PUBLIC_SECTIONS.map(([k]) => [k, true])), L.public || {});
+    let NV = { ...(sets.home_public_numbers || {}) };
     let anns = await run(sb.from('home_announcements').select('*').order('sort_order').order('created_at', { ascending: false }));
     const saveSetting = (key, value, description) => run(sb.from('app_settings').upsert({ key, value, description, updated_at: new Date().toISOString() }, { onConflict: 'key' }));
     const d = fresh(p);
@@ -259,11 +261,14 @@ export async function adminPane(el, tabKey, query = {}) {
       d.innerHTML = `<div class="grid-2">
         <div class="card"><div class="card-head"><h2>أيقونة الموقع</h2><button class="btn sm" id="logo-edit">${icon('edit')} تغيير الأيقونة</button></div>
           <div style="display:flex;gap:1rem;align-items:center">${avatarHtml(logo || '📖', '', 72)}<div class="muted" style="font-size:.9rem">تظهر في أعلى القائمة الجانبية، وفي صفحة الدخول، وفي تبويب المتصفح. يمكن اختيار إيموجي أو رفع صورة (يفضَّل مربعة).</div></div></div>
-        <div class="card"><h2>الأقسام الظاهرة في الصفحة الرئيسية</h2>
-          <div class="table-wrap"><table><thead><tr><th>القسم</th><th>داخل النظام (الإدارة ومُدخلات البيانات)</th><th>للزوار والمشرفات</th></tr></thead><tbody>
-          ${HOME_SECTIONS.map(([k, l]) => `<tr><td>${l}</td><td><input type="checkbox" data-sec="${k}" ${L[k] !== false ? 'checked' : ''} aria-label="${l} داخل النظام"></td>
-            <td>${PUBLIC_SECTIONS.some(x => x[0] === k) ? `<input type="checkbox" data-pub="${k}" ${PUB[k] !== false ? 'checked' : ''} aria-label="${l} للزوار">` : '<span class="muted">—</span>'}</td></tr>`).join('')}</tbody></table></div>
-          <div class="muted" style="font-size:.85rem;margin-top:.5rem">«للزوار» = الصفحة الرئيسية التي يراها أي شخص يفتح الموقع قبل تسجيل الدخول، وتراها المشرفات أيضًا. تظهر فيها الأرقام الإجمالية فقط، بدون أسماء الطالبات أو بياناتهن.</div></div></div>
+        <div class="card"><h2>الأرقام الظاهرة للعامة والطالبات</h2>
+          <div class="muted" style="font-size:.85rem;margin-bottom:.5rem">الإدارة والمعلمات والمشرفات يشوفون كل الأرقام دايمًا. الرقم المخفي يطلع لكم عليه 🔒.</div>
+          <div class="table-wrap"><table><thead><tr><th>الرقم</th><th>يظهر للعامة والطالبات</th></tr></thead><tbody>
+          <tr><td colspan="2"><b>✨ دفء التلاوة بالأرقام</b></td></tr>
+          ${TOTAL_NUMS.map(([k, l]) => `<tr><td>${l}</td><td><input type="checkbox" data-hnum="${k}" ${NV[k] !== false ? 'checked' : ''} aria-label="${l}"></td></tr>`).join('')}
+          <tr><td colspan="2"><b>📖 أرقام كل دورة</b></td></tr>
+          ${COURSE_NUMS.map(([k, l]) => `<tr><td>${l}</td><td><input type="checkbox" data-hnum="${k}" ${NV[k] !== false ? 'checked' : ''} aria-label="${l}"></td></tr>`).join('')}
+          </tbody></table></div></div></div>
         <div class="card" style="margin-top:1.2rem"><div class="card-head"><h2>📣 الإعلانات والصور</h2><button class="btn sm" id="ann-add">${icon('plus')} إضافة إعلان</button></div>
           <div class="muted" style="margin-bottom:.4rem">صورة (مثل إعلان أو تصميم) مع عنوان ونص ورابط اختياري. تظهر أعلى الصفحة الرئيسية حسب الترتيب.</div>
           ${anns.map(a => `<div class="ann-admin" data-ann="${a.id}"><div class="thumb">${a.image ? `<img src="${a.image}" alt="">` : 'بدون صورة'}</div>
@@ -302,7 +307,9 @@ export async function adminPane(el, tabKey, query = {}) {
       });
     };
     d.addEventListener('change', async e => {
-      const t = e.target; if (!t.dataset.sec && !t.dataset.pub) return;
+      const t = e.target;
+      if (t.dataset.hnum) { try { NV = { ...NV, [t.dataset.hnum]: t.checked }; await saveSetting('home_public_numbers', NV, 'الأرقام الظاهرة للعامة والطالبات في الصفحة الرئيسية'); invalidate('settings'); toast('تم الحفظ'); } catch (err) { toastError(err); } return; }
+      if (!t.dataset.sec && !t.dataset.pub) return;
       try { if (t.dataset.pub) PUB = { ...PUB, [t.dataset.pub]: t.checked }; else L = { ...L, [t.dataset.sec]: t.checked }; L = { ...L, public: PUB }; await saveSetting('home_layout', L, 'الأقسام الظاهرة في الصفحة الرئيسية'); invalidate('settings'); toast('تم الحفظ'); } catch (err) { toastError(err); }
     });
     d.addEventListener('click', async e => {

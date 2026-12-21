@@ -1,0 +1,52 @@
+// الصفحة الرئيسية (تحديث 029): الإعلانات ← «دفء التلاوة بالأرقام» ← بطاقات الدورات
+// نفس الصفحة للعامة ولطاقم العمل؛ طاقم العمل يرى كل الأرقام + ملخص الحضور.
+import { esc, pct, fmtDate, courseBadge } from './ui.js';
+
+export const TOTAL_NUMS = [['t_students', 'إجمالي الطالبات'], ['t_courses', 'إجمالي الدورات'], ['t_meetings', 'لقاءات التلاوة', 'حضرتها الطالبات في كل الدورات'],
+  ['t_juz', 'الأجزاء المنجزة'], ['t_certs', 'الشهادات الصادرة'], ['t_levels', 'طالبات كل مستوى', 'حسب آخر مستوى وصلت له الطالبة']];
+export const COURSE_NUMS = [['c_total', 'المشاركات في الدورة'], ['c_new', 'المستجدات'], ['c_continuing', 'المستمرات'], ['c_paused', 'المتوقفات'],
+  ['c_returned', 'العائدات بعد التوقف'], ['c_withdrawn', 'المنسحبات'], ['c_levels', 'طالبات كل مستوى']];
+const CLS = { c_total: 'accent', c_continuing: 'ok', c_paused: 'warn', c_withdrawn: 'err', t_students: 'accent', t_juz: 'ok', t_meetings: 'ok' };
+
+const fmtN = n => Number(n || 0).toLocaleString('en-US');
+const safeLink = u => /^https?:\/\//i.test(u || '') ? u : null;
+export function announcementsHtml(list) {
+  return (list || []).length ? `<div class="ann-list">${list.map(a => { const l = safeLink(a.link); return `<div class="ann ${a.image ? 'has-img' : ''} wide">
+    ${a.image ? (l ? `<a href="${esc(l)}" target="_blank" rel="noopener"><img src="${a.image}" alt="${esc(a.title)}"></a>` : `<img src="${a.image}" alt="${esc(a.title)}">`) : ''}
+    ${a.title || a.body || l ? `<div class="ann-body">${a.title ? `<h3>${esc(a.title)}</h3>` : ''}${a.body ? `<p>${esc(a.body)}</p>` : ''}${l ? `<a class="btn sm secondary" href="${esc(l)}" target="_blank" rel="noopener">فتح الرابط</a>` : ''}</div>` : ''}
+  </div>`; }).join('')}</div>` : '';
+}
+
+/**
+ * d = نتيجة home_data()
+ * staff: يرى كل الأرقام (المخفية عن العامة عليها 🔒) + ملخص الحضور
+ * openCourse: إظهار رابط «فتح الدورة» (للإدارة)
+ */
+export function homeHtml(d, { staff = false, openCourse = false } = {}) {
+  const T = d.totals || {}, vis = d.visible || {};
+  const hiddenMark = k => staff && vis[k] === false ? '<span class="hn-lock" title="مخفي عن العامة والطالبات">🔒</span>' : '';
+  const box = (k, label, value, hint = '') => `<div class="stat ${CLS[k] || ''}" data-num="${k}"><div class="label">${esc(label)} ${hiddenMark(k)}</div><div class="value">${fmtN(value)}</div>${hint ? `<div class="hint">${esc(hint)}</div>` : ''}</div>`;
+  const nums = (src, list) => list.filter(([k]) => k in src).map(([k, l, h]) => k.endsWith('_levels')
+    ? (src[k] || []).map(x => box(k, `طالبات ${x.name}`, x.count, k === 't_levels' ? h : '')).join('')
+    : box(k, l, src[k], h)).join('');
+  const totals = nums(T, TOTAL_NUMS);
+  const courses = d.courses || [];
+  return `${announcementsHtml(d.announcements)}
+    ${totals ? `<div class="card home-totals"><h2>✨ دفء التلاوة بالأرقام</h2><div class="stats">${totals}</div></div>` : ''}
+    ${courses.length ? `<div class="card"><div class="card-head"><h2>الدورات <small class="muted">(اضغطي على الدورة لعرض أرقامها)</small></h2></div>
+      <div class="course-list pc-list home-courses">${courses.map(c => {
+        const inner = nums(c, COURSE_NUMS);
+        const a = c.attendance; const rec = a ? (a.present || 0) + (a.excused || 0) + (a.unexcused || 0) : 0;
+        return `<details class="course-item pc-item" data-hcourse="${c.id}">
+          <summary>${c.image ? `<img class="pc-cover" src="${esc(c.image)}" alt="">` : `<div class="pc-cover pc-ph"><span>📖</span><small>${esc(c.name)}</small></div>`}<b class="pc-name">${esc(c.name)}</b></summary>
+          <div class="course-body">
+            <div class="pc-head">${courseBadge(c.status)} <small class="muted">${fmtDate(c.start_date)} — ${fmtDate(c.end_date)}</small>
+              ${openCourse ? `<a class="btn sm secondary" href="#/course/${c.id}" style="margin-inline-start:auto">فتح الدورة</a>` : ''}</div>
+            ${inner ? `<div class="stats">${inner}</div>` : '<div class="muted">لا توجد أرقام معروضة لهذه الدورة.</div>'}
+            ${staff && a ? `<div class="section-title">📋 ملخص الحضور والإنجاز <small class="muted">(لطاقم العمل فقط)</small></div>
+              ${rec ? `<dl class="kv"><dt>حاضرة / منجزة</dt><dd>${fmtN(a.present)}</dd><dt>غائبة بعذر</dt><dd>${fmtN(a.excused)}</dd><dt>غائبة دون عذر</dt><dd>${fmtN(a.unexcused)}</dd>
+                <dt>نسبة الحضور</dt><dd>${pct(100 * a.present / rec)}</dd><dt>بطاقات الإنجاز المنجزة</dt><dd>${fmtN(a.cards_done)} من ${fmtN(a.cards_eligible)}</dd>
+                <dt>استحقاقات لم تُسجَّل بعد</dt><dd>${fmtN((a.eligible || 0) - rec)}</dd></dl>` : '<div class="muted">لم يُسجَّل حضور في هذه الدورة بعد.</div>'}` : ''}
+          </div></details>`;
+      }).join('')}</div></div>` : ''}`;
+}

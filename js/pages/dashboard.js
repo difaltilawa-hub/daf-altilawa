@@ -46,90 +46,22 @@ export function publicHomeHtml(d) {
       <tbody>${d.per_course.map(s => `<tr><td>${esc(s.name)}</td><td>${courseBadge(s.status)}</td><td class="num"><b>${s.total_enrolled}</b></td><td class="num">${s.new_count}</td><td class="num">${s.continuing_count}</td></tr>`).join('')}</tbody></table></div></div>` : ''}`;
 }
 
-export async function render(el, { query }) {
-  if (isSupervisor() || isTeacher()) {
-    const d = await rpc('public_home');
-    const tid = session.profile?.teacher_id;
-    el.innerHTML = `<div class="page-head"><div><h1>الصفحة الرئيسية</h1><div class="sub">أهلًا بك في دفء التلاوة</div></div>
-      <div class="actions">${isSupervisor() ? `<a class="btn" href="#/supervision">${icon('flower')} مجموعاتي</a>` : tid ? `<a class="btn" href="#/teacher/${tid}">${icon('user')} صفحتي</a>` : ''}</div></div>
-      ${isTeacher() && !tid ? '<div class="alert warn">لم يُربط حسابك بسجل معلمة بعد. تواصلي مع الإدارة.</div>' : ''}<div id="inbox"></div><div id="pubmsg"></div>${publicHomeHtml(d)}`;
-    const M = await import('../messages.js');
-    await M.mountInbox(el.querySelector('#inbox'));
-    el.querySelector('#pubmsg').innerHTML = await M.publicMessagesHtml();
-    return;
-  }
-  const courses = await getCourses();
-  const cur = courses.find(c => c.id === query.course) || currentCourseOf(courses);
-  invalidate('settings');
-  const [d, stats, sets, anns] = await Promise.all([
-    rpc('dashboard_stats', { p_course: cur?.id || null }),
-    run(sb.from('v_course_stats').select('*').order('course_no', { ascending: false })),
-    getSettings(), loadAnnouncements(),
-  ]);
-  const L = Object.assign(Object.fromEntries(HOME_SECTIONS.map(([k]) => [k, true])), sets.home_layout || {});
-  const on = k => L[k] !== false;
-  const c = d.course || {};
-  const a = d.attendance || {};
-  const recorded = (a.present || 0) + (a.excused || 0) + (a.unexcused || 0);
-  el.innerHTML = `
-    <div class="page-head">
-      <div><h1>الصفحة الرئيسية</h1><div class="sub">${on('stats') ? 'إحصائيات محدثة مباشرة من قاعدة البيانات' : 'أهلًا بك في دفء التلاوة'}</div></div>
+export async function render(el) {
+  // تحديث 029: نفس ترتيب الصفحة العامة، مع كل الأرقام لطاقم العمل
+  let d;
+  try { d = await rpc('home_data'); }
+  catch (e) { el.innerHTML = `<div class="alert warn">الصفحة الرئيسية الجديدة تحتاج تنفيذ ملف التحديث <b>029_home_page.sql</b> في Supabase.</div>`; return; }
+  const { homeHtml } = await import('../home.js');
+  // المستخدمة انتقلت لصفحة ثانية أثناء التحميل: لا نكتب فوقها
+  if (location.hash.replace(/^#\/?/, '').split('?')[0] !== '') return;
+  const tid = session.profile?.teacher_id;
+  const staffRole = !(isSupervisor() || isTeacher());
+  el.innerHTML = `<div class="page-head"><div><h1>الصفحة الرئيسية</h1><div class="sub">أهلًا بك في دفء التلاوة</div></div>
       <div class="actions">${isAdmin() ? `<a class="btn ghost sm" href="#/settings?tab=home">${icon('settings')} تخصيص الصفحة</a>` : ''}
-        ${courses.length ? `<label class="muted" style="margin:0">الدورة:</label><select id="course-sel" style="width:auto">${options([...courses].reverse(), cur?.id, { label: 'name' })}</select>` : ''}
-      </div>
-    </div>
-    ${!courses.length ? `<div class="alert">لا توجد دورات بعد. ابدئي بـ <a href="#/courses">إنشاء دورة</a> ثم <a href="#/import">استيراد قائمة الطالبات</a>.</div>` : ''}
-    ${isAdmin() ? '<div id="msg-box"></div>' : ''}
-    ${on('announcements') ? announcementsHtml(anns) : ''}
-    ${on('quick_links') ? `<div class="quick-links">${QUICK.map(([h, ic, l]) => `<a class="btn secondary" href="#/${h}">${icon(ic)} ${l}</a>`).join('')}</div>` : ''}
-    ${on('stats') ? `<div class="stats">
-      ${stat('إجمالي الطالبات في قاعدة البيانات', d.total_students, 'accent')}
-      ${stat('المشاركات في الدورة', c.total_enrolled, 'accent', cur ? cur.name : '')}
-      ${stat('الجديدات', c.new_count)}
-      ${stat('المستمرات', c.continuing_count, 'ok')}
-      ${stat('المتوقفات', c.paused_count, 'warn')}
-      ${stat('العائدات بعد التوقف', c.returned_count)}
-      ${stat('المنسحبات', c.withdrawn_count, 'err')}
-      ${(d.levels || []).map(l => stat(`طالبات ${l.name}`, l.count, '', 'المستوى الحالي في الدورة')).join('')}
-      ${stat('الأجزاء المنجزة', d.juz_completed_total, 'ok', 'دون تكرار الجزء للطالبة نفسها')}
-      ${stat('اجتزن اختبارات الأجزاء', d.students_passed_tests, 'ok', 'عدد الطالبات')}
-      ${stat('شهادات صادرة', d.certificates_issued)}
-    </div>` : ''}
-    ${on('attendance') || on('course') ? `<div class="grid-2">
-      ${on('attendance') ? `<div class="card">
-        <div class="card-head"><h2>ملخص الحضور والإنجاز ${cur ? `<small>— ${esc(cur.name)}</small>` : ''}</h2>
-          ${cur ? `<a class="btn sm secondary" href="#/attendance?course=${cur.id}">${icon('checklist')} فتح الجدول</a>` : ''}</div>
-        ${recorded ? `<dl class="kv">
-          <dt>حاضرة / منجزة</dt><dd>${a.present}</dd>
-          <dt>غائبة بعذر</dt><dd>${a.excused}</dd>
-          <dt>غائبة دون عذر</dt><dd>${a.unexcused}</dd>
-          <dt>نسبة الحضور</dt><dd>${pct(recorded ? (100 * a.present / recorded) : null)}</dd>
-          <dt>بطاقات الإنجاز المنجزة</dt><dd>${a.cards_done} من ${a.cards_eligible}</dd>
-          <dt>استحقاقات لم تُسجَّل بعد</dt><dd>${(a.eligible || 0) - recorded}</dd>
-        </dl>` : emptyState('لم يُسجَّل حضور في هذه الدورة بعد', 'checklist')}
-      </div>` : ''}
-      ${on('course') ? `<div class="card">
-        <div class="card-head"><h2>بيانات الدورة</h2>${cur ? `<a class="btn sm secondary" href="#/course/${cur.id}">فتح الدورة</a>` : ''}</div>
-        ${cur ? `<dl class="kv">
-          <dt>الدورة</dt><dd>${esc(cur.name)} (رقم ${cur.course_no})</dd>
-          <dt>الحالة</dt><dd>${courseBadge(cur.status)}</dd>
-          <dt>البداية</dt><dd>${fmtDate(cur.start_date)}</dd>
-          <dt>النهاية</dt><dd>${fmtDate(cur.end_date)}</dd>
-          <dt>عدد الأسابيع</dt><dd>${cur.weeks_count}</dd>
-        </dl>` : emptyState('لا توجد دورة')}
-      </div>` : ''}
-    </div>` : ''}
-    ${on('per_course') ? `<div class="card">
-      <div class="card-head"><h2>إحصائيات كل دورة</h2></div>
-      <div class="table-wrap"><table>
-        <thead><tr><th>الدورة</th><th>الحالة</th><th class="num">المشاركات</th><th class="num">جديدات</th><th class="num">مستمرات</th><th class="num">متوقفات</th><th class="num">عائدات</th><th class="num">منسحبات</th></tr></thead>
-        <tbody>${stats.length ? stats.map(s => `<tr>
-          <td><a href="#/course/${s.id}">${esc(s.name)}</a> <small>(${s.course_no})</small></td><td>${courseBadge(s.status)}</td>
-          <td class="num"><b>${s.total_enrolled}</b></td><td class="num">${s.new_count}</td><td class="num">${s.continuing_count}</td>
-          <td class="num">${s.paused_count}</td><td class="num">${s.returned_count}</td><td class="num">${s.withdrawn_count}</td></tr>`).join('')
-          : `<tr><td colspan="8">${emptyState('لا توجد دورات')}</td></tr>`}</tbody>
-      </table></div>
-    </div>` : ''}`;
-  el.querySelector('#course-sel')?.addEventListener('change', e => { location.hash = `#/?course=${e.target.value}`; });
-  if (isAdmin()) (await import('../messages.js')).mountAdminMessages(el.querySelector('#msg-box'));
+        ${isSupervisor() ? `<a class="btn" href="#/supervision">${icon('flower')} مجموعاتي</a>` : isTeacher() && tid ? `<a class="btn" href="#/teacher/${tid}">${icon('user')} صفحتي</a>` : ''}</div></div>
+    ${isTeacher() && !tid ? '<div class="alert warn">لم يُربط حسابك بسجل معلمة بعد. تواصلي مع الإدارة.</div>' : ''}
+    ${staffRole && !(d.courses || []).length ? `<div class="alert">لا توجد دورات بعد. ابدئي بـ <a href="#/courses">إنشاء دورة</a> ثم <a href="#/import">استيراد قائمة الطالبات</a>.</div>` : ''}
+    <div id="msg-box"></div>
+    ${homeHtml(d, { staff: true, openCourse: staffRole })}`;
+  (await import('../messages.js')).newMsgNotice(el.querySelector('#msg-box'));
 }
