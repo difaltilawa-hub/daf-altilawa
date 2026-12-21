@@ -221,7 +221,7 @@ export async function publicMessagesHtml() {
 }
 
 // ------------------------------------------------ صفحة الطالبة (بدون حساب): رقمها + رمز الدخول أو آخر 4 أرقام من جوالها
-const TOKEN_KEY = 'dt_student_token';
+const TOKEN_KEY = 'dt_student_token', TAB_KEY = 'dt_st_tab';
 export async function renderStudentPage(root) {
   const token = localStorage.getItem(TOKEN_KEY);
   if (!token) return studentLogin(root);
@@ -231,9 +231,20 @@ export async function renderStudentPage(root) {
   catch (e) { localStorage.removeItem(TOKEN_KEY); return studentLogin(root, e.message); }
   if (!d.has_password) return studentSetPassword(root, token, d, true);
   const emojis = (d.emojis && d.emojis.length ? d.emojis : DEFAULT_EMOJIS);
-  root.innerHTML = `<div class="page-head"><div><h1>أهلًا ${esc(d.name)} 🌸</h1><div class="sub">رسائلك من دفء التلاوة</div></div>
+  const seenKey = 'dt_seen_' + (d.id || d.name), seen = new Set(JSON.parse(localStorage.getItem(seenKey) || '[]'));
+  const newCount = d.messages.filter(m => !seen.has(m.id)).length;
+  const tab = sessionStorage.getItem(TAB_KEY) === 'msgs' ? 'msgs' : 'profile';
+  root.innerHTML = `<div class="page-head"><div><h1>أهلًا ${esc(d.name)} 🌸</h1><div class="sub">صفحتك في دفء التلاوة</div></div>
       <div class="actions"><button class="btn ghost" id="st-pw">🔒 كلمة السر والجوال</button><button class="btn ghost" id="st-out">تسجيل الخروج</button></div></div>
-    ${d.messages.length ? `<div class="msg-list">${d.messages.map(m => `<div class="card msg-item st-msg" data-id="${m.id}">
+    <div class="pf-tabs st-tabs"><a href="#" data-sttab="profile" class="${tab === 'profile' ? 'active' : ''}">👤 صفحتي</a>
+      <a href="#" data-sttab="msgs" class="${tab === 'msgs' ? 'active' : ''}">✉️ الرسائل ${newCount && tab !== 'msgs' ? `<span class="nav-count st-count">${newCount}</span>` : ''}</a></div>
+    <div id="st-body"></div>`;
+  root.querySelectorAll('[data-sttab]').forEach(a => a.addEventListener('click', e => { e.preventDefault(); sessionStorage.setItem(TAB_KEY, a.dataset.sttab); renderStudentPage(root); }));
+  root.querySelector('#st-pw').onclick = () => studentSetPassword(root, token, d, false);
+  root.querySelector('#st-out').onclick = async () => { try { await sb.rpc('student_logout', { p_token: token }); } catch {} localStorage.removeItem(TOKEN_KEY); sessionStorage.removeItem(TAB_KEY); renderStudentPage(root); };
+  const body = root.querySelector('#st-body');
+  if (tab === 'profile') { const { renderStudentProfile } = await import('./pages/profile.js'); return renderStudentProfile(body, token); }
+  body.innerHTML = `${d.messages.length ? `<div class="msg-list">${d.messages.map(m => `<div class="card msg-item st-msg" data-id="${m.id}">
       <div class="msg-meta"><span class="muted">من: ${esc(m.sender || 'الإدارة')} · ${fmtDateTime(m.created_at)}</span></div>
       ${contentHtml(m, { fileLink: true })}
       ${canReact(m) ? `<div class="st-reacts">${emojis.map(em => `<button class="st-react ${m.mine === em ? 'sel' : ''}" data-em="${esc(em)}">${esc(em)} <small>${(m.reactions || {})[em] || ''}</small></button>`).join('')}</div>` : ''}
@@ -241,7 +252,6 @@ export async function renderStudentPage(root) {
       ${canText(m) ? `<form class="msg-reply-form st-reply"><textarea rows="2" maxlength="4000" placeholder="اكتبي ردك (يظهر لكل من وصلته الرسالة)"></textarea><button class="btn sm">💬 رد</button></form>` : ''}
     </div>`).join('')}</div>` : '<div class="card" style="text-align:center">لا توجد رسائل لك بعد 🌷</div>'}`;
   // علامة «جديدة» للرسائل التي لم تفتحها الطالبة من قبل
-  const seenKey = 'dt_seen_' + (d.id || d.name), seen = new Set(JSON.parse(localStorage.getItem(seenKey) || '[]'));
   root.querySelectorAll('.st-msg').forEach(c => { if (!seen.has(c.dataset.id)) c.querySelector('.msg-meta').insertAdjacentHTML('afterbegin', '<span class="badge err st-new">🔴 جديدة</span> '); });
   localStorage.setItem(seenKey, JSON.stringify(d.messages.map(m => m.id)));
   root.querySelectorAll('.st-reply').forEach(f => f.addEventListener('submit', async e => {
@@ -251,8 +261,6 @@ export async function renderStudentPage(root) {
     if (r.error) { toast(r.error.message, 'error'); btn.disabled = false; return; }
     toast('تم إرسال ردك'); renderStudentPage(root);
   }));
-  root.querySelector('#st-pw').onclick = () => studentSetPassword(root, token, d, false);
-  root.querySelector('#st-out').onclick = async () => { try { await sb.rpc('student_logout', { p_token: token }); } catch {} localStorage.removeItem(TOKEN_KEY); renderStudentPage(root); };
   root.querySelectorAll('.st-react').forEach(b => b.addEventListener('click', async () => {
     b.disabled = true;
     const r = await sb.rpc('student_react', { p_token: token, p_message: b.closest('[data-id]').dataset.id, p_emoji: b.dataset.em });
