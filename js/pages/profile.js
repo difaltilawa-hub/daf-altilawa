@@ -1,6 +1,6 @@
 import { sb, run, fetchAll, getLevels, getTags, getNoteTypes, getCourses, getFieldOptions, getSettings, tagsForCourse, canEdit } from '../db.js';
 import { optionChip } from './teacher.js';
-import { esc, fmtDate, fmtDateTime, pct, generalBadge, participationBadge, courseBadge, emptyState, badge } from '../ui.js';
+import { esc, fmtDate, fmtDateTime, pct, generalBadge, participationBadge, courseBadge, emptyState, badge, toastError } from '../ui.js';
 import { icon } from '../icons.js';
 import { ACTION_TYPES, TEST_RESULTS, juzLabel } from '../constants.js';
 import { juzChips, juzShort, openCertFile } from '../juzpick.js';
@@ -48,6 +48,8 @@ export async function render(el, { id }) {
         <dt>الاسم</dt><dd>${esc(st.full_name)}</dd>
         ${st.student_aliases?.length ? `<dt>صيغ أخرى للاسم</dt><dd>${st.student_aliases.map(a => esc(a.alias)).join('، ')}</dd>` : ''}
         <dt>رقم التواصل</dt><dd dir="ltr" style="text-align:end">${esc(st.phone || '—')}</dd>
+        ${canEdit() && st.login_code !== undefined ? `<dt>🔑 رمز دخول الطالبة</dt><dd><b dir="ltr">${esc(st.login_code || '—')}</b> <button class="btn sm ghost" id="new-code" title="رمز جديد">🔄 تغيير</button></dd>
+        <dt>🔒 دخول الطالبة</dt><dd id="portal-st" class="muted">…</dd>` : ''}
         <dt>تاريخ التسجيل</dt><dd>${fmtDate(st.registered_on)}</dd>
         <dt>الحالة العامة</dt><dd>${generalBadge(st.general_status)}${isLapsedSt ? ' ' + LAPSED_BADGE : ''}</dd>
         ${st.notes ? `<dt>ملاحظات</dt><dd style="font-weight:400">${esc(st.notes)}</dd>` : ''}
@@ -87,6 +89,17 @@ export async function render(el, { id }) {
 
   if (!window.__cfBound) { window.__cfBound = true; document.addEventListener('click', e => { const b = e.target.closest('[data-cfile]'); if (b && location.hash.startsWith('#/student/')) openCertFile(b.dataset.cfile); }); }
   el.querySelector('#edit')?.addEventListener('click', () => openStudentForm(st, () => render(el, { id })));
+  if (el.querySelector('#portal-st')) (async () => {
+    const box = el.querySelector('#portal-st');
+    try { const { data: at, error } = await sb.rpc('student_portal_status', { p_student: id }); if (error) throw error;
+      box.innerHTML = at ? `أنشأت كلمة سر (${fmtDateTime(at)}) <button class="btn sm ghost" id="pw-reset">إعادة تعيين كلمة السر</button>` : 'لم تُنشئ كلمة سر بعد — تدخل برقمها ورمز الدخول';
+      box.querySelector('#pw-reset')?.addEventListener('click', async () => { try { const { error: e2 } = await sb.rpc('student_reset_password', { p_student: id }); if (e2) throw e2; render(el, { id }); } catch (e) { toastError(e); } });
+    } catch { box.textContent = '—'; }
+  })();
+  el.querySelector('#new-code')?.addEventListener('click', async () => {
+    const code = String(Math.floor(Math.random() * 10000)).padStart(4, '0');
+    try { await run(sb.from('students').update({ login_code: code }).eq('id', id)); render(el, { id }); } catch (e) { toastError(e); }
+  });
   el.querySelector('#enroll-course')?.addEventListener('change', e => {
     const c = courses.find(x => x.id === e.target.value); e.target.value = '';
     if (c) openEnrollForm({ course: c, student: st, onSaved: () => render(el, { id }) });
