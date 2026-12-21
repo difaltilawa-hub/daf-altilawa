@@ -9,13 +9,12 @@ export const SETTINGS_TABS = TABS;
 const GROUPS = [
   { title: 'الطالبات والدورات', items: [['course', '📚', 'إعدادات الدورة'], ['levels', '📶', 'المستويات'], ['reqs', '📅', 'أنواع الاستحقاقات'], ['notes', '📝', 'أنواع الملاحظات'], ['tags', '🏷️', 'الخانات والعلامات']] },
   { title: 'المشرفات والمعلمات', admin: true, items: [['symbols', '⭐', 'رموز المشرفات'], ['challenge', '🏆', 'التميز والتحدي'], ['report', '📊', 'التقرير الأسبوعي'], ['teacherFields', '👩‍🏫', 'قوائم المعلمات']] },
-  { title: 'الموقع والحسابات', items: [['home', '🎨', 'الصفحة الرئيسية والشعار', true], ['reactions', '💬', 'الرسائل وتفاعلات الطالبات'], ['account', '👥', 'الحساب والصلاحيات']] },
+  { title: 'الموقع والحسابات', items: [['home', '🎨', 'الصفحة الرئيسية والشعار', true], ['account', '👥', 'الحساب والصلاحيات']] },
 ];
 const ADMIN_KEYS = ['home', 'report', 'symbols', 'challenge', 'teacherFields'];
-const ADMIN_ONLY = ['reactions'];
 export async function render(el, { query }) {
   const admin = isAdmin();
-  const groups = GROUPS.filter(g => admin || !g.admin).map(g => ({ ...g, items: g.items.filter(i => admin || (!ADMIN_KEYS.includes(i[0]) && !ADMIN_ONLY.includes(i[0]))) })).filter(g => g.items.length);
+  const groups = GROUPS.filter(g => admin || !g.admin).map(g => ({ ...g, items: g.items.filter(i => admin || !ADMIN_KEYS.includes(i[0])) })).filter(g => g.items.length);
   const all = groups.flatMap(g => g.items.map(i => i[0]));
   let tab = all.includes(query.tab) ? query.tab : all[0];
   el.innerHTML = `<div class="page-head"><div><h1>الإعدادات</h1><div class="sub">${admin ? 'كل إعدادات الموقع في مكان واحد. اختاري القسم من القائمة.' : 'عرض فقط — التعديل متاح للمديرة'}</div></div>${admin ? '<div class="actions"><a class="btn secondary" href="#/import-reports">📥 إدراج تقارير قديمة</a></div>' : ''}</div>
@@ -29,33 +28,7 @@ export async function render(el, { query }) {
     history.replaceState(null, '', '#/settings?tab=' + tab); draw();
   });
   const pane = () => el.querySelector('#pane');
-  const draw = async () => { pane().innerHTML = '<div class="loader"></div>'; try { if (ADMIN_KEYS.includes(tab)) { const m = await import('./admin-setup.js'); await m.adminPane(pane(), tab, query); } else await ({ tags, levels, notes, reqs, course, account, reactions })[tab](pane()); } catch (e) { pane().innerHTML = `<div class="alert err">${esc(e.message)}</div>`; } };
-
-  // ------------------------------------------------ إيموجيات تفاعل الطالبات مع الرسائل (تحديث 026)
-  async function reactions(p0) {
-    invalidate('settings');
-    const p = document.createElement('div'); p0.innerHTML = ''; p0.appendChild(p);
-    let list = (await getSettings()).message_reactions || ['❤️', '👍', '🤲', '🌸'];
-    const save = async () => { await run(sb.from('app_settings').upsert({ key: 'message_reactions', value: list, description: 'إيموجيات تفاعل الطالبات مع الرسائل' }, { onConflict: 'key' })); invalidate('settings'); toast('تم الحفظ'); };
-    const draw = () => {
-      p.innerHTML = `<div class="card"><h2>💬 إيموجيات تفاعل الطالبات</h2>
-        <p class="muted">هذه الإيموجيات تظهر تحت كل رسالة عند الطالبة، تختار واحدًا منها. وعدد التفاعلات يظهر لك وللمرسِلة ولكل الطالبات اللي وصلتهن الرسالة.</p>
-        <div class="react-edit">${list.map((e, i) => `<span class="react-chip">${esc(e)} <button class="btn sm ghost" data-rm="${i}" title="حذف">✕</button>${i ? `<button class="btn sm ghost" data-up="${i}" title="تقديم">→</button>` : ''}</span>`).join('') || '<span class="muted">لا توجد إيموجيات</span>'}</div>
-        <form id="re-add" class="filters" style="margin-top:1rem;align-items:flex-end"><div><label>إيموجي جديد</label><input id="re-in" maxlength="8" style="width:110px;font-size:1.3rem;text-align:center" placeholder="🤍"></div><button class="btn">إضافة</button></form>
-        <div class="help">حتى 8 إيموجيات. التفاعلات السابقة بإيموجي محذوف تبقى محسوبة.</div>
-        <hr style="margin:1.2rem 0;border:0;border-top:1px solid var(--grey-pink-light)">
-        <h2>🎓 دخول الطالبات</h2>
-        <p class="muted">تدخل الطالبة من زر «🎓 دخول الطالبات» أعلى الصفحة العامة برقمها ورمز الدخول (4 أرقام)، أو آخر 4 أرقام من جوالها المسجّل. رمز كل طالبة يظهر في ملفها، وتقدرين تصدّرين كل الرموز من صفحة «الطالبات» ← «🔑 رموز الدخول».</p></div>`;
-    };
-    draw();
-    p.addEventListener('click', async e => { const b = e.target.closest('[data-rm],[data-up]'); if (!b) return;
-      if (b.dataset.rm) list.splice(+b.dataset.rm, 1); else { const i = +b.dataset.up; [list[i - 1], list[i]] = [list[i], list[i - 1]]; }
-      try { await save(); } catch (err) { toastError(err); } draw(); });
-    p.addEventListener('submit', async e => { if (e.target.id !== 're-add') return; e.preventDefault();
-      const v = p.querySelector('#re-in').value.trim(); if (!v) return;
-      if (list.includes(v)) return toast('موجود من قبل', 'info'); if (list.length >= 8) return toast('الحد 8 إيموجيات', 'warn');
-      list.push(v); try { await save(); } catch (err) { toastError(err); } draw(); });
-  }
+  const draw = async () => { pane().innerHTML = '<div class="loader"></div>'; try { if (ADMIN_KEYS.includes(tab)) { const m = await import('./admin-setup.js'); await m.adminPane(pane(), tab, query); } else await ({ tags, levels, notes, reqs, course, account })[tab](pane()); } catch (e) { pane().innerHTML = `<div class="alert err">${esc(e.message)}</div>`; } };
 
   // ------------------------------------------------ العلامات
   async function tags(p) {

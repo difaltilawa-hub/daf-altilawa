@@ -58,7 +58,6 @@ supabase/022_auto_attendance.sql الحضور والإنجاز بالأيام + 
 supabase/023_manual_followup.sql غياب التلاوة = غياب تابع في البطاقة (الدورات اليدوية)
 supabase/024_admin_messages.sql رسائل المديرة للطالبات والمشرفات والمعلمات (نص + صورة + ملف)
 supabase/025_teacher_change_level.sql المعلمة تغيّر مستوى طالباتها
-supabase/026_messages_v2.sql الرسائل كاملة (جهات متعددة، ردود، تفاعلات) + دخول الطالبات
 supabase/schema.sql      الجداول والعلاقات والفهارس والدوال وسياسات RLS والإعدادات الأولية
 docs/                    أدلة الإعداد والنشر وتقرير الاختبار
 tests/db_scenarios.sql   اختبار سيناريوهات قاعدة البيانات

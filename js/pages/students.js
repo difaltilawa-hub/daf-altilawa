@@ -22,7 +22,6 @@ export async function render(el, { query }) {
         ${isAdmin() ? `<button class="btn secondary" id="merge">${icon('merge')} دمج سجلين مكررين</button>` : ''}
         <a class="btn ghost" href="#/actions">${icon('history')} سجل الإجراءات</a>
         <button class="btn ghost" id="exp">${icon('download')} تصدير Excel</button>
-        ${canEdit() ? '<button class="btn ghost" id="codes">🔑 رموز الدخول</button>' : ''}
       </div>
     </div>
     <div class="card">
@@ -73,12 +72,6 @@ export async function render(el, { query }) {
   el.querySelector('#status').addEventListener('change', e => { state.status = e.target.value; draw(); });
   el.querySelector('#sort').addEventListener('change', e => { state.sort = e.target.value; draw(); });
   el.querySelector('#add')?.addEventListener('click', () => openStudentForm(null, reload));
-  el.querySelector('#codes')?.addEventListener('click', async () => {
-    try {
-      const all = await fetchAll(() => sb.from('students').select('student_no, full_name, login_code, phone, general_status').order('student_no'));
-      exportXlsx([['رقم الطالبة', 'الاسم', 'رمز الدخول', 'آخر 4 أرقام من الجوال'], ...all.filter(x => x.general_status !== 'archived').map(x => [x.student_no, x.full_name, x.login_code || '', (x.phone || '').replace(/\D/g, '').slice(-4)])], 'رموز دخول الطالبات', 'الرموز');
-    } catch (e) { toastError(e); }
-  });
   el.querySelector('#exp').addEventListener('click', () => {
     const rows = [['الرقم التعريفي', 'اسم الطالبة', 'رقم التواصل', 'تاريخ التسجيل', 'الحالة العامة', 'عدد الدورات'],
       ...filtered().map(s => [s.student_no, s.full_name, s.phone || '', s.registered_on, GENERAL_STATUS[s.general_status]?.label + (lapsed(s) ? ' — ' + LAPSED_LABEL : ''), cntOf(s)])];
