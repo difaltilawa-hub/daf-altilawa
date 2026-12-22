@@ -39,7 +39,7 @@ export async function render(el, { id, query }) {
   if (query.tab) nav.tab = query.tab;
   const saveNav = () => localStorage.setItem(LS, JSON.stringify(nav));
 
-  let G, GS = {}, prevR = new Map(), courseName = '', syms = [], students = [], marks = [], acts = [], out = new Map(), tps = [], pss = [], tevs = new Map(), fopts = [], fieldNames = ['القائمة 1', 'القائمة 2'];
+  let G, GS = {}, vaseN = 3, prevR = new Map(), courseName = '', syms = [], students = [], marks = [], acts = [], out = new Map(), tps = [], pss = [], tevs = new Map(), fopts = [], fieldNames = ['القائمة 1', 'القائمة 2'];
   let markMap, actMap, psBySt, stById, symById;
   // الرموز الموحدة من «إعدادات الإدارة» (الرموز القديمة غير الموحدة تبقى لعرض ما سُجّل بها فقط)
   const live = () => syms.some(s => s.master_id) ? syms.filter(s => s.master_id) : syms;
@@ -61,7 +61,8 @@ export async function render(el, { id, query }) {
     // أين وصلت الطالبة في الدورة السابقة (يظهر بخط صغير بجانب الاسم)
     try { const cs = await getCourses(); const cur = cs.find(c => c.id === G.course_id); prevR = cur ? await prevReachedMap(cs, cur, students.map(x => x.student_id).filter(Boolean)) : new Map(); } catch { prevR = new Map(); }
     invalidate('settings', 'course_setups');
-    try { GS = (await getSettingsFor(G.course_id))[RS_KEY] || {}; } catch { GS = {}; }
+    // بعد كم غياب بطاقة تصير الطالبة مزهرية: رقم الدورة، وإلا الافتراضي، وإلا 3 (تحديث 043)
+    try { const st = await getSettingsFor(G.course_id); GS = st[RS_KEY] || {}; vaseN = +st['vase_after:' + G.course_id] || +st.vase_after || 3; } catch { GS = {}; vaseN = 3; }
     await loadTeacher();
     build();
   }
@@ -106,6 +107,9 @@ export async function render(el, { id, query }) {
   const isAbs = s => s?.meaning === 'absence';
   const isInc = s => s?.meaning === 'incomplete';
   const followup = (w, d, sid) => isAbs(val(w, 'lqa', d, sid)); // غياب التلاوة = غياب تابع في البطاقة
+  // «مزهرية» 🏺: بلغت غيابات بطاقتها قبل هذا اللقاء العدد المحدد في إعدادات الدورة. الغياب المعوَّض يبقى محسوبًا، والغياب التابع لا يُحسب (تحديث 043)
+  const cardAbsBefore = (w, d, sid) => { let n = 0; for (let x = 1; x <= w; x++) for (let y = 1; y <= (x === w ? d - 1 : spw()); y++) if (!noCard(x, y) && !followup(x, y, sid) && isAbs(val(x, 'btq', y, sid))) n++; return n; };
+  const isVase = (w, d, sid) => cardAbsBefore(w, d, sid) >= vaseN;
   const actVal = (w, sid, aid) => { let best = -1, v = false; for (const a of actMap.get(sid + '|' + aid) || []) if (a.week_no <= w && a.week_no > best) { best = a.week_no; v = a.is_on; } return v; };
   // أول لقاء تحضره الطالبة مع المعلمة (أول لقاء تلاوة غير مسجّل كغياب) لا يكون له رمز
   const firstMeeting = sid => { for (let w = 1; w <= (G.total_weeks || 1); w++) for (let d = 1; d <= spw(); d++) if (!isAbs(val(w, 'lqa', d, sid))) return { w, d }; return null; };
@@ -181,7 +185,7 @@ export async function render(el, { id, query }) {
       const bits = m ? [o1 ? chip(o1) + (unl ? ' <span class="badge warn" title="اربطي رمز التلاوة بهذا الخيار من «الإعدادات ← رموز المشرفات»">⚠️ غير مربوط برمز</span>' : '') : '', r[m + '_opt2_id'] ? chip(r[m + '_opt2_id']) : '', r[m + '_note'] ? `<span class="muted">«${esc(r[m + '_note'])}»</span>` : '', r[m + '_copy'] ? '<span class="badge warn" title="سجّلت المعلمة أن على الطالبة نسخًا">✍️ نسخ</span>' : ''].filter(Boolean) : [];
       return `<span class="sg-tinfo">👩‍🏫 ${esc(periodLabel(r0))}${bits.length ? ' — ' + bits.join(' ') : ''}</span>`; }).join('');
     return `<div class="sg-row" data-sid="${sid}">
-      <div class="sg-row-top"><span class="sg-name"><span class="sg-idx">${idx}</span>${esc(s.full_name)}${s.seat_flag ? ' 🪑' : ''}${prevReachedHtml(prevR.get(s.student_id))}${dup ? ` <span class="badge warn" title="${esc(ps.map(periodLabel).join(' + '))}">⚠ في أكثر من فترة</span>` : ''}${s.student_id ? '' : ' <span class="badge grey">غير مربوطة بسجل الدورة</span>'}${(bl => bl ? ` <span class="badge err" title="تُفتح بعد الضغط على «تعويض» في ذلك اللقاء">🚫 موقوفة عن التصحيح — بطاقة الأسبوع ${bl.week_no} اللقاء ${bl.day_no}</span>` : '')(blockOf(sid))}</span>
+      <div class="sg-row-top"><span class="sg-name"><span class="sg-idx">${idx}</span>${esc(s.full_name)}${s.seat_flag ? ' 🪑' : ''}${isVase(w, d, sid) ? ' <span class="badge warn sg-vase" title="غيابات البطاقة السابقة: ${cardAbsBefore(w, d, sid)} (الحد في هذه الدورة ${vaseN}). إذا لم تنجز بطاقة هذا اللقاء لا تدخل في التقرير اليومي">🏺 مزهرية</span>' : ''}${prevReachedHtml(prevR.get(s.student_id))}${dup ? ` <span class="badge warn" title="${esc(ps.map(periodLabel).join(' + '))}">⚠ في أكثر من فترة</span>` : ''}${s.student_id ? '' : ' <span class="badge grey">غير مربوطة بسجل الدورة</span>'}${(bl => bl ? ` <span class="badge err" title="تُفتح بعد الضغط على «تعويض» في ذلك اللقاء">🚫 موقوفة عن التصحيح — بطاقة الأسبوع ${bl.week_no} اللقاء ${bl.day_no}</span>` : '')(blockOf(sid))}</span>
         <span class="sg-acts">${A().map(a => `<button class="sg-btn act ${actVal(w, sid, a.id) ? 'sel' : ''}" data-act="${a.id}" title="${esc(a.label)}" ${ro ? 'disabled' : ''}>${esc(a.emoji)}</button>`).join('')}</span></div>
       ${tInfo ? `<div class="sg-tline">${tInfo}</div>` : ''}
       <div class="sg-opts"><span class="sg-k">تلاوة</span>${first ? '<span class="sg-btn ghost">🆕 أول لقاء مع المعلمة — بدون رمز</span>' : ''}${btns(lqaList, 'lqa')}</div>
@@ -325,42 +329,37 @@ export async function render(el, { id, query }) {
   }
 
   // ------------------------------------------------ التقرير اليومي والناقص
-  const btqStatus = (sid, w, d) => { if (noCard(w, d)) return 'nodata'; if (followup(w, d, sid)) return 'absent'; const v = val(w, 'btq', d, sid); if (!v) return 'nodata'; return isAbs(v) ? 'absent' : 'present'; };
-  function excludedByHistory(sid, tw, td) { // آلية الاستبعاد التراكمية للبطاقة
-    let st = 'normal', ab = 0;
-    outer: for (let w = 1; w <= tw; w++) for (let d = 1; d <= (w === tw ? td : spw()); d++) {
-      const s = btqStatus(sid, w, d); if (s === 'nodata') continue;
-      if (st === 'excluded_permanent') break outer;
-      if (st === 'normal') { if (s === 'absent' && ++ab >= 2) st = 'excluded_recoverable'; }
-      else if (st === 'excluded_recoverable') { if (s === 'present') st = 'sensitive'; }
-      else if (st === 'sensitive') { if (s === 'absent') st = 'excluded_permanent'; }
-    }
-    return st === 'excluded_recoverable' || st === 'excluded_permanent';
-  }
+  // الأساس = من حضرن تلاوة هذا اليوم (الغائبة عن التلاوة لا تدخل في أي رقم)، إلا المزهرية التي لم تنجز بطاقتها فتخرج من التقرير كله (تحديث 043)
+  // الشعلة = حضرت وأنجزت بطاقتها، والنسبة = الشعلات ÷ الحاضرات. البطاقة غير المسجّلة لا تُحسب شعلة، ويظهر تنبيه باسم صاحبتها
   function dailyStats() {
-    const w = nav.week, d = nav.day; let total = 0, absent = 0, inc = 0;
+    const w = nav.week, d = nav.day, last = noCard(w, d), blank = [], vases = []; let total = 0, absent = 0, inc = 0;
     roster().forEach(s => {
-      if (isAbs(val(w, 'lqa', d, s.id))) return;
-      if (excludedByHistory(s.id, w, d)) return;
+      if (followup(w, d, s.id)) return;
+      const v = last ? null : val(w, 'btq', d, s.id);
+      if (!last && (!v || isAbs(v) || isInc(v)) && isVase(w, d, s.id)) { vases.push(s.full_name); return; }
       total++;
-      if (btqStatus(s.id, w, d) === 'absent') { absent++; return; }
-      if (isInc(val(w, 'btq', d, s.id))) inc++;
+      if (last) return; // آخر لقاء: تلاوة فقط بدون بطاقة
+      if (!v) blank.push(s.full_name); else if (isAbs(v)) absent++; else if (isInc(v)) inc++;
     });
-    const pctV = total ? ((total - absent - inc) / total) * 100 : 0;
-    return { total, absent, inc, pct: Math.round(pctV * 10) / 10 };
+    const done = total - absent - inc - blank.length;
+    return { total, done, absent, inc, blank, vases, last, pct: total ? Math.round(done / total * 1000) / 10 : 0 };
   }
+  // القوالب المحفوظة قبل 043 كتبت {الكلي} في سطر الشعلات، والمقصود فيه عدد الشعلات
+  const flameTpl = t => { t = String(t ?? ''); return t.includes('{الشعلات}') ? t : t.split('\n').map(l => /شعلات/.test(l.replace(/[\u0640\u064B-\u0652]/g, '')) ? l.replaceAll('{الكلي}', '{الشعلات}') : l).join('\n'); };
   function openDaily() {
     const m = modal({ title: `📄 التقرير اليومي — الأسبوع ${ordName(nav.week)}، اليوم ${ordName(nav.day)}`, wide: true,
-      body: `<div class="field"><label>قالب التقرير</label><div class="muted" style="font-size:.85rem;margin-bottom:.3rem">اكتبي القالب بحريتك، واستخدمي هذه الرموز مكان الأرقام: {الكلي} — {الغائبات} — {الناقص} — {النسبة}</div>
-        <textarea id="tpl" style="min-height:170px" ${ro ? 'disabled' : ''}>${esc(G.daily_template)}</textarea></div>
+      body: `<div class="field"><label>قالب التقرير</label><div class="muted" style="font-size:.85rem;margin-bottom:.3rem">اكتبي القالب بحريتك، واستخدمي هذه الرموز مكان الأرقام:<br>{الشعلات} حضرن التلاوة وأنجزن البطاقة — {الغائبات} حضرن التلاوة وغبن عن البطاقة — {الناقص} إنجاز غير مكتمل — {الكلي} كل من حضرن التلاوة — {النسبة} الشعلات ÷ الكلي</div>
+        <textarea id="tpl" style="min-height:170px" ${ro ? 'disabled' : ''}>${esc(flameTpl(G.daily_template))}</textarea></div>
         <button class="btn" id="gen">✨ توليد التقرير</button><div id="res" style="margin-top:1rem"></div>`, foot: null });
     const tpl = m.el.querySelector('#tpl');
     const save = debounce(async () => { try { await run(sb.from('sup_groups').update({ daily_template: tpl.value }).eq('id', id)); G.daily_template = tpl.value; } catch (e) { toastError(e); } }, 600);
     tpl.addEventListener('input', save);
     m.el.querySelector('#gen').addEventListener('click', () => {
       const s = dailyStats();
-      const txt = tpl.value.replace(/\{الكلي\}/g, s.total).replace(/\{الغائبات\}/g, s.absent).replace(/\{الناقص\}/g, s.inc).replace(/\{النسبة\}/g, s.pct);
-      m.el.querySelector('#res').innerHTML = outBox('التقرير جاهز', txt, 170);
+      const txt = flameTpl(tpl.value).replace(/\{الشعلات\}/g, s.done).replace(/\{الكلي\}/g, s.total).replace(/\{الغائبات\}/g, s.absent).replace(/\{الناقص\}/g, s.inc).replace(/\{النسبة\}/g, s.pct);
+      m.el.querySelector('#res').innerHTML = (s.blank.length ? `<div class="alert warn" id="daily-blank">بطاقات لم تُسجّل بعد (${s.blank.length})، ولم تُحسب من الشعلات: ${s.blank.map(esc).join('، ')}</div>` : '')
+        + (s.vases.length ? `<div class="alert" id="daily-vases">🏺 لم ينجزن البطاقة ولا يدخلن في التقرير (${s.vases.length}): ${s.vases.map(esc).join('، ')}</div>` : '')
+        + (s.last ? '<div class="alert">آخر لقاء في الدورة بدون بطاقة، فكل من حضرت التلاوة محسوبة.</div>' : '') + outBox('التقرير جاهز', txt, 170);
     });
     m.el.addEventListener('click', e => { const b = e.target.closest('[data-copy]'); if (b) copyText(b.closest('.sg-out').querySelector('textarea').value); });
   }
@@ -369,7 +368,9 @@ export async function render(el, { id, query }) {
     roster().forEach(s => {
       const te = !val(w, 'lqa', d, s.id) && !isFirst(w, d, s.id), be = !noCard(w, d) && !followup(w, d, s.id) && !val(w, 'btq', d, s.id);
       let r = te && be ? 'ما سُجّل شيء (تلاوة وبطاقة فارغة)' : te ? 'التلاوة فارغة' : be ? 'البطاقة فارغة' : isInc(val(w, 'btq', d, s.id)) ? 'إنجاز ناقص' : null;
-      if (r) lines.push(`${s.full_name} — ${r}`);
+      const vase = isVase(w, d, s.id);
+      if (!r && vase && !noCard(w, d) && !followup(w, d, s.id) && isAbs(val(w, 'btq', d, s.id))) r = 'لم تنجز البطاقة'; // تظهر هنا لأنها لا تظهر في التقرير اليومي
+      if (r) lines.push(`${s.full_name}${vase ? ' 🏺' : ''} — ${r}`);
     });
     const m = modal({ title: '⏸️ الناقص اليوم', wide: true, body: outBox('الناقص', `*الناقص اليوم*\n> الأسبوع ${ordName(w)} — اليوم ${ordName(d)}\n\n` + (lines.length ? lines.join('\n') : 'لا يوجد أي ناقص اليوم ✅'), 240), foot: null });
     m.el.addEventListener('click', e => { const b = e.target.closest('[data-copy]'); if (b) copyText(b.closest('.sg-out').querySelector('textarea').value); });

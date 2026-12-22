@@ -8,7 +8,7 @@ import { RS_KEY, RS_DEFAULT, rsMerge } from '../supreport.js';
 import { teacherFieldsPane } from './teacher-fields.js';
 import { openCourseForm } from './courses.js';
 
-export const SECTIONS = [['course', '📚', 'إعدادات الدورة', 'عدد الأسابيع، التواريخ، الحالة، والصورة'], ['symbols', '⭐', 'رموز المشرفات', 'لقاء التلاوة، إنجاز البطاقة، الفعاليات'], ['challenge', '🏆', 'التميز والتحدي', 'رمز التميز، رمز التحدي، ويومه وأسابيعه'],
+export const SECTIONS = [['course', '📚', 'إعدادات الدورة', 'عدد الأسابيع، المزهرية، التواريخ، الحالة، والصورة'], ['symbols', '⭐', 'رموز المشرفات', 'لقاء التلاوة، إنجاز البطاقة، الفعاليات'], ['challenge', '🏆', 'التميز والتحدي', 'رمز التميز، رمز التحدي، ويومه وأسابيعه'],
   ['report', '📊', 'التقرير الأسبوعي', 'نصوص التقرير والتقارير الإضافية'], ['teacherFields', '👩‍🏫', 'قوائم المعلمات', 'خيارات القائمتين، علامة النسخ، والمستويات']];
 const KINDS = [['tilawa', 'رموز لقاء التلاوة'], ['bataqa', 'رموز إنجاز البطاقة'], ['activity', 'رموز الفعاليات']];
 const MEANINGS = { normal: 'عادي', absence: 'يُحسب غيابًا', incomplete: 'إنجاز ناقص' };
@@ -93,6 +93,26 @@ export async function courseSetupPane(el, query = {}) {
   // قائمة مفتوحة تعتمد على ما تغيّر الآن: يُعاد رسمها
   const touch = k => { const a = bodyEl.querySelector(`.cs-acc[data-acc="${k}"]`); if (a?.open) paintSec(a); };
 
+  // ------------------------------------------------ المزهرية: بعد كم غياب بطاقة (تحديث 043)
+  // المفتاح vase_after هو الافتراضي، و vase_after:<الدورة> لدورة بعينها، فيعمل حتى للدورة التي على الإعدادات العامة. يقرؤه sgroup.js
+  async function vaseBox(box, c) {
+    invalidate('settings'); const s = await getSettings(), key = c ? 'vase_after:' + c.id : 'vase_after', now = +s[key] || +s.vase_after || 3;
+    box.innerHTML = `<div class="cs-weeks cs-vase"><label for="cs-v">🏺 بعد كم غياب بطاقة تصير الطالبة مزهرية${c ? ' في هذه الدورة' : '؟ (لكل دورة ما حددتِ لها رقمًا)'}${c ? '؟' : ''}</label>
+        <div>${[2, 3].map(n => `<button type="button" class="btn sm ${n === now ? '' : 'secondary'}" data-v="${n}">${n === 2 ? 'غيابين' : '3 غيابات'}</button>`).join('')}<input id="cs-v" type="number" min="1" max="50" required value="${now}" aria-label="عدد غيابات البطاقة"><button type="button" class="btn" data-vsave>حفظ المزهرية</button></div>
+        <div class="muted">بعد هذا العدد، إذا ما أنجزت البطاقة لا تدخل في التقرير اليومي ولا تنقص النسبة، ويبقى اسمها في «الناقص اليوم». الغياب المعوَّض محسوب، والغياب التابع غير محسوب.</div></div>`;
+    const i = box.querySelector('#cs-v');
+    const mark = () => box.querySelectorAll('[data-v]').forEach(x => x.classList.toggle('secondary', x.dataset.v !== i.value));
+    i.addEventListener('input', mark);
+    box.addEventListener('click', async e => {
+      const b = e.target.closest('button'); if (!b) return;
+      if (b.dataset.v) { i.value = b.dataset.v; return mark(); }
+      if (!i.reportValidity()) return;
+      b.disabled = true;
+      try { await run(sb.from('app_settings').upsert({ key, value: +i.value, description: 'عدد غيابات البطاقة التي تصير بعدها الطالبة مزهرية', updated_at: new Date().toISOString() }, { onConflict: 'key' })); invalidate('settings'); toast('تم الحفظ — يُطبَّق على كل مجموعات المشرفات' + (c ? ' في الدورة' : '')); } catch (err) { toastError(err); }
+      b.disabled = false;
+    });
+  }
+
   // ------------------------------------------------ بدء إعدادات دورة
   async function start(c, my) {
     bodyEl.innerHTML = '<div class="loader"></div>';
@@ -103,7 +123,8 @@ export async function courseSetupPane(el, query = {}) {
       <label class="cs-opt"><input type="radio" name="cs-mode" value="empty" ${has ? 'disabled' : 'checked'}> <span><b>فاضية بنفس التقسيم</b><small>نفس الأقسام السابقة بدون رموز ولا خيارات، وتضيفينها بنفسك. نصوص التقرير ورمز التميز ورمز التحدي تجي جاهزة وتعدّلينها.</small></span></label>
       <label class="cs-opt"><input type="radio" name="cs-mode" value="general" ${has ? 'checked' : ''}> <span><b>نسخة من الإعدادات العامة</b><small>رموزك وقوائمك الحالية كما هي، وتعدّلين عليها لهذه الدورة فقط.</small></span></label>
       ${others.length ? `<label class="cs-opt"><input type="radio" name="cs-mode" value="course" ${has ? 'disabled' : ''}> <span><b>نسخة من دورة ثانية</b><select id="cs-from" ${has ? 'disabled' : ''}>${others.map(o => `<option value="${o.id}">${esc(o.name)}</option>`).join('')}</select></span></label>` : ''}
-      <button class="btn" id="cs-go">ابدئي إعدادات الدورة</button></div>`;
+      <button class="btn" id="cs-go">ابدئي إعدادات الدورة</button></div><div class="card" id="cs-vase-box" style="margin-top:1.2rem"></div>`;
+    vaseBox(bodyEl.querySelector('#cs-vase-box'), c).catch(toastError); // متاحة قبل بدء الإعدادات الخاصة
     bodyEl.querySelector('#cs-go').addEventListener('click', async e => {
       const mode = bodyEl.querySelector('[name=cs-mode]:checked').value; e.target.disabled = true;
       try {
@@ -119,7 +140,8 @@ export async function courseSetupPane(el, query = {}) {
     if (!T.course) {
       invalidate('settings'); const w0 = +(await getSettings()).weeks_count || 5;
       d.innerHTML = `<form class="cs-weeks"><label for="cs-w">عدد أسابيع أي دورة جديدة (الافتراضي)</label><div><input id="cs-w" type="number" min="1" max="52" required value="${w0}"><button class="btn">حفظ</button></div>
-        <div class="muted">لتغيير أسابيع دورة موجودة اختاريها من القائمة فوق.</div></form>`;
+        <div class="muted">لتغيير أسابيع دورة موجودة اختاريها من القائمة فوق.</div></form><div id="cs-vase-box" style="margin-top:1.2rem"></div>`;
+      await vaseBox(d.querySelector('#cs-vase-box'), null);
       d.querySelector('form').addEventListener('submit', async e => { e.preventDefault();
         try { await run(sb.from('app_settings').upsert({ key: 'weeks_count', value: +d.querySelector('#cs-w').value, description: 'عدد أسابيع الدورة الافتراضي' })); invalidate('settings'); toast('تم الحفظ'); } catch (err) { toastError(err); } });
       return;
@@ -131,8 +153,10 @@ export async function courseSetupPane(el, query = {}) {
         <div>${[4, 5].map(n => `<button type="button" class="btn sm ${n === c.weeks_count ? '' : 'secondary'}" data-w="${n}">${n} أسابيع</button>`).join('')}<input id="cs-w" type="number" min="1" max="52" required value="${c.weeks_count}" aria-label="عدد الأسابيع"><button class="btn">حفظ الأسابيع</button></div>
         <div class="muted">يُطبَّق على صفحات المعلمات والحضور وكل مجموعات المشرفات في هذه الدورة.</div>
         ${diff.length ? `<div class="alert warn">مجموعات بعدد أسابيع مختلف: ${diff.map(g => `${esc(g.name)} (${g.total_weeks})`).join('، ')}. اضغطي «حفظ الأسابيع» لتوحيدها على ${c.weeks_count}.</div>` : ''}</form>
+      <div id="cs-vase-box" style="margin-top:1.2rem"></div>
       <div class="cs-info"><dl class="kv"><dt>البداية</dt><dd>${esc(fmtDate(c.start_date))}</dd><dt>النهاية</dt><dd>${esc(fmtDate(c.end_date))}</dd><dt>الحالة</dt><dd>${courseBadge(c.status)}</dd></dl>
         <button class="btn sm secondary" id="cs-edit">${icon('edit')} تعديل الاسم والتواريخ والحالة والصورة</button></div>`;
+    await vaseBox(d.querySelector('#cs-vase-box'), c);
     const again = async () => { await loadBase(); drawSelect('c:' + T.course); touch('course'); touch('challenge'); };
     d.addEventListener('click', e => { const b = e.target.closest('[data-w]'); if (b) { d.querySelector('#cs-w').value = b.dataset.w; d.querySelectorAll('[data-w]').forEach(x => x.classList.toggle('secondary', x !== b)); } });
     d.querySelector('#cs-edit').addEventListener('click', () => openCourseForm(c, () => again().catch(toastError)));
