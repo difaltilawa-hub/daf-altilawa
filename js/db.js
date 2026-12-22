@@ -97,7 +97,36 @@ export function currentCourseOf(courses) {
 }
 
 export const session = { user: null, profile: null };
-export const canEdit = () => ['admin', 'general_supervisor', 'editor'].includes(session.profile?.role);
-export const isAdmin = () => ['admin', 'general_supervisor'].includes(session.profile?.role);
-export const isSupervisor = () => session.profile?.role === 'supervisor';
-export const isTeacher = () => session.profile?.role === 'teacher';
+// للحساب صلاحية أو أكثر (تحديث 045). قبل تنفيذ ملفه في قاعدة البيانات: الصلاحية الواحدة القديمة
+export const rolesOf = p => p?.roles?.length ? p.roles : p?.role ? [p.role] : [];
+const has = r => rolesOf(session.profile).includes(r);
+export const isAdmin = () => has('admin') || has('general_supervisor');
+export const isSupervisor = () => has('supervisor');
+export const isTeacher = () => has('teacher');
+/** من طاقم الإدارة: مديرة أو مشرفة عامة أو مدخلة بيانات أو اطلاع */
+export const isStaff = () => isAdmin() || has('editor') || has('viewer');
+/** هل لها إدخال هذا القسم؟ (مفاتيح الأقسام في constants.js ← SECTIONS) */
+export const canEdit = section => isAdmin() || (has('editor') && (!session.profile.entry_sections || session.profile.entry_sections.includes(section)));
+/** ترى كل صفحات الموقع: الإدارة، والاطلاع، ومدخلة كل الأقسام */
+export const seesAll = () => isAdmin() || has('viewer') || (has('editor') && !session.profile.entry_sections);
+/** صفحتها هي كمعلمة؟ */
+export const isMyTeacherPage = id => isTeacher() && !!id && id === session.profile.teacher_id;
+
+const SECTION_PAGES = { students: ['students'], courses: ['courses', 'course', 'import', 'actions'], attendance: ['attendance'], evaluations: ['evaluations'], juz: ['juz'],
+  teachers: ['teachers', 'teacher'], teacher_evals: ['teachers', 'teacher'], groups: ['supervision', 'sgroup'] };
+/** هل تفتح هذه الصفحة بصلاحيات حسابها؟ */
+export function canOpen(page, id = null) {
+  if (seesAll() || ['', 'account'].includes(page)) return true;
+  if (page === 'messages') return isSupervisor() || isTeacher();
+  if (isSupervisor() && ['supervision', 'sgroup', 'missing', 'teachers', 'teacher'].includes(page)) return true;
+  if (isTeacher() && (page === 'student' || (page === 'teacher' && isMyTeacherPage(id)))) return true;
+  return has('editor') && (page === 'student' || session.profile.entry_sections.some(s => SECTION_PAGES[s]?.includes(page)));
+}
+
+/** مجموعات المشرفة نفسها. من لها صلاحية أخرى معها تقرأ كل المجموعات، فنحتاج تمييز مجموعاتها */
+export const myGroupIds = async () => new Set((await run(sb.from('sup_members').select('group_id').eq('user_id', session.user.id))).map(r => r.group_id));
+/** { ro, back, label } لصفحة مجموعة: هل تعدّلها، وإلى أين ترجع */
+export async function groupAccess(id) {
+  const mine = isSupervisor() && (!isStaff() || (await myGroupIds()).has(id));
+  return { ro: !mine && !canEdit('groups'), back: isSupervisor() && !mine ? '#/supervision?all=1' : '#/supervision', label: mine ? 'مجموعاتي' : 'كل المجموعات' };
+}

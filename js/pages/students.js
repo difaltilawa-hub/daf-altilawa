@@ -18,10 +18,10 @@ export async function render(el, { query }) {
     <div class="page-head">
       <div><h1>الطالبات</h1><div class="sub">السجل الرئيسي الموحد لجميع الطالبات</div></div>
       <div class="actions">
-        ${canEdit() ? `<button class="btn" id="add">${icon('plus')} إضافة طالبة</button>` : ''}
+        ${canEdit('students') ? `<button class="btn" id="add">${icon('plus')} إضافة طالبة</button>` : ''}
         ${isAdmin() ? `<button class="btn secondary" id="merge">${icon('merge')} دمج سجلين مكررين</button>` : ''}
         <button class="btn ghost" id="exp">${icon('download')} تصدير Excel</button>
-        ${canEdit() ? '<button class="btn ghost" id="codes">🔑 رموز الدخول</button>' : ''}
+        ${canEdit('students') ? '<button class="btn ghost" id="codes">🔑 رموز الدخول</button>' : ''}
       </div>
     </div>
     <div class="card">
@@ -58,7 +58,7 @@ export async function render(el, { query }) {
       <td>${generalBadge(s.general_status)}${lapsed(s) ? ' ' + LAPSED_BADGE : ''}</td>
       <td class="num">${cntOf(s)}</td>
       <td style="white-space:nowrap"><a class="btn sm secondary" href="#/student/${s.id}">الملف</a>
-        ${canEdit() ? `<button class="btn sm ghost" data-edit>${icon('edit')}</button>` : ''}
+        ${canEdit('students') ? `<button class="btn sm ghost" data-edit>${icon('edit')}</button>` : ''}
         ${isAdmin() && !cntOf(s) ? `<button class="btn sm danger" data-del title="حذف">${icon('trash')}</button>` : ''}</td>
     </tr>`).join('') : `<tr><td colspan="7">${emptyState(students.length ? 'لا توجد نتائج مطابقة' : 'لا توجد طالبات بعد. أضيفي طالبة أو استوردي قائمة.', 'users')}</td></tr>`;
   };

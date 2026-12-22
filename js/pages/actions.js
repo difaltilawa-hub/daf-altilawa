@@ -25,7 +25,7 @@ export async function render(el, { query }) {
 
   el.innerHTML = `
     <div class="page-head"><div><h1>الإجراءات والمتابعة</h1><div class="sub">سجل تاريخي دائم لكل ما يطرأ على الطالبات — لا تُحذف الإجراءات السابقة</div></div>
-      <div class="actions">${canEdit() ? `<button class="btn" id="add">${icon('plus')} تسجيل إجراء</button>` : ''}<button class="btn ghost" id="exp">${icon('download')} تصدير</button></div></div>
+      <div class="actions">${canEdit('courses') ? `<button class="btn" id="add">${icon('plus')} تسجيل إجراء</button>` : ''}<button class="btn ghost" id="exp">${icon('download')} تصدير</button></div></div>
     <div class="card">
       <div class="filters">
         <div><label>نوع الإجراء</label><select id="type">${mapOptions(ACTION_TYPES, state.type, 'الكل')}</select></div>

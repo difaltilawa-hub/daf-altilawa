@@ -70,25 +70,25 @@ export async function render(el) {
     const account = !isAdmin() ? '' : linked.has(t.id) ? '<span class="badge ok" title="حساب المعلمة مربوط">🔗 مربوط بحسابها</span>' : t.email ? '<span class="badge warn" title="لم تسجّل بهذا الإيميل بعد">⏳ لم تسجّل بعد</span>' : '<span class="badge grey">بدون إيميل</span>';
     return `<div class="bc-card ${t.is_active ? '' : 'off'}" data-id="${t.id}">
       <div class="bc-top">${courseIconHtml(icons, { kind: 'teacher', ref: t.id, course, name: t.full_name, avatar: t.avatar }, 38)}<div><b>${esc(t.full_name)}</b>${course ? `<small>${studentsText(sum(ps))} في هذه الدورة</small>` : ''}</div>
-        ${canEdit() ? `<button class="btn sm ghost" data-edit title="تعديل" aria-label="تعديل ${esc(t.full_name)}">${icon('edit')}</button>` : ''}</div>
+        ${canEdit('teachers') ? `<button class="btn sm ghost" data-edit title="تعديل" aria-label="تعديل ${esc(t.full_name)}">${icon('edit')}</button>` : ''}</div>
       ${account || !t.is_active ? `<div>${account}${t.is_active ? '' : ' <span class="badge grey">موقوفة</span>'}</div>` : ''}
       ${t.phone || (isAdmin() && t.email) ? `<div class="bc-meta">${[t.phone, isAdmin() && t.email].filter(Boolean).map(x => `<bdi dir="ltr">${esc(x)}</bdi>`).join(' · ')}</div>` : ''}
       ${t.notes ? `<div class="bc-meta">${esc(t.notes)}</div>` : ''}
       ${ps.map(p => `<a class="bc-per" href="${href}&period=${p.id}">${icon('clock')}<span>${esc(p.name)}${p.time_text ? ` <small>${esc(p.time_text)}</small>` : ''}</span><span class="badge">${studentsText(periodCount(p))}</span></a>`).join('')}
       ${ps.length ? '' : `<div class="bc-meta">${course ? 'لا توجد فترات لها في هذه الدورة بعد' : 'لم تُحدَّد لها دورة ولا فترات بعد'}</div>`}
       <div class="bc-foot"><a class="btn sm secondary" href="${href}">صفحة المعلمة</a>
-        ${canEdit() ? `${course ? `<a class="btn sm ghost" href="${newPeriodHref(t.id, course.id)}">${icon('plus')} فترة</a>` : ''}<button class="btn sm ghost" data-toggle>${t.is_active ? 'إيقاف' : 'تفعيل'}</button>` : ''}
+        ${canEdit('teachers') ? `${course ? `<a class="btn sm ghost" href="${newPeriodHref(t.id, course.id)}">${icon('plus')} فترة</a>` : ''}<button class="btn sm ghost" data-toggle>${t.is_active ? 'إيقاف' : 'تفعيل'}</button>` : ''}
         ${isAdmin() && !t.teacher_periods?.length ? `<button class="btn sm danger" data-del title="حذف" aria-label="حذف ${esc(t.full_name)}">${icon('trash')}</button>` : ''}</div></div>`;
   };
   const draw = () => {
     // دورات المعلمة: كل دورة لها فيها فترات، ودورتها المختارة. والدورات غير المنتهية تظهر حتى لو كانت فارغة
-    const groups = groupByCourse(courses, list, t => [...(t.teacher_periods || []).map(p => p.course_id), t.course_id].filter(Boolean), c => (canEdit() && c.status !== 'finished') || combined.list.some(cp => cp.course_id === c.id));
+    const groups = groupByCourse(courses, list, t => [...(t.teacher_periods || []).map(p => p.course_id), t.course_id].filter(Boolean), c => (canEdit('teachers') && c.status !== 'finished') || combined.list.some(cp => cp.course_id === c.id));
     el.innerHTML = `
       <div class="page-head"><div><h1>المعلمات</h1><div class="sub">معلمات كل دورة وفتراتهن، الدورة الأحدث أولًا</div></div></div>
       <div id="by-course">${groups.length ? coursesHtml('teachers', groups, {
         sub: g => { const n = g.items.reduce((a, t) => a + periodsIn(t, g.course).length, 0), s = g.items.reduce((a, t) => a + sum(periodsIn(t, g.course)), 0);
           return !g.items.length ? 'لا توجد معلمات بعد' : teachersText(g.items.length) + (g.course ? ` · ${periodsText(n)} · ${studentsText(s)}` : ''); },
-        body: g => `${g.course ? `<div class="bc-bar"><span class="muted">معلمات هذه الدورة وفتراتهن</span>${canEdit() ? `<button class="btn" data-add="${g.course.id}">${icon('plus')} إضافة معلمة أو فترة لهذه الدورة</button>` : ''}</div>`
+        body: g => `${g.course ? `<div class="bc-bar"><span class="muted">معلمات هذه الدورة وفتراتهن</span>${canEdit('teachers') ? `<button class="btn" data-add="${g.course.id}">${icon('plus')} إضافة معلمة أو فترة لهذه الدورة</button>` : ''}</div>`
           : '<div class="muted" style="margin-bottom:.8rem">اختاري لهن الدورة من زر التعديل.</div>'}
           ${g.items.length ? `<div class="bc-grid">${g.items.map(t => cardHtml(t, g.course)).join('')}</div>` : '<div class="bc-none">ما أضفتِ معلمات لهذه الدورة بعد</div>'}
           ${g.course && (g.items.some(t => periodsIn(t, g.course).length) || combined.list.some(cp => cp.course_id === g.course.id)) ? combinedHtml(combined, g.course.id) : ''}`,

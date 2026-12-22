@@ -1,5 +1,5 @@
 // صفحة مجموعة المشرفة: المتابعة اليومية بالرموز + التقارير (الأسبوعي، الغيابات، نهاية الدورة، اليومي، الناقص) + الإعداد
-import { sb, run, rpc, fetchAll, canEdit, isAdmin, isSupervisor, getFieldOptions, getSettingsFor, invalidate } from '../db.js';
+import { sb, run, rpc, fetchAll, canEdit, isAdmin, isSupervisor, groupAccess, getFieldOptions, getSettingsFor, invalidate } from '../db.js';
 import { save } from '../savequeue.js';
 import { prevReachedMap, prevReachedHtml } from '../reached.js';
 import { getCourses } from '../db.js';
@@ -34,7 +34,7 @@ const outBox = (title, text, h = 160) => `<div class="sg-out"><div class="sg-out
 
 export async function render(el, { id, query }) {
   const root = document.createElement('div'); el.innerHTML = ''; el.appendChild(root);
-  const ro = !(canEdit() || isSupervisor());
+  const { ro, back, label } = await groupAccess(id);
   const LS = 'sg_nav_' + id;
   const nav = Object.assign({ week: 1, day: 1, view: 'periods', tid: null, pid: null, tab: 'track' }, JSON.parse(localStorage.getItem(LS) || '{}'));
   if (query.tab) nav.tab = query.tab;
@@ -165,7 +165,7 @@ export async function render(el, { id, query }) {
     if (nav.day > spw() || nav.day < 1) nav.day = 1;
     root.innerHTML = `<div class="page-head"><div><h1>${ro ? avatarHtml(G.icon || '🌸', G.name, 40) : `<button class="av-btn" id="g-icon" title="تغيير أيقونة المجموعة" style="background:none;border:0;padding:0;cursor:pointer">${avatarHtml(G.icon || '🌸', G.name, 40)}</button>`} ${esc(G.name)}</h1><div class="sub">${courseName ? esc(courseName) + ' · ' : ''}${roster().length} طالبة · ${W} أسابيع × ${spw()} لقاء${ro ? ' · عرض فقط' : ''}</div></div>
         <div class="actions"><button class="btn secondary" id="daily">📄 التقرير اليومي</button><button class="btn secondary" id="incomplete">⏸️ الناقص اليوم</button>
-        <a class="btn ghost" href="#/supervision">${isSupervisor() ? 'مجموعاتي' : 'كل المجموعات'}</a></div></div>
+        <a class="btn ghost" href="${back}">${label}</a></div></div>
       <div class="sg-bar"><div class="sg-weeks"><span class="muted">الأسبوع</span>${Array.from({ length: W }, (_, i) => `<button class="sg-chip ${i + 1 === nav.week ? 'active' : ''}" data-week="${i + 1}">${i + 1}</button>`).join('')}</div>
         <div class="sg-days">${Array.from({ length: spw() }, (_, i) => `<button class="sg-day ${i + 1 === nav.day ? 'active' : ''}" data-day="${i + 1}">اليوم ${ordName(i + 1)}</button>`).join('')}</div></div>
       <div class="tabs" id="sg-tabs">${TABS.map(([k, l]) => `<button data-tab="${k}" class="${k === nav.tab ? 'active' : ''}">${l}</button>`).join('')}</div>
@@ -469,7 +469,7 @@ export async function render(el, { id, query }) {
     if (!st) return toast('لا يمكن عرض بيانات هذه الطالبة', 'warn');
     const f1 = sets.teacher_field1_name || 'القائمة 1', f2 = sets.teacher_field2_name || 'القائمة 2';
     const chip = oid => optionChip(fopts.find(o => o.id === oid));
-    const canWrite = canEdit() || isSupervisor();
+    const canWrite = canEdit('students') || (isSupervisor() && !ro && back === '#/supervision');
     const m = modal({ title: `بيانات الطالبة — ${st.full_name}`, wide: true, body: `
       <form id="st-f" class="grid-2" style="gap:.6rem">
         <div class="field"><label>الاسم</label><input name="full_name" required minlength="2" maxlength="120" value="${esc(st.full_name)}" ${canWrite ? '' : 'disabled'}></div>

@@ -1,7 +1,7 @@
 // الملف الشخصي للطالبة — نفس الصفحة للإدارة وللطالبة (تحديث 028)
 // تبويب «الملف الشخصي»: ما تراه الطالبة نفسه (+ أزرار التعديل للإدارة)
 // تبويب «🔒 خاص بالإدارة»: الملاحظات، ملاحظات المعلمة، العلامات المخصصة، «منقطعة» — لا يظهر للطالبة أبدًا
-import { sb, run, getLevels, getTags, getNoteTypes, getCourses, getFieldOptions, getSettingsFor, tagsForCourse, canEdit } from '../db.js';
+import { sb, run, getLevels, getTags, getNoteTypes, getCourses, getFieldOptions, getSettingsFor, tagsForCourse, canEdit, canOpen } from '../db.js';
 import { optionChip } from './teacher.js';
 import { esc, fmtDate, fmtDateTime, pct, generalBadge, participationBadge, courseBadge, emptyState, badge, toast, toastError } from '../ui.js';
 import { icon } from '../icons.js';
@@ -41,9 +41,9 @@ export async function render(el, { id, query = {} }) {
     <div class="page-head">
       <div><h1>${esc(st.full_name)}</h1><div class="sub">الرقم التعريفي: <b>${st.student_no}</b></div></div>
       <div class="actions">
-        ${canEdit() ? `<button class="btn secondary" id="edit">${icon('edit')} تعديل البيانات</button>` : ''}
-        ${canEdit() && notEnrolled.length ? `<select id="enroll-course" style="width:auto">${'<option value="">تسجيل في دورة...</option>' + notEnrolled.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select>` : ''}
-        <a class="btn ghost" href="#/reports?type=journey&student=${id}">${icon('printer')} تقرير المسيرة</a>
+        ${canEdit('students') ? `<button class="btn secondary" id="edit">${icon('edit')} تعديل البيانات</button>` : ''}
+        ${canEdit('courses') && notEnrolled.length ? `<select id="enroll-course" style="width:auto">${'<option value="">تسجيل في دورة...</option>' + notEnrolled.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select>` : ''}
+        ${canOpen('reports') ? `<a class="btn ghost" href="#/reports?type=journey&student=${id}">${icon('printer')} تقرير المسيرة</a>` : ''}
       </div>
     </div>
     <div class="pf-tabs">
@@ -144,7 +144,7 @@ function profileHtml(P, { staff }) {
         <dt>الاسم</dt><dd>${esc(st.full_name)}</dd>
         ${staff && st.student_aliases?.length ? `<dt>صيغ أخرى للاسم</dt><dd>${st.student_aliases.map(a => esc(a.alias)).join('، ')}</dd>` : ''}
         <dt>رقم التواصل</dt><dd dir="ltr" style="text-align:end">${esc(st.phone || '—')}</dd>
-        ${staff && canEdit() && st.login_code !== undefined ? `<dt>🔑 رمز دخول الطالبة</dt><dd><b dir="ltr">${esc(st.login_code || '—')}</b> <button class="btn sm ghost" id="new-code" title="رمز جديد">🔄 تغيير</button></dd>
+        ${staff && canEdit('students') && st.login_code !== undefined ? `<dt>🔑 رمز دخول الطالبة</dt><dd><b dir="ltr">${esc(st.login_code || '—')}</b> <button class="btn sm ghost" id="new-code" title="رمز جديد">🔄 تغيير</button></dd>
         <dt>🔒 دخول الطالبة</dt><dd id="portal-st" class="muted">…</dd>` : ''}
         <dt>تاريخ التسجيل</dt><dd>${fmtDate(st.registered_on)}</dd>
         ${staff ? `<dt>الحالة العامة</dt><dd>${generalBadge(st.general_status)}</dd>` : ''}
@@ -213,7 +213,7 @@ function courseHtml(P, e, C, staff) {
         <div class="section-title">${icon('swap')} انتقالات المستوى</div>
         <ul class="timeline">${(C.level_changes || []).map(x => `<li><div>${x.from_level_id ? `${esc(levelName(x.from_level_id))} ← <b>${esc(levelName(x.to_level_id))}</b>` : `المستوى الأولي: <b>${esc(levelName(x.to_level_id))}</b>`}</div>
           <div class="t-date">${fmtDate(x.changed_on)}</div></li>`).join('')}</ul>
-        ${staff && canEdit() ? `<button class="btn sm secondary" data-lvl>${icon('swap')} تغيير المستوى</button> <button class="btn sm ghost" data-st>تغيير حالة المشاركة</button>` : ''}
+        ${staff && canEdit('courses') ? `<button class="btn sm secondary" data-lvl>${icon('swap')} تغيير المستوى</button> <button class="btn sm ghost" data-st>تغيير حالة المشاركة</button>` : ''}
       </div>
       <div>
         <div class="section-title">🏁 أين وصلت في نهاية الدورة</div>
@@ -223,13 +223,13 @@ function courseHtml(P, e, C, staff) {
           <dt>حالة التلاوة</dt><dd>${esc(evl.recitation_status || '—')}</dd><dt>اللحون الجلية</dt><dd>${esc(evl.clear_errors || '—')}</dd>
           <dt>نوع اللحن</dt><dd>${esc(evl.error_type || '—')}</dd><dt>مواضع اللحن</dt><dd>${esc(evl.error_positions || '—')}</dd>
           <dt>التوصية</dt><dd>${esc(evl.recommendation || '—')}</dd>
-          <dt>تاريخ التقييم</dt><dd>${fmtDate(evl.evaluated_on)}</dd></dl>` : `<div class="muted">لا يوجد تقييم مسجل.${staff && canEdit() ? ` <a href="#/evaluations?course=${cid}">تسجيل تقييم</a>` : ''}</div>`}
+          <dt>تاريخ التقييم</dt><dd>${fmtDate(evl.evaluated_on)}</dd></dl>` : `<div class="muted">لا يوجد تقييم مسجل.${staff && canEdit('evaluations') ? ` <a href="#/evaluations?course=${cid}">تسجيل تقييم</a>` : ''}</div>`}
       </div>
     </div>
     <div class="section-title">${icon('user')} المعلمة والفترة</div>
     ${psWeeks.length ? `<div class="table-wrap"><table><thead><tr><th rowspan="2">المعلمة</th><th rowspan="2">الفترة</th><th rowspan="2">الأسبوع</th>${['اللقاء الأول', 'اللقاء الثاني'].map(l => `<th colspan="2" style="text-align:center">${l}</th>`).join('')}</tr>
       <tr>${[1, 2].map(() => `<th>${esc(C.f1 || 'القائمة 1')}</th><th>${esc(C.f2 || 'القائمة 2')}</th>`).join('')}</tr></thead><tbody>
-      ${psWeeks.map(({ x, w }) => `<tr><td>${staff && x.teacher_id ? `<a href="#/teacher/${x.teacher_id}?course=${cid}&period=${x.period_id}">${esc(x.teacher)}</a>` : esc(x.teacher || '—')}</td><td>${esc(x.period || '')}${x.time_text ? ` <small>(${esc(x.time_text)})</small>` : ''}</td>
+      ${psWeeks.map(({ x, w }) => `<tr><td>${staff && x.teacher_id && canOpen('teacher', x.teacher_id) ? `<a href="#/teacher/${x.teacher_id}?course=${cid}&period=${x.period_id}">${esc(x.teacher)}</a>` : esc(x.teacher || '—')}</td><td>${esc(x.period || '')}${x.time_text ? ` <small>(${esc(x.time_text)})</small>` : ''}</td>
         <td class="num">${w ? w.week_no : '—'}</td>${['m1', 'm2'].map(m => `<td>${optionChip(opts.find(o => o.id === w?.[m + '_opt1_id']))}</td><td>${optionChip(opts.find(o => o.id === w?.[m + '_opt2_id']))}${w?.[m + '_copy'] ? ' <span class="badge warn" title="على الطالبة نسخ">✍️ نسخ</span>' : ''}</td>`).join('')}</tr>`).join('')}
     </tbody></table></div>` : '<div class="muted">لم تُوزَّع على معلمة في هذه الدورة.</div>'}
     <div class="section-title">${icon('checklist')} الحضور والإنجاز</div>
@@ -249,7 +249,7 @@ function courseHtml(P, e, C, staff) {
         return `<tr><td>${esc(juzLabel(n))}</td><td>${p?.completed ? `<span class="badge ok">أتمّته</span> ${fmtDate(p.completed_on)}` : '<span class="badge grey">لم تُتمّه</span>'}</td>
         <td>${t ? `${badge(TEST_RESULTS, t.result)} ${t.tested_on ? fmtDate(t.tested_on) : ''} ${t.score ? '· ' + esc(t.score) : ''}` : '<span class="badge grey">لم تختبر</span>'}</td>
         <td>${c?.issued ? `<span class="badge ok">صدرت</span> ${fmtDate(c.issued_on)}${cfiles.has(c.id) ? ` <button type="button" class="badge info clickable" data-cfile="${c.id}">📄 عرض الشهادة</button>` : ''}` : '<span class="badge grey">لم تصدر</span>'}</td></tr>`; }).join('')}
-    </tbody></table></div>` : `<div class="muted">لا توجد سجلات أجزاء في هذه الدورة.${staff && canEdit() ? ` <a href="#/juz?course=${cid}">تسجيل إنجاز</a>` : ''}</div>`}`;
+    </tbody></table></div>` : `<div class="muted">لا توجد سجلات أجزاء في هذه الدورة.${staff && canEdit('juz') ? ` <a href="#/juz?course=${cid}">تسجيل إنجاز</a>` : ''}</div>`}`;
 }
 
 // ------------------------------------------------ 🔒 خاص بالإدارة

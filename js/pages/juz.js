@@ -69,9 +69,9 @@ export async function render(el, { query }) {
   function drawJuz() {
     const j = +state.juz; const q = normalizeName(state.q);
     const list = enr.filter(e => (!q || normalizeName(e.full_name).includes(q)) && (!state.filter || cat(e.student_id, j) === state.filter));
-    const ro = !canEdit() ? 'disabled' : '';
+    const ro = !canEdit('juz') ? 'disabled' : '';
     el.querySelector('#body').innerHTML = `<div class="alert">${esc(juzLabel(j))}: حددي لكل طالبة قرار الإتمام، ونتيجة الاختبار، وإصدار الشهادة، ثم اضغطي «حفظ» في صفها.</div>
-      <div class="table-wrap"><table><thead><tr><th>الطالبة</th><th>إتمام الجزء</th><th>تاريخ الإتمام</th><th>الاختبار</th><th>تاريخ الاختبار</th><th>النتيجة / ملاحظات الاختبار</th><th>الشهادة</th><th>تاريخ الإصدار</th><th>ملاحظات إضافية</th>${canEdit() ? '<th></th>' : ''}</tr></thead>
+      <div class="table-wrap"><table><thead><tr><th>الطالبة</th><th>إتمام الجزء</th><th>تاريخ الإتمام</th><th>الاختبار</th><th>تاريخ الاختبار</th><th>النتيجة / ملاحظات الاختبار</th><th>الشهادة</th><th>تاريخ الإصدار</th><th>ملاحظات إضافية</th>${canEdit('juz') ? '<th></th>' : ''}</tr></thead>
       <tbody>${list.length ? list.map(e => { const p = find(prog, e.student_id, j) || {}, t = find(tests, e.student_id, j) || {}, c = find(certs, e.student_id, j) || {};
         return `<tr data-sid="${e.student_id}">
           <td style="min-width:150px"><a href="#/student/${e.student_id}">${esc(e.full_name)}</a>${e.participation_status === 'withdrawn' ? ' <span class="badge err">منسحبة</span>' : ''}</td>
@@ -83,7 +83,7 @@ export async function render(el, { query }) {
           <td><label class="check"><input type="checkbox" name="issued" ${c.issued ? 'checked' : ''} ${ro}> صدرت</label></td>
           <td><input type="date" class="inline-input" name="issued_on" value="${esc(c.issued_on)}" ${ro}></td>
           <td><input class="inline-input" name="notes" maxlength="500" value="${esc(p.notes || '')}" ${ro}></td>
-          ${canEdit() ? `<td><button class="btn sm" data-save>${icon('check')} حفظ</button></td>` : ''}</tr>`; }).join('')
+          ${canEdit('juz') ? `<td><button class="btn sm" data-save>${icon('check')} حفظ</button></td>` : ''}</tr>`; }).join('')
         : `<tr><td colspan="10">${emptyState('لا توجد طالبات مطابقة')}</td></tr>`}</tbody></table></div>`;
   }
 
@@ -97,7 +97,7 @@ export async function render(el, { query }) {
   function drawSummary() {
     const q = normalizeName(state.q);
     const list = enr.filter(e => !q || normalizeName(e.full_name).includes(q));
-    const ed = canEdit();
+    const ed = canEdit('juz');
     const certCell = e => {
       const mine = certs.filter(x => x.student_id === e.student_id && x.issued && files.has(x.id));
       const fl = mine.length ? `<div class="jz-files">${mine.sort((a, b) => a.juz_no - b.juz_no).map(c => `<button type="button" class="badge info clickable" data-cfile="${c.id}" title="فتح ملف شهادة ${esc(juzLabel(c.juz_no))}">📄 ${esc(juzShort(c.juz_no))}</button>`).join(' ')}</div>` : '';

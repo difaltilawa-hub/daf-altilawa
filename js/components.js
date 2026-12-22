@@ -133,7 +133,7 @@ export function openStatusChange({ enrollment, onSaved }) {
 
 // ------------------------------------------------------------ العلامات المخصصة
 /** يرسم أزرار العلامات لطالبة في دورة. values: Map(tag_id -> row) */
-export function tagButtons(tags, values, { studentId, courseId, readonly = !canEdit() }) {
+export function tagButtons(tags, values, { studentId, courseId, readonly = !canEdit('courses') }) {
   return `<div class="tag-row" data-tags data-student="${studentId}" data-course="${courseId}">${tags.map(t => {
     const v = values.get(t.id);
     if (t.value_type === 'check') {
@@ -193,7 +193,7 @@ export function bindTagEvents(root, { tags, getValues, onChange }) {
 }
 
 // ------------------------------------------------------------ الملاحظات لكل دورة
-export function notesBlock(notes, { studentId, courseId, noteTypes, compact = false, readonly = !canEdit() }) {
+export function notesBlock(notes, { studentId, courseId, noteTypes, compact = false, readonly = !canEdit('courses') }) {
   const types = new Map(noteTypes.map(t => [t.id, t.name]));
   return `<div data-notes data-student="${studentId}" data-course="${courseId}">
     ${notes.map(n => `<div class="note-item" data-note="${n.id}">

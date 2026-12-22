@@ -1,5 +1,5 @@
 // قسم المشرفات: قائمة المجموعات، وإنشاؤها وربطها بالدورة والمشرفات
-import { sb, run, rpc, canEdit, isAdmin, isSupervisor, getCourses, invalidate, session } from '../db.js';
+import { sb, run, rpc, canEdit, isAdmin, isSupervisor, isStaff, seesAll, canOpen, myGroupIds, getCourses, invalidate, session } from '../db.js';
 import { esc, emptyState, formModal, toast, toastError, confirmDialog, options } from '../ui.js';
 import { icon } from '../icons.js';
 import { avatarHtml } from '../imagepick.js';
@@ -10,7 +10,8 @@ import { fillMissing, resetMissing } from '../missing.js';
 import { groupByCourse, coursesHtml, bindCourses, studentsText, groupsText, countText } from '../bycourse.js';
 
 async function supervisorsList() {
-  const rows = await run(sb.from('profiles').select('id, email, full_name, role, is_active').eq('role', 'supervisor'));
+  // قبل تنفيذ تحديث 045: من جدول الحسابات مباشرة
+  const rows = await rpc('supervisors_list').catch(() => run(sb.from('profiles').select('id, email, full_name, role, is_active').eq('role', 'supervisor')));
   return rows.sort((a, b) => String(a.full_name || a.email).localeCompare(String(b.full_name || b.email), 'ar'));
 }
 
@@ -71,7 +72,7 @@ export async function openGroupForm(g, groups, onSaved, courseId = '') {
       const payload = { name: d.name.trim(), course_id: d.course_id || null, total_weeks: +d.total_weeks, sessions_per_week: +d.sessions_per_week, notes: d.notes.trim() || null };
       const row = g ? await run(sb.from('sup_groups').update(payload).eq('id', g.id).select().single()) : await run(sb.from('sup_groups').insert(abs ? { ...payload, kind: 'absence' } : payload).select().single());
       const want = new Set([...form.querySelectorAll('[data-member]:checked')].map(c => c.value));
-      const add = [...want].filter(u => !mine.has(u)), del = [...mine].filter(u => !want.has(u));
+      const add = [...want].filter(u => !mine.has(u)), del = [...mine].filter(u => !want.has(u) && sups.some(s => s.id === u)); // من لا تظهر في القائمة لا تُزال
       if (add.length) await run(sb.from('sup_members').insert(add.map(user_id => ({ group_id: row.id, user_id }))));
       if (del.length) await run(sb.from('sup_members').delete().eq('group_id', row.id).in('user_id', del));
       if (d.copy_from && !abs) await rpc('sup_copy_setup', { p_from: d.copy_from, p_to: row.id, p_teachers: true });
@@ -81,10 +82,12 @@ export async function openGroupForm(g, groups, onSaved, courseId = '') {
   });
 }
 
-export async function render(el) {
+export async function render(el, { query = {} } = {}) {
   invalidate('courses');
-  const mine = isSupervisor();
+  // المشرفة ترى مجموعاتها. ومن لها معها إدخال المجموعات ترى الكل من «كل المجموعات» (تحديث 045)
+  const mine = isSupervisor() && !(query.all && (seesAll() || canEdit('groups')));
   let [courses, groups, icons, members] = await Promise.all([getCourses(), loadGroups(), loadCourseIcons(mine ? { user_id: session.user.id } : {}), mine ? new Map() : loadMembers()]);
+  if (mine && isStaff()) { const my = await myGroupIds(); groups = groups.filter(g => my.has(g.id)); }
   const anns = mine ? await loadAnnouncements() : [];
   const isAbs = g => g.kind === 'absence';
   const sub = ({ items }) => { const normal = items.filter(g => !isAbs(g));
@@ -97,13 +100,13 @@ export async function render(el) {
     <div class="bc-foot"><span class="btn sm secondary">${isAbs(g) ? 'فتح الحصر' : 'فتح المتابعة'}</span></div></a>`;
   const card = g => `<div class="bc-card ${isAbs(g) ? 'abs' : ''} ${g.is_active ? '' : 'off'}" data-id="${g.id}">
     <div class="bc-top">${avatar(g)}<div><b>${esc(g.name)}</b></div>
-      ${canEdit() ? `<button class="btn sm ghost" data-edit title="تعديل" aria-label="تعديل ${esc(g.name)}">${icon('edit')}</button>` : ''}</div>
+      ${canEdit('groups') ? `<button class="btn sm ghost" data-edit title="تعديل" aria-label="تعديل ${esc(g.name)}">${icon('edit')}</button>` : ''}</div>
     ${membersHtml(g, members, icons, courses.find(c => c.id === g.course_id))}
     ${isAbs(g) || !g.is_active ? `<div>${isAbs(g) ? '<span class="badge info">🗂️ حصر الغياب</span>' : ''}${g.is_active ? '' : ' <span class="badge grey">مؤرشفة</span>'}</div>` : ''}
     <div data-miss="${g.id}"></div>
     ${isAbs(g) ? '<div class="bc-meta">يتجمّع تلقائيًا من كل الدورة</div>' : `<div class="bc-per">${icon('users')}<span>${studentsText(g.students_count)}</span><small style="margin-inline-start:auto">${countText(g.total_weeks, 'أسبوع واحد', 'أسبوعان', 'أسابيع', 'أسبوعًا')} × ${countText(g.sessions_per_week, 'لقاء واحد', 'لقاءان', 'لقاءات', 'لقاء')}</small></div>`}
     <div class="bc-foot"><a class="btn sm secondary" href="#/sgroup/${g.id}">${isAbs(g) ? 'فتح الحصر' : 'فتح المتابعة'}</a>
-      ${canEdit() ? `<button class="btn sm ghost" data-toggle>${g.is_active ? 'أرشفة' : 'تنشيط'}</button>` : ''}
+      ${canEdit('groups') ? `<button class="btn sm ghost" data-toggle>${g.is_active ? 'أرشفة' : 'تنشيط'}</button>` : ''}
       ${isAdmin() ? `<button class="btn sm danger" data-del title="حذف" aria-label="حذف ${esc(g.name)}">${icon('trash')}</button>` : ''}</div></div>`;
   const draw = () => {
     if (mine) {
@@ -115,15 +118,15 @@ export async function render(el) {
       bindCourses(el.querySelector('#by-course'), 'mygroups'); fillMissing(el);
       return;
     }
-    const list = byCourse(groups, c => canEdit() && c.status !== 'finished');
+    const list = byCourse(groups, c => canEdit('groups') && c.status !== 'finished');
     el.innerHTML = `<div class="page-head"><div><h1>المشرفات والمتابعة</h1><div class="sub">مجموعات كل دورة ومشرفاتها، الدورة الأحدث أولًا</div></div>
-        <div class="actions"><a class="btn secondary" href="#/missing">⏳ بيانات ناقصة</a>${isAdmin() ? '<a class="btn secondary" href="#/settings?tab=courseSetup">⚙️ الإعدادات (الرموز والتقرير)</a>' : ''}</div></div>
+        <div class="actions">${canOpen('missing') ? '<a class="btn secondary" href="#/missing">⏳ بيانات ناقصة</a>' : ''}${isAdmin() ? '<a class="btn secondary" href="#/settings?tab=courseSetup">⚙️ الإعدادات (الرموز والتقرير)</a>' : ''}</div></div>
       <div id="by-course">${list.length ? coursesHtml('groups', list, { sub,
-        body: g => `${g.course ? `<div class="bc-bar"><span class="muted">مجموعات المشرفات في هذه الدورة</span>${canEdit() ? `<button class="btn" data-add="${g.course.id}">${icon('plus')} إضافة مجموعة لهذه الدورة</button>` : ''}</div>`
+        body: g => `${g.course ? `<div class="bc-bar"><span class="muted">مجموعات المشرفات في هذه الدورة</span>${canEdit('groups') ? `<button class="btn" data-add="${g.course.id}">${icon('plus')} إضافة مجموعة لهذه الدورة</button>` : ''}</div>`
           : '<div class="muted" style="margin-bottom:.8rem">اختاري لها الدورة من زر التعديل.</div>'}
           ${g.items.length ? `<div class="bc-grid">${g.items.map(card).join('')}</div>` : '<div class="bc-none">ما أضفتِ مجموعات لهذه الدورة بعد</div>'}`,
       }) : `<div class="card">${emptyState(courses.length ? 'لا توجد مجموعات بعد. أضيفيها من صفحة الدورة.' : 'أنشئي دورة أولًا، ثم أضيفي مجموعاتها.', 'flower')}</div>`}</div>
-      <div class="alert" style="margin-top:1rem"><b>إضافة مشرفة:</b> أنشئي حسابها من Supabase (Authentication ← Users ← Add user)، ثم من <a href="#/settings?tab=account">الإعدادات ← الحساب والصلاحيات</a> فعّلي الحساب واختاري الصلاحية «مشرفة»، ثم أضيفيها للمجموعة من زر التعديل.</div>`;
+      ${!isAdmin() ? '' : `<div class="alert" style="margin-top:1rem"><b>إضافة مشرفة:</b> أنشئي حسابها من Supabase (Authentication ← Users ← Add user)، ثم من <a href="#/settings?tab=account">الإعدادات ← الحساب والصلاحيات</a> فعّلي الحساب واختاري الصلاحية «مشرفة»، ثم أضيفيها للمجموعة من زر التعديل.</div>`}`;
     const box = el.querySelector('#by-course');
     bindCourses(box, 'groups'); fillMissing(box);
     const refresh = async () => { resetMissing(); try { [groups, icons, members] = await Promise.all([loadGroups(), loadCourseIcons(), loadMembers()]); draw(); } catch (err) { toastError(err); } };

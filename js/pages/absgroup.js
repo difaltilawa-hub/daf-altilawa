@@ -1,6 +1,6 @@
 // تحديث 032: مجموعة «حصر متكررات الغياب» — سطران لكل طالبة (التلاوة والإنجاز)، والأسابيع مفصولة بـ |
 // لا يُسجَّل هنا شيء: الغيابات تُقرأ من مجموعات المشرفات وتقييم المعلمات في نفس الدورة.
-import { sb, run, rpc, canEdit, isSupervisor, getCourses, getSettingsFor } from '../db.js';
+import { sb, run, rpc, groupAccess, getCourses, getSettingsFor } from '../db.js';
 import { RS_KEY, rsMerge } from '../supreport.js';
 import { avatarHtml } from '../imagepick.js';
 import { esc, toast, toastError, arCompare, emptyState } from '../ui.js';
@@ -12,7 +12,7 @@ const toAr = n => String(n).replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[d]);
 const NONE = '—', OK = '✔️';
 
 export async function render(root, G) {
-  const ro = !(canEdit() || isSupervisor());
+  const { ro, back, label } = await groupAccess(G.id);
   const TW = G.total_weeks || 1, D = G.sessions_per_week || 1;
   let list = [], gone = [], since = new Map(), course = null, follow = '▫️', week = null, q = '';
 
@@ -68,7 +68,7 @@ export async function render(root, G) {
     const missed = manual() ? list.filter(s => !on.has(s.id) && total(s, W) > 0).length : 0;
     const legend = new Map(); for (const s of sel) for (const c of s.cells.values()) if (c.m === 'absence' && c.e && !legend.has(c.e)) legend.set(c.e, c.l);
     root.innerHTML = `<div class="page-head"><div><h1>${avatarHtml(G.icon || '🗂️', G.name, 40)} ${esc(G.name)}</h1><div class="sub">حصر متكررات الغياب${course ? ' · ' + esc(course.name) : ''} · ${TW} أسابيع × ${D} لقاء${ro ? ' · عرض فقط' : ''}</div></div>
-        <div class="actions"><button class="btn secondary" id="al-refresh">🔄 تحديث الغيابات</button><a class="btn ghost" href="#/supervision">${isSupervisor() ? 'مجموعاتي' : 'كل المجموعات'}</a></div></div>
+        <div class="actions"><button class="btn secondary" id="al-refresh">🔄 تحديث الغيابات</button><a class="btn ghost" href="${back}">${label}</a></div></div>
       ${!G.course_id ? '<div class="alert warn">لم تُحدَّد دورة لهذه المجموعة. تحددها الإدارة من «المشرفات والمتابعة» ← تعديل.</div>' : !list.length ? emptyState('لا توجد طالبات مسجلات في هذه الدورة بعد', 'users') : `
       <div class="al-grid"><div class="card"><div class="card-head"><h2>الطالبات (${sel.length})</h2>
           <label class="al-week">حتى الأسبوع <select id="al-week">${Array.from({ length: TW }, (_, i) => `<option value="${i + 1}" ${i + 1 === W ? 'selected' : ''}>${ORDINALS[i] || i + 1}</option>`).join('')}</select></label></div>

@@ -75,7 +75,7 @@ export async function render(el) {
     el.innerHTML = `
       <div class="page-head">
         <div><h1>الدورات</h1><div class="sub">إدارة الدورات السابقة والحالية والقادمة</div></div>
-        <div class="actions">${canEdit() ? `<button class="btn" id="add">${icon('plus')} دورة جديدة</button><a class="btn secondary" href="#/import">${icon('upload')} استيراد القوائم</a>` : ''}</div>
+        <div class="actions">${canEdit('courses') ? `<button class="btn" id="add">${icon('plus')} دورة جديدة</button><a class="btn secondary" href="#/import">${icon('upload')} استيراد القوائم</a>` : ''}</div>
       </div>
       <div class="card"><div class="table-wrap"><table>
         <thead><tr><th>الرقم</th><th>اسم الدورة</th><th>البداية</th><th>النهاية</th><th>الحالة</th><th class="num">المشاركات</th><th class="num">جديدات</th><th class="num">مستمرات</th><th class="num">منسحبات</th><th></th></tr></thead>
@@ -84,7 +84,7 @@ export async function render(el) {
           <td>${fmtDate(c.start_date)}</td><td>${fmtDate(c.end_date)}</td><td>${courseBadge(c.status)}</td>
           <td class="num"><b>${c.total_enrolled}</b></td><td class="num">${c.new_count}</td><td class="num">${c.continuing_count}</td><td class="num">${c.withdrawn_count}</td>
           <td style="white-space:nowrap"><a class="btn sm secondary" href="#/course/${c.id}">فتح</a>
-            ${canEdit() ? `<button class="btn sm ghost" data-edit title="تعديل">${icon('edit')}</button>` : ''}
+            ${canEdit('courses') ? `<button class="btn sm ghost" data-edit title="تعديل">${icon('edit')}</button>` : ''}
             ${isAdmin() && !c.total_enrolled ? `<button class="btn sm danger" data-del title="حذف">${icon('trash')}</button>` : ''}</td>
         </tr>`).join('') : `<tr><td colspan="10">${emptyState('لا توجد دورات بعد', 'calendar')}</td></tr>`}</tbody>
       </table></div></div>`;

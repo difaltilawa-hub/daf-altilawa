@@ -3,7 +3,7 @@
 // (sup_groups.import_layout.pending: [{ w: الأسبوع, s: طالبة المجموعة, d: اللقاء, k: lqa|btq|chl, t: رمزها في التقرير }]).
 // لا تُحسب: الأسابيع التي لم تنتهِ، والمنسحبات، والمجموعات المؤرشفة، وأول لقاء بلا رمز، والغياب التابع، وبطاقة آخر لقاء، وما أخفته الإدارة.
 // المديرة ترى كل المجموعات، والمشرفة مجموعاتها فقط (صلاحيات قاعدة البيانات)، ويزول التنبيه وحده عند التعبئة.
-import { sb, run, fetchAll, getCourses, isAdmin, isSupervisor, session } from './db.js';
+import { sb, run, fetchAll, getCourses, isAdmin, isSupervisor, isStaff, myGroupIds, session } from './db.js';
 import { esc, arCompare } from './ui.js';
 import { studentsText, countText } from './bycourse.js';
 import { withdrawnMap } from './withdrawn.js';
@@ -65,7 +65,8 @@ export function loadMissing() {
 }
 /** { skip, groups: [{ g, course, weeks }] } للمجموعات التي فيها نواقص فقط */
 async function compute() {
-  const [courses, all, skip] = await Promise.all([getCourses(), run(sb.from('sup_groups').select('*')), loadSkip()]);
+  let [courses, all, skip, mine] = await Promise.all([getCourses(), run(sb.from('sup_groups').select('*')), loadSkip(), isStaff() && !isAdmin() ? myGroupIds() : null]);
+  if (mine) all = all.filter(g => mine.has(g.id)); // مشرفة لها صلاحية أخرى: مجموعاتها هي فقط
   const groups = all.filter(g => g.is_active !== false && g.kind !== 'absence' && g.course_id), gone = new Map();
   await Promise.all([...new Set(groups.map(g => g.course_id))].map(async c => gone.set(c, await withdrawnMap(c))));
   const res = await Promise.all(groups.map(async g => {

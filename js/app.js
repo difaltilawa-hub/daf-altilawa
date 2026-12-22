@@ -1,7 +1,7 @@
-import { sb, configured, session, run, arabicError, invalidate } from './db.js';
+import { sb, configured, session, run, arabicError, invalidate, rolesOf, isAdmin, isSupervisor, isTeacher, isStaff, seesAll, canEdit, canOpen, isMyTeacherPage } from './db.js';
 import { icon } from './icons.js';
 import { esc, $, toast, loader, modal } from './ui.js';
-import { ROLES } from './constants.js';
+import { ROLES, ROLE_SHORT } from './constants.js';
 import { avatarHtml, iconPicker } from './imagepick.js';
 import { ensureSaved, resumePending } from './savequeue.js';
 
@@ -48,7 +48,25 @@ const NAV = [
 ];
 
 const SUP_NAV = [['', 'home', 'الصفحة الرئيسية'], ['messages', 'inbox', 'الرسائل'], ['supervision', 'flower', 'مجموعاتي'], ['missing', 'clock', 'بيانات ناقصة'], ['teachers', 'user', 'المعلمات (اطلاع)'], ['account', 'settings', 'حسابي']];
-const navFor = role => role === 'supervisor' ? SUP_NAV : role === 'teacher' ? [['', 'home', 'الصفحة الرئيسية'], ['messages', 'inbox', 'الرسائل'], [session.profile?.teacher_id ? 'teacher/' + session.profile.teacher_id : '', 'user', 'صفحتي'], ['account', 'settings', 'حسابي']] : NAV.filter(n => !n || n[3] !== 'admin' || ['admin', 'general_supervisor'].includes(role));
+const MY_PAGE = () => [session.profile?.teacher_id ? 'teacher/' + session.profile.teacher_id : '', 'user', 'صفحتي'];
+const ALL_GROUPS = 'supervision?all=1';
+/** عناصر القائمة حسب صلاحيات الحساب. النص وحده عنوان فوق مجموعة عناصر (تحديث 045) */
+function navItems() {
+  const sup = isSupervisor(), te = isTeacher();
+  if (!sup && !te && seesAll()) return NAV.filter(n => !n || n[3] !== 'admin' || isAdmin());
+  if (!isStaff() && !te) return SUP_NAV;
+  if (!isStaff() && !sup) return [NAV[0], ['messages', 'inbox', 'الرسائل'], MY_PAGE(), ['account', 'settings', 'حسابي']];
+  // أكثر من صلاحية، أو إدخال أقسام محددة
+  const staff = NAV.filter(n => n && n[0] && n[3] !== 'admin' && n[0] !== 'settings' && (seesAll() || (n[0] === 'supervision' ? canEdit('groups') : n[0] === 'teachers' ? canEdit('teachers') || canEdit('teacher_evals') : canOpen(n[0]))) && isStaff())
+    .map(n => sup && n[0] === 'supervision' ? [ALL_GROUPS, n[1], 'كل المجموعات'] : n);
+  return [NAV[0], ...(sup || te ? [['messages', 'inbox', 'الرسائل']] : []),
+    ...(sup ? ['🌸 عملي كمشرفة', ...SUP_NAV.filter(n => ['supervision', 'missing'].includes(n[0]) || (n[0] === 'teachers' && !staff.some(s => s[0] === 'teachers')))] : []),
+    ...(te ? ['🌷 عملي كمعلمة', MY_PAGE()] : []),
+    ...(staff.length ? [rolesOf(session.profile).includes('editor') ? '✏️ إدخال البيانات' : '👁️ بيانات الموقع', ...staff] : []),
+    null, ...(seesAll() ? [NAV.at(-1)] : []), ['account', 'settings', 'حسابي']];
+}
+const navHtml = () => navItems().map(n => !n ? '<div class="nav-sep"></div>' : typeof n === 'string' ? `<div class="nav-title">${n}</div>` : `<a href="#/${n[0]}" data-page="${n[0]}">${icon(n[1])}<span>${n[2]}</span></a>`).join('');
+const roleText = p => { const r = rolesOf(p); return r.length > 1 ? r.map(x => ROLE_SHORT[x]).join(' + ') : ROLES[r[0]]; };
 
 // أيقونة الموقع (تُحدَّد من «إعدادات الإدارة ← الصفحة الرئيسية والأيقونات»)
 let LOGO = null, brandingLoaded = false;
@@ -194,10 +212,10 @@ function renderShell() {
   const p = session.profile;
   $('#app').innerHTML = `<div class="layout">
     <aside class="sidebar" id="sidebar">${brandHtml()}
-      <nav class="nav" id="nav">${navFor(p.role).map(n => n ? `<a href="#/${n[0]}" data-page="${n[0]}">${icon(n[1])}<span>${n[2]}</span></a>` : '<div class="nav-sep"></div>').join('')}</nav>
+      <nav class="nav" id="nav">${navHtml()}</nav>
       <div class="sidebar-foot">
         <div class="user-chip"><button class="av-btn" id="my-avatar" title="حسابي">${avatarHtml(p.avatar, p.full_name || p.email, 34)}</button>
-          <div><a href="#/account" data-name style="display:block;font-weight:600;color:inherit;text-decoration:none" title="حسابي">${esc(p.full_name || p.email)}</a><small>${esc(ROLES[p.role])}</small></div></div>
+          <div><a href="#/account" data-name style="display:block;font-weight:600;color:inherit;text-decoration:none" title="حسابي">${esc(p.full_name || p.email)}</a><small>${esc(roleText(p))}</small></div></div>
         <button class="btn ghost sm" id="logout">${icon('logout')} تسجيل الخروج</button>
       </div>
     </aside>
@@ -230,15 +248,18 @@ async function route() {
   if (!session.profile) return;
   let { page, id, query } = parseHash();
   // المشرفة لا ترى إلا صفحات المتابعة
-  if (session.profile.role === 'supervisor' && !['', 'supervision', 'sgroup', 'missing', 'teachers', 'teacher', 'account', 'messages'].includes(page)) { page = 'supervision'; id = null; }
+  if (isSupervisor() && !isStaff() && !isTeacher() && !canOpen(page, id)) { page = 'supervision'; id = null; }
   // المعلمة: الصفحة الرئيسية وصفحتها فقط
-  if (session.profile.role === 'teacher' && !(page === '' || page === 'student' || page === 'account' || page === 'messages' || (page === 'teacher' && id && id === session.profile.teacher_id))) { const h = session.profile.teacher_id ? '#/teacher/' + session.profile.teacher_id : '#/'; if (location.hash !== h) { history.replaceState(null, '', h); } page = session.profile.teacher_id ? 'teacher' : ''; id = session.profile.teacher_id || null; query = {}; }
+  if (isTeacher() && !isStaff() && !isSupervisor() && !canOpen(page, id)) { const h = session.profile.teacher_id ? '#/teacher/' + session.profile.teacher_id : '#/'; if (location.hash !== h) { history.replaceState(null, '', h); } page = session.profile.teacher_id ? 'teacher' : ''; id = session.profile.teacher_id || null; query = {}; }
+  // أكثر من صلاحية أو أقسام محددة: ما هو خارجها يرجع للصفحة الرئيسية
+  if (routes[page] && !canOpen(page, id)) { toast('هذا القسم ليس ضمن صلاحيات حسابك', 'warn'); history.replaceState(null, '', '#/'); page = ''; id = null; query = {}; }
   shownHash = location.hash;
   const loaderFn = routes[page] || routes[''];
   const view = $('#view'); if (!view) return;
   document.querySelectorAll('#nav a').forEach(a => {
-    const p = a.dataset.page;
-    a.classList.toggle('active', p === page || (p === 'students' && page === 'student') || (p === 'courses' && page === 'course') || (p === 'teachers' && ['teacher', 'combined'].includes(page)) || (p.startsWith('teacher/') && page === 'teacher') || (p === 'supervision' && page === 'sgroup') || (p === 'settings' && ['admin-setup', 'import-reports', 'report-settings'].includes(page)) || (p === 'courses' && page === 'import'));
+    const p = a.dataset.page, own = isMyTeacherPage(id);
+    if (page === 'supervision' && query.all && isSupervisor()) return a.classList.toggle('active', p === ALL_GROUPS);
+    a.classList.toggle('active', p === page || (p === 'students' && page === 'student') || (p === 'courses' && page === 'course') || (p === 'teachers' && ['teacher', 'combined'].includes(page) && !own) || (p.startsWith('teacher/') && page === 'teacher' && own) || (p === 'supervision' && page === 'sgroup') || (p === 'settings' && ['admin-setup', 'import-reports', 'report-settings'].includes(page)) || (p === 'courses' && page === 'import'));
   });
   view.innerHTML = loader();
   const token = ++navToken;
@@ -275,7 +296,7 @@ async function boot() {
   renderShell();
   route();
   resumePending();
-  if (['supervisor', 'teacher', 'admin', 'general_supervisor'].includes(session.profile.role)) import('./messages.js').then(m => m.refreshMsgBadge()).catch(() => {});
+  if (isAdmin() || isSupervisor() || isTeacher()) import('./messages.js').then(m => m.refreshMsgBadge()).catch(() => {});
 }
 
 window.addEventListener('hashchange', () => {

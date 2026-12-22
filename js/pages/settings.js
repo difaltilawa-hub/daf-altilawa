@@ -1,8 +1,8 @@
-import { sb, run, getTags, getLevels, getNoteTypes, getReqTypes, getSettings, getCourses, getFieldOptions, invalidate, isAdmin, session } from '../db.js';
-import { esc, options, mapOptions, emptyState, formModal, toast, toastError, confirmDialog, fmtDateTime } from '../ui.js';
+import { sb, run, getTags, getLevels, getNoteTypes, getReqTypes, getSettings, getCourses, getFieldOptions, invalidate, isAdmin, rolesOf, session } from '../db.js';
+import { esc, options, mapOptions, emptyState, formModal, modal, toast, toastError, confirmDialog, fmtDate } from '../ui.js';
 import { icon, TAG_ICONS } from '../icons.js';
 import { simpleList, levelsList } from './simple-list.js';
-import { VALUE_TYPES, REQ_KINDS, ROLES, TAG_COLORS } from '../constants.js';
+import { VALUE_TYPES, REQ_KINDS, ROLE_SHORT, SECTIONS, TAG_COLORS } from '../constants.js';
 
 const TABS = [['tags', 'الخانات والعلامات'], ['levels', 'المستويات'], ['notes', 'أنواع الملاحظات'], ['reqs', 'أنواع الاستحقاقات'], ['course', 'إعدادات الدورة'], ['account', 'الحساب والصلاحيات']];
 export const SETTINGS_TABS = TABS;
@@ -159,24 +159,92 @@ export async function render(el, { query }) {
     const me = session.profile;
     const users = admin ? await run(sb.from('profiles').select('*').order('created_at')) : [];
     const tlist = admin ? await run(sb.from('teachers').select('id, full_name').order('full_name')).catch(() => []) : [];
-    p.innerHTML = `<div class="grid-2"><div class="card"><h2>حسابي</h2><dl class="kv"><dt>البريد</dt><dd dir="ltr" style="text-align:end">${esc(me.email)}</dd><dt>الصلاحية</dt><dd>${esc(ROLES[me.role])}</dd></dl>
+    p.innerHTML = `<div class="grid-2"><div class="card"><h2>حسابي</h2><dl class="kv"><dt>البريد</dt><dd dir="ltr" style="text-align:end">${esc(me.email)}</dd><dt>الصلاحية</dt><dd>${rolesOf(me).map(r => ROLE_SHORT[r]).join(' + ')}</dd></dl>
       <form id="pw" style="margin-top:1rem"><div class="field"><label>كلمة مرور جديدة</label><input type="password" name="pw" minlength="8" required dir="ltr" autocomplete="new-password"></div>
       <div class="field"><label>تأكيد كلمة المرور</label><input type="password" name="pw2" minlength="8" required dir="ltr" autocomplete="new-password"></div><button class="btn">تغيير كلمة المرور</button></form></div>
-      <div class="card"><h2>الصلاحيات</h2><dl class="kv"><dt>مديرة</dt><dd style="font-weight:400">كل الصلاحيات: الإعدادات، المستخدمات، الدمج والحذف</dd><dt>مُدخلة بيانات</dt><dd style="font-weight:400">إضافة وتعديل الطالبات والدورات والحضور والتقييم والأجزاء</dd><dt>اطلاع فقط</dt><dd style="font-weight:400">عرض البيانات والتقارير دون تعديل</dd></dl></div></div>
-      ${admin ? `<div class="card"><h2>المستخدمات</h2><div class="alert">المستخدمة الجديدة تُنشئ حسابها من صفحة الدخول (أو تضيفينها من لوحة Supabase ← Authentication)، ثم تفعّلينها هنا وتحددين صلاحيتها.</div>
-        <div class="table-wrap"><table><thead><tr><th>البريد</th><th>الصلاحية</th><th>مفعّل</th><th>تاريخ الإنشاء</th></tr></thead><tbody>
-        ${users.map(u => `<tr data-id="${u.id}"><td dir="ltr" style="text-align:end">${esc(u.email)}</td><td><select class="inline-input" data-role>${mapOptions(ROLES, u.role)}</select>${u.role === 'teacher' ? `<div style="margin-top:.3rem"><select class="inline-input" data-teacher aria-label="المعلمة المربوطة"><option value="">— اختاري سجل المعلمة —</option>${tlist.map(t => `<option value="${t.id}" ${u.teacher_id === t.id ? 'selected' : ''}>${esc(t.full_name)}</option>`).join('')}</select></div>` : ''}</td>
-          <td><label class="check"><input type="checkbox" data-active ${u.is_active ? 'checked' : ''}> مفعّل</label></td><td>${fmtDateTime(u.created_at)}</td></tr>`).join('')}</tbody></table></div></div>` : ''}`;
+      <div class="card"><h2>الصلاحيات</h2><dl class="kv ur-help"><dt>👑 مديرة / مشرفة عامة</dt><dd>كل الصلاحيات: الإعدادات، المستخدمات، الدمج والحذف</dd>${Object.keys(ROLE_INFO).map(k => `<dt>${roleName(k)}</dt><dd>${ROLE_INFO[k][1]}</dd>`).join('')}</dl></div></div>
+      ${admin ? `<div class="card"><h2>المستخدمات</h2><div class="alert">تقدرين تعطين الشخص الواحد أكثر من صلاحية من زر «تعديل الصلاحيات». المستخدمة الجديدة تُنشئ حسابها من صفحة الدخول، ثم تحددين صلاحيتها وتفعّلينها هنا.</div>
+        ${users[0]?.roles ? '' : '<div class="alert warn">أكثر من صلاحية للشخص الواحد تحتاج تنفيذ ملف التحديث <b>045_multi_roles.sql</b> في Supabase.</div>'}
+        <div class="table-wrap"><table class="ur-table"><thead><tr><th>المستخدمة</th><th>الصلاحيات</th><th>الحساب</th><th></th></tr></thead><tbody id="users">
+        ${users.map(u => { const self = u.id === me.id, ed = u.roles?.includes('editor'), te = rolesOf(u).includes('teacher');
+          return `<tr data-id="${u.id}"><td class="ur-who"><b>${esc(u.full_name || u.email)}</b>${u.full_name ? `<small dir="ltr">${esc(u.email)}</small>` : ''}<small>منذ ${fmtDate(u.created_at)}</small></td>
+          <td><div class="ur-roles">${rolesOf(u).map(r => `<span class="badge ${ROLE_CLS[r]}">${roleName(r)}</span>`).join('')}</div>
+            ${ed ? `<small class="ur-sec">تُدخل: ${u.entry_sections ? SECTIONS.filter(x => u.entry_sections.includes(x[0])).map(x => x[2]).join('، ') : 'كل الأقسام'}</small>` : ''}
+            ${te ? `<small class="ur-sec">${u.teacher_id ? `صفحتها: ${esc(tlist.find(t => t.id === u.teacher_id)?.full_name || '—')}` : '⚠️ لم تُربط بسجل معلمة بعد'}</small>` : ''}</td>
+          <td>${self ? '<span class="muted">حسابك</span>' : `<label class="check"><input type="checkbox" data-active ${u.is_active ? 'checked' : ''}> مفعّل</label>`}</td>
+          <td>${self ? '' : `<button class="btn sm secondary" data-perms ${u.roles ? '' : 'disabled'}>${icon('edit')} تعديل الصلاحيات</button>`}</td></tr>`; }).join('')}</tbody></table></div></div>` : ''}`;
     p.querySelector('#pw').addEventListener('submit', async e => {
       e.preventDefault(); const f = e.target; if (!f.reportValidity()) return;
       if (f.pw.value !== f.pw2.value) return toast('كلمتا المرور غير متطابقتين', 'warn');
       const { error } = await sb.auth.updateUser({ password: f.pw.value });
       if (error) toastError(error); else { toast('تم تغيير كلمة المرور'); f.reset(); }
     });
-    p.querySelector('tbody')?.addEventListener('change', async e => {
-      const tr = e.target.closest('tr[data-id]'); const patch = e.target.matches('[data-role]') ? { role: e.target.value } : e.target.matches('[data-teacher]') ? { teacher_id: e.target.value || null } : { is_active: e.target.checked };
-      try { await run(sb.from('profiles').update(patch).eq('id', tr.dataset.id)); toast(patch.teacher_id !== undefined ? 'تم ربط الحساب بالمعلمة' : 'تم تحديث الصلاحية'); if (patch.role) draw(); } catch (err) { toastError(err); draw(); }
+    p.querySelector('#users')?.addEventListener('change', async e => {
+      if (!e.target.matches('[data-active]')) return;
+      try { await run(sb.from('profiles').update({ is_active: e.target.checked }).eq('id', e.target.closest('tr').dataset.id)); toast(e.target.checked ? 'تم تفعيل الحساب' : 'تم إيقاف الحساب'); } catch (err) { toastError(err); draw(); }
     });
+    p.querySelector('#users')?.addEventListener('click', e => { const b = e.target.closest('[data-perms]'); if (b) openPerms(users.find(u => u.id === b.closest('tr').dataset.id), tlist, draw); });
   }
   draw();
+}
+
+// ------------------------------------------------ نافذة «تعديل الصلاحيات» (تحديث 045)
+const ROLE_CLS = { admin: 'warn', general_supervisor: 'warn', supervisor: '', teacher: 'ok', editor: 'info', viewer: 'grey' };
+const ROLE_INFO = {
+  supervisor: ['🌸', 'تتابع مجموعاتها، وتطّلع على صفحات المعلمات'],
+  teacher: ['🌷', 'صفحتها وتقييم طالباتها'],
+  editor: ['✏️', 'تضيف وتعدّل في الأقسام اللي تحددينها لها'],
+  viewer: ['👁️', 'تشوف كل البيانات والتقارير بدون تعديل'],
+};
+const roleName = r => `${ROLE_INFO[r]?.[0] || '👑'} ${ROLE_SHORT[r]}`;
+
+function openPerms(u, teachers, onSaved) {
+  const name = u.full_name || u.email, has = r => u.roles.includes(r), full = has('admin') || has('general_supervisor');
+  const opt = (type, attrs, on, t, s, more = '') => `<div class="pr-opt"><label><input type="${type}" ${attrs} ${on ? 'checked' : ''}><span><b>${t}</b><small>${s}</small></span></label>${more}</div>`;
+  const secs = `<div class="pr-more" data-for="editor"><div class="pr-head"><b>اختاري البيانات اللي تقدر تدخلها</b><span class="actions"><button type="button" class="btn sm ghost" data-all="1">اختيار الكل</button><button type="button" class="btn sm ghost" data-all="">إلغاء الكل</button></span></div>
+    <div class="pr-grid">${SECTIONS.map(([k, ic, t, s]) => opt('checkbox', `data-sec="${k}"`, has('editor') && (!u.entry_sections || u.entry_sections.includes(k)), `${ic} ${t}`, s)).join('')}</div></div>`;
+  const link = `<div class="pr-more" data-for="teacher"><label>سجل المعلمة المربوط بحسابها</label><select id="pr-teacher"><option value="">— اختاري سجل المعلمة —</option>${teachers.map(t => `<option value="${t.id}" ${u.teacher_id === t.id ? 'selected' : ''}>${esc(t.full_name)}</option>`).join('')}</select></div>`;
+  const m = modal({
+    title: `صلاحيات: ${name}`, wide: true,
+    body: `<div class="pr"><h4>نوع الحساب</h4><div class="pr-grid">
+        ${opt('radio', 'name="pr-kind" value="full"', full, '👑 كل الصلاحيات', 'مديرة أو مشرفة عامة', `<div class="pr-more" data-kind="full"><select id="pr-full" aria-label="مديرة أو مشرفة عامة"><option value="general_supervisor">مشرفة عامة</option><option value="admin" ${has('admin') ? 'selected' : ''}>مديرة</option></select></div>`)}
+        ${opt('radio', 'name="pr-kind" value="some"', !full, '🎀 صلاحيات محددة', 'أختار لها واحدة أو أكثر')}</div>
+      <div id="pr-some"><h4>صلاحياتها <small class="muted">تقدرين تختارين أكثر من واحدة</small></h4>
+        ${Object.keys(ROLE_INFO).map(r => opt('checkbox', `data-r="${r}"`, has(r), roleName(r), ROLE_INFO[r][1], r === 'editor' ? secs : r === 'teacher' ? link : '')).join('')}</div>
+      <div id="pr-sum" class="alert ok" role="status"></div>
+      <div class="muted">🔒 الإعدادات والحسابات والدمج والحذف تبقى للإدارة فقط.</div></div>`,
+    foot: `<button class="btn" id="pr-save">${icon('check')} حفظ الصلاحيات</button><button class="btn ghost" data-close>إلغاء</button>`,
+  });
+  const $ = s => m.el.querySelector(s), $$ = s => [...m.el.querySelectorAll(s)];
+  const read = () => {
+    const all = $('[name=pr-kind]:checked').value === 'full';
+    const roles = all ? [$('#pr-full').value] : $$('[data-r]:checked').map(x => x.dataset.r);
+    const sec = $$('[data-sec]:checked').map(x => x.dataset.sec);
+    return { roles, sections: roles.includes('editor') ? sec : [], everySection: sec.length === SECTIONS.length };
+  };
+  function sum() {
+    const { roles, sections, everySection } = read(), r = x => roles.includes(x), full = r('admin') || r('general_supervisor');
+    m.el.querySelectorAll('.pr-opt').forEach(o => o.classList.toggle('on', !!o.querySelector('input').checked));
+    $('#pr-some').hidden = full; $('[data-kind=full]').hidden = !full;
+    $$('[data-for]').forEach(b => { b.hidden = !r(b.dataset.for); });
+    const bits = full ? ['لها كل صلاحيات الموقع، ومنها الإعدادات وحسابات المستخدمات'] : [
+      r('supervisor') && 'تتابع مجموعاتها كمشرفة', r('teacher') && 'تقيّم طالباتها في صفحتها كمعلمة',
+      r('editor') && sections.length && (everySection ? 'تدخل بيانات كل الطالبات في كل الأقسام' : `تدخل بيانات كل الطالبات في: ${SECTIONS.filter(x => sections.includes(x[0])).map(x => x[2]).join('، ')}`),
+      r('viewer') && 'تشوف كل البيانات والتقارير بدون تعديل'].filter(Boolean);
+    const bad = !roles.length ? 'اختاري صلاحية واحدة على الأقل.' : r('editor') && !sections.length ? 'اختاري قسمًا واحدًا على الأقل لإدخال البيانات.' : '';
+    $('#pr-sum').className = `alert ${bad ? 'warn' : 'ok'}`;
+    $('#pr-sum').textContent = bad || `النتيجة: ${bits.join('، و')}.`;
+    $('#pr-save').disabled = !!bad;
+  }
+  m.el.addEventListener('change', sum);
+  m.el.addEventListener('click', e => { const b = e.target.closest('[data-all]'); if (b) { $$('[data-sec]').forEach(x => { x.checked = !!b.dataset.all; }); sum(); } });
+  $('#pr-save').addEventListener('click', async e => {
+    const { roles, sections, everySection } = read(); e.target.disabled = true;
+    try {
+      if (roles.includes('admin') && !has('admin') && !(await confirmDialog(`جعل «${name}» مديرة يعطيها كل الصلاحيات، ومنها الحذف وتغيير صلاحيات غيرها. متأكدة؟`, { confirmText: 'نعم، مديرة' }))) { e.target.disabled = false; return; }
+      await run(sb.from('profiles').update({ roles, entry_sections: roles.includes('editor') && !everySection ? sections : null, teacher_id: roles.includes('teacher') ? $('#pr-teacher').value || null : null }).eq('id', u.id).select().single());
+      toast(u.is_active ? 'تم حفظ الصلاحيات. تظهر لها عند فتح الموقع من جديد' : 'تم حفظ الصلاحيات. فعّلي الحساب حتى تدخل'); m.close(); onSaved();
+    } catch (err) { toastError(err); e.target.disabled = false; }
+  });
+  sum();
 }

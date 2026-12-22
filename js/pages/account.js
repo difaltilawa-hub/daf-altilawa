@@ -1,7 +1,7 @@
 // صفحة «حسابي»: الصورة، الاسم، الجوال، النبذة، الإيميل، كلمة المرور — لكل مستخدمة
-import { sb, session } from '../db.js';
+import { sb, session, rolesOf } from '../db.js';
 import { esc, toast, toastError } from '../ui.js';
-import { ROLES } from '../constants.js';
+import { ROLE_SHORT } from '../constants.js';
 import { avatarHtml, iconPicker } from '../imagepick.js';
 
 const authErr = e => {
@@ -18,7 +18,7 @@ const authErr = e => {
 export async function render(el) {
   const p = session.profile, u = session.user;
   el.innerHTML = `
-    <div class="page-head"><div><h1>⚙️ حسابي</h1><div class="sub">بياناتك الشخصية وإعدادات الدخول — ${esc(ROLES[p.role] || '')}</div></div></div>
+    <div class="page-head"><div><h1>⚙️ حسابي</h1><div class="sub">بياناتك الشخصية وإعدادات الدخول — ${esc(rolesOf(p).map(r => ROLE_SHORT[r]).join(' + '))}</div></div></div>
     <div class="grid-2 acc-grid">
       <div class="card">
         <div class="card-head"><h3>بياناتي</h3></div>

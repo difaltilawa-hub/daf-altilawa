@@ -24,7 +24,7 @@ export async function render(el, { query }) {
   const state = { week: query.week || '', q: '', kind: '' };
   const stateOf = a => !a ? '' : a.status === 'followup' ? 'followup' : a.status === 'present' ? (a.note === 'إنجاز ناقص' ? 'partial' : 'present') : a.excuse === 'excused' ? 'excused' : 'unexcused';
   // الدورة التلقائية: تتعبأ من متابعة المشرفات وتُعرض فقط
-  const auto = !!course.auto_attendance, edit = canEdit() && !auto;
+  const auto = !!course.auto_attendance, edit = canEdit('attendance') && !auto;
   // اسم مختصر لكل خانة حسب اليوم: تلاوة ١، بطاقة ١، تلاوة ٢ …
   const dayOf = new Map(); { const cnt = new Map(); for (const r of reqs) { const k = r.week_no + '|' + r.kind; cnt.set(k, (cnt.get(k) || 0) + 1); dayOf.set(r.id, cnt.get(k)); } }
   const short = r => r.kind === 'meeting' ? `تلاوة ${dayOf.get(r.id)}` : r.kind === 'card' ? `بطاقة ${dayOf.get(r.id)}` : r.title;

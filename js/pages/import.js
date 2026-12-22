@@ -14,7 +14,7 @@ const KIND = {
 };
 
 export async function render(el, { query }) {
-  if (!canEdit()) { el.innerHTML = '<div class="alert warn">الاستيراد متاح للمديرة ومدخلة البيانات فقط.</div>'; return; }
+  if (!canEdit('courses')) { el.innerHTML = '<div class="alert warn">الاستيراد متاح للمديرة ومن لها إدخال قسم «الدورات والتسجيل».</div>'; return; }
   const [courses, levels] = await Promise.all([getCourses(), getLevels()]);
   if (!courses.length) { el.innerHTML = `<div class="alert">أنشئي دورة أولًا من <a href="#/courses">صفحة الدورات</a> ثم عودي لاستيراد القائمة.</div>`; return; }
   const defCourse = courses.find(c => c.id === query.course) || currentCourseOf(courses);

@@ -38,7 +38,7 @@ const markOf = id => { const m = marks.get(id); return m?.icon || m?.thumb || '�
 const circle = id => avatarHtml(markOf(id), '', 40);
 // داخل العنصر نفسه حتى يبقى الشكل مضبوطًا ولو كان ملف التنسيق المحفوظ في المتصفح قديمًا
 const plain = 'padding:0;border:0;background:none;cursor:pointer;flex-shrink:0;line-height:0;position:relative';
-const markHtml = c => canEdit() ? `<button type="button" class="ci-btn bc-img" style="${plain}" data-cimg="${c.id}" data-name="${esc(c.name)}" title="أيقونة ${esc(c.name)}" aria-label="أيقونة ${esc(c.name)}">${circle(c.id)}</button>`
+const markHtml = c => canEdit('courses') ? `<button type="button" class="ci-btn bc-img" style="${plain}" data-cimg="${c.id}" data-name="${esc(c.name)}" title="أيقونة ${esc(c.name)}" aria-label="أيقونة ${esc(c.name)}">${circle(c.id)}</button>`
   : `<span class="bc-img" data-cimg="${c.id}" aria-hidden="true">${circle(c.id)}</span>`;
 
 /** نسخة مربعة واضحة من وسط صورة الدورة */
@@ -57,7 +57,7 @@ async function fillMarks(box) {
     const rows = await run(sb.from('course_marks').select('course_id, icon, thumb'));
     marks = new Map(rows.map(r => [r.course_id, r])); marksOn = true;
     paintMarks(box);
-    if (!canEdit()) return;
+    if (!canEdit('courses')) return;
     for (const { course_id } of await run(sb.from('course_images').select('course_id'))) {
       if (marks.get(course_id)?.thumb) continue;
       try {

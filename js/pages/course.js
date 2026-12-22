@@ -1,4 +1,4 @@
-import { sb, run, rpc, fetchAll, getLevels, getTags, getNoteTypes, getCourses, tagsForCourse, canEdit, isAdmin, invalidate } from '../db.js';
+import { sb, run, rpc, fetchAll, getLevels, getTags, getNoteTypes, getCourses, tagsForCourse, canEdit, canOpen, isAdmin, invalidate } from '../db.js';
 import { esc, options, mapOptions, courseBadge, participationBadge, fmtDate, emptyState, debounce, arCompare, formModal, modal, toast, toastError, confirmDialog, today } from '../ui.js';
 import { icon } from '../icons.js';
 import { PARTICIPATION, REQ_KINDS } from '../constants.js';
@@ -18,8 +18,8 @@ import { periodCount, periodOrder, studentsText } from '../bycourse.js';
 
 /** معلمات الدورة ومجموعات مشرفاتها داخل صفحة الدورة (تحديث 037) */
 function mountStaff(box, course) {
-  const row = (av, name, small, href, label, off, extra = '') => `<div class="bc-row" ${off ? 'style="opacity:.6"' : ''}>${av}<div><b>${esc(name)}</b><small>${esc(small)}</small>${extra}</div><a class="btn sm ghost" href="${href}">${label}</a></div>`;
-  const cardHtml = (ic, title, add, rows, none) => `<div class="card-head"><h3>${icon(ic)} ${title}</h3>${canEdit() ? `<button class="btn sm" data-add>${icon('plus')} ${add}</button>` : ''}</div>${rows.length ? rows.join('') : `<div class="bc-none">${none}</div>`}`;
+  const row = (av, name, small, href, label, off, extra = '') => `<div class="bc-row" ${off ? 'style="opacity:.6"' : ''}>${av}<div><b>${esc(name)}</b><small>${esc(small)}</small>${extra}</div>${canOpen(href.split('/')[1]) ? `<a class="btn sm ghost" href="${href}">${label}</a>` : ''}</div>`;
+  const cardHtml = (ic, title, add, rows, none, sec) => `<div class="card-head"><h3>${icon(ic)} ${title}</h3>${canEdit(sec) ? `<button class="btn sm" data-add>${icon('plus')} ${add}</button>` : ''}</div>${rows.length ? rows.join('') : `<div class="bc-none">${none}</div>`}`;
   box.innerHTML = '<div class="card" id="c-teachers"><div class="loader"></div></div><div class="card" id="c-groups"><div class="loader"></div></div>';
   // فشل أحد القسمين لا يوقف صفحة الدورة
   const part = (sel, load) => { const c = box.querySelector(sel);
@@ -32,14 +32,14 @@ function mountStaff(box, course) {
     c.icons = icons;
     await activePeriodCounts(all.flatMap(t => t.teacher_periods), course.id);
     const list = all.map(t => ({ ...t, ps: t.teacher_periods.filter(p => p.course_id === course.id).sort(periodOrder) })).filter(t => t.ps.length || t.course_id === course.id).sort((a, b) => arCompare(a.full_name, b.full_name));
-    c.innerHTML = cardHtml('user', 'المعلمات', 'إضافة معلمة أو فترة', list.map(t => row(courseIconHtml(icons, { kind: 'teacher', ref: t.id, course, name: t.full_name, avatar: t.avatar }, 34), t.full_name, t.ps.map(p => `${p.name} (${periodCount(p)})`).join('، ') || 'لا توجد فترات بعد', `#/teacher/${t.id}?course=${course.id}`, 'صفحتها', !t.is_active)), 'ما أضفتِ معلمات لهذه الدورة بعد') + (list.some(t => t.ps.length) || combined.list.length ? combinedHtml(combined, course.id) : '');
+    c.innerHTML = cardHtml('user', 'المعلمات', 'إضافة معلمة أو فترة', list.map(t => row(courseIconHtml(icons, { kind: 'teacher', ref: t.id, course, name: t.full_name, avatar: t.avatar }, 34), t.full_name, t.ps.map(p => `${p.name} (${periodCount(p)})`).join('، ') || 'لا توجد فترات بعد', `#/teacher/${t.id}?course=${course.id}`, 'صفحتها', !t.is_active)), 'ما أضفتِ معلمات لهذه الدورة بعد', 'teachers') + (list.some(t => t.ps.length) || combined.list.length ? combinedHtml(combined, course.id) : '');
     c.querySelector('[data-add]')?.addEventListener('click', () => openAddToCourse(course, draw).catch(toastError));
   });
   part('#c-groups', async (c, draw) => {
     const [groups, icons, members] = await Promise.all([loadGroups(), loadCourseIcons({ course_id: course.id }), loadMembers()]), abs = g => g.kind === 'absence';
     c.icons = icons;
     const list = groups.filter(g => g.course_id === course.id).sort((a, b) => abs(a) - abs(b));
-    c.innerHTML = cardHtml('flower', 'مجموعات المشرفات', 'إضافة مجموعة', list.map(g => row(avatarHtml(g.icon || (abs(g) ? '🗂️' : '🌸'), g.name, 34), g.name, (abs(g) ? 'يتجمّع تلقائيًا' : studentsText(g.students_count)) + (g.is_active ? '' : ' · مؤرشفة'), `#/sgroup/${g.id}`, abs(g) ? 'فتح الحصر' : 'فتح المتابعة', !g.is_active, membersHtml(g, members, icons, course) + `<div data-miss="${g.id}" style="margin-top:.3rem"></div>`)), 'ما أضفتِ مجموعات لهذه الدورة بعد');
+    c.innerHTML = cardHtml('flower', 'مجموعات المشرفات', 'إضافة مجموعة', list.map(g => row(avatarHtml(g.icon || (abs(g) ? '🗂️' : '🌸'), g.name, 34), g.name, (abs(g) ? 'يتجمّع تلقائيًا' : studentsText(g.students_count)) + (g.is_active ? '' : ' · مؤرشفة'), `#/sgroup/${g.id}`, abs(g) ? 'فتح الحصر' : 'فتح المتابعة', !g.is_active, membersHtml(g, members, icons, course) + `<div data-miss="${g.id}" style="margin-top:.3rem"></div>`)), 'ما أضفتِ مجموعات لهذه الدورة بعد', 'groups');
     fillMissing(c);
     c.querySelector('[data-add]')?.addEventListener('click', () => openGroupForm(null, groups, draw, course.id).catch(toastError));
   });
@@ -93,8 +93,8 @@ export async function render(el, { id }) {
       <td class="num muted">${i + 1}</td>
       <td style="min-width:170px"><a href="#/student/${e.student_id}"><b>${esc(e.full_name)}</b></a><br><small>رقم ${e.student_no}</small>${prevReachedHtml(prevR.get(e.student_id))}
         ${e.level_moves ? `<br><small title="عدد الانتقالات">${icon('swap', 'style="width:13px;height:13px;vertical-align:-2px"')} ${e.level_moves} انتقال</small>` : ''}</td>
-      <td>${canEdit() ? `<select class="inline-input" data-level aria-label="المستوى الحالي">${options(levels.filter(l => l.is_active || l.id === e.current_level_id), e.current_level_id, { empty: e.current_level_id ? null : '—' })}</select>` : esc(e.current_level_name || '—')}</td>
-      <td><span class="${canEdit() ? 'badge clickable' : ''}" data-status style="padding:0;background:none">${participationBadge(e.participation_status)}</span>
+      <td>${canEdit('courses') ? `<select class="inline-input" data-level aria-label="المستوى الحالي">${options(levels.filter(l => l.is_active || l.id === e.current_level_id), e.current_level_id, { empty: e.current_level_id ? null : '—' })}</select>` : esc(e.current_level_name || '—')}</td>
+      <td><span class="${canEdit('courses') ? 'badge clickable' : ''}" data-status style="padding:0;background:none">${participationBadge(e.participation_status)}</span>
         ${withdrawn ? `<br><small>منذ ${fmtDate(e.withdrawn_on)}</small>` : e.participation_status === 'paused' && e.paused_on ? `<br><small>منذ ${fmtDate(e.paused_on)}</small>` : ''}</td>
       <td>${tagButtons(tags, tagVals.get(e.student_id), { studentId: e.student_id, courseId: id })}</td>
       <td class="notes-cell">${notesBlock(notes.get(e.student_id), { studentId: e.student_id, courseId: id, noteTypes, compact: true })}</td>
@@ -122,18 +122,16 @@ export async function render(el, { id }) {
       <div><h1>${esc(course.name)} <small class="muted">(رقم ${course.course_no})</small> ${courseBadge(course.status)}</h1>
         <div class="sub">${fmtDate(course.start_date)} — ${fmtDate(course.end_date)} · ${course.weeks_count} أسابيع</div></div>
       <div class="actions">
-        ${canEdit() ? `<button class="btn" id="enroll">${icon('plus')} تسجيل طالبة</button>
+        ${canEdit('courses') ? `<button class="btn" id="enroll">${icon('plus')} تسجيل طالبة</button>
         <button class="btn secondary" id="new-student">${icon('user')} طالبة جديدة</button>
         <a class="btn secondary" href="#/import?course=${id}">${icon('upload')} استيراد قائمة</a>
         <button class="btn secondary" id="transfer">${icon('arrowRight')} نقل من دورة سابقة</button>` : ''}
       </div>
     </div>
     <div class="actions no-print" style="margin-bottom:1rem">
-      <a class="btn ghost sm" href="#/attendance?course=${id}">${icon('checklist')} الحضور والإنجاز</a>
-      <a class="btn ghost sm" href="#/evaluations?course=${id}">${icon('star')} التقييم</a>
-      <a class="btn ghost sm" href="#/juz?course=${id}">${icon('book')} الأجزاء</a>
-      <a class="btn ghost sm" href="#/reports?type=enrollments&course=${id}">${icon('chart')} تقرير الدورة</a>
-      ${canEdit() ? `<button class="btn ghost sm" id="reqs">${icon('calendar')} إدارة الاستحقاقات</button><button class="btn ghost sm" id="edit">${icon('edit')} تعديل الدورة</button>` : ''}
+      ${[['attendance', `attendance?course=${id}`, 'checklist', 'الحضور والإنجاز'], ['evaluations', `evaluations?course=${id}`, 'star', 'التقييم'], ['juz', `juz?course=${id}`, 'book', 'الأجزاء'], ['reports', `reports?type=enrollments&course=${id}`, 'chart', 'تقرير الدورة']]
+        .filter(x => canOpen(x[0])).map(x => `<a class="btn ghost sm" href="#/${x[1]}">${icon(x[2])} ${x[3]}</a>`).join('')}
+      ${canEdit('courses') ? `<button class="btn ghost sm" id="reqs">${icon('calendar')} إدارة الاستحقاقات</button><button class="btn ghost sm" id="edit">${icon('edit')} تعديل الدورة</button>` : ''}
       <button class="btn ghost sm" id="exp">${icon('download')} تصدير القائمة</button>
     </div>
     ${course.notes ? `<div class="alert">${esc(course.notes)}</div>` : ''}
@@ -172,7 +170,7 @@ export async function render(el, { id }) {
   rows.addEventListener('click', async e => {
     const tr = e.target.closest('tr[data-sid]'); if (!tr) return;
     const en = enr.find(x => x.student_id === tr.dataset.sid);
-    if (e.target.closest('[data-status]') && canEdit()) openStatusChange({ enrollment: en, onSaved: reloadAll });
+    if (e.target.closest('[data-status]') && canEdit('courses')) openStatusChange({ enrollment: en, onSaved: reloadAll });
     if (e.target.closest('[data-unenroll]')) {
       if (!(await confirmDialog(`إلغاء تسجيل «${en.full_name}» من هذه الدورة سيحذف كل بياناتها في هذه الدورة فقط (الحضور، الملاحظات، العلامات، المستويات). استخدميه فقط لتصحيح خطأ إدخال. لتسجيل الانسحاب استخدمي «حالة المشاركة».`, { danger: true, confirmText: 'إلغاء التسجيل', requireText: 'إلغاء' }))) return;
       try { await run(sb.from('enrollments').delete().eq('id', en.id)); toast('تم إلغاء التسجيل'); reloadAll(); } catch (err) { toastError(err); }

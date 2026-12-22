@@ -40,7 +40,7 @@ export async function render(el, { query }) {
       </div>
       <div class="muted" id="count" style="margin-bottom:.5rem"></div>
       <div class="table-wrap"><table>
-        <thead><tr><th>الطالبة</th><th>المستوى</th>${FIELDS.map(f => `<th>${f[1]}</th>`).join('')}<th>التاريخ</th>${canEdit() ? '<th></th>' : ''}</tr></thead>
+        <thead><tr><th>الطالبة</th><th>المستوى</th>${FIELDS.map(f => `<th>${f[1]}</th>`).join('')}<th>التاريخ</th>${canEdit('evaluations') ? '<th></th>' : ''}</tr></thead>
         <tbody id="rows"></tbody></table></div>
     </div>`;
 
@@ -57,7 +57,7 @@ export async function render(el, { query }) {
         <td>${esc(v.level_id ? lname(v.level_id) : e.current_level_name || '—')}</td>
         ${FIELDS.map(f => `<td style="max-width:220px">${esc(v[f[0]] || '—')}</td>`).join('')}
         <td>${v.evaluated_on ? fmtDate(v.evaluated_on) : '—'}</td>
-        ${canEdit() ? `<td><button class="btn sm secondary" data-edit>${icon('edit')} ${v.id ? 'تعديل' : 'تقييم'}</button></td>` : ''}</tr>`; }).join('')
+        ${canEdit('evaluations') ? `<td><button class="btn sm secondary" data-edit>${icon('edit')} ${v.id ? 'تعديل' : 'تقييم'}</button></td>` : ''}</tr>`; }).join('')
       : `<tr><td colspan="${FIELDS.length + 4}">${emptyState('لا توجد طالبات')}</td></tr>`;
   };
   draw();
