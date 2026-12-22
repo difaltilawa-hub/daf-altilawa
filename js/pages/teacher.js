@@ -1,5 +1,5 @@
 import { juzChips, juzDoneModal } from '../juzpick.js';
-import { save } from '../savequeue.js';
+import { save, typing, pendingOps, saveInfo, ensureSaved, problemText, changesText } from '../savequeue.js';
 import { prevReachedMap, prevReachedHtml } from '../reached.js';
 import { sb, run, fetchAll, getCourses, getFieldOptions, getSettings, getCourseSetups, settingsWith, optionsForCourse, getLevels, currentCourseOf, canEdit, isAdmin, isSupervisor, isTeacher, invalidate } from '../db.js';
 import { openLevelChange } from '../components.js';
@@ -29,6 +29,9 @@ export function colorSelect(opts, selected, attrs = '', disabled = false) {
     .map(o => `<option value="${o.id}" ${o.id === selected ? 'selected' : ''} style="color:${o.color};font-weight:600">${esc(o.label)}</option>`).join('')}</select>`;
 }
 export const optionChip = o => o ? `<span class="badge" style="background:${o.color}22;color:${o.color};border:1px solid ${o.color}55">${esc(o.label)}</span>` : '—';
+
+/** قراءة قسم قد لا يكون مفعّلًا في قاعدة البيانات. غير ذلك من الأخطاء يظهر للمستخدمة ولا يُعرض كأنه «لا توجد بيانات» (تحديث 042) */
+const optional = q => q.catch(e => { if (['42P01', 'PGRST205'].includes(e.raw?.code)) return []; throw e; });
 
 /** أسماء ملصوقة لفترة أُنشئت في دورة أخرى، تُراجع بعد الانتقال إلى صفحتها */
 let pendingNames = null;
@@ -74,13 +77,15 @@ export async function render(el, { id, query }) {
   const copyLv = copyLevelIds(settings, levels);
   const ro = !canEdit();
   const canEval = canEdit() || isTeacher(); // المعلمة تقيّم طالباتها فقط، ولا تدير الفترات
-  let periods = [], rows = [], enr = [], courseAssign = [], blocks = new Map(), evals = new Map(), juzP = [], reached = new Map(), prevR = new Map();
+  let periods = [], rows = [], enr = [], courseAssign = [], blocks = new Map(), evals = new Map(), edits = [], juzP = [], reached = new Map(), prevR = new Map();
   // أسابيع الدورة: لكل أسبوع لقاءان. الأسبوع الافتراضي = الأسبوع الحالي حسب تاريخ بداية الدورة
   const WEEKS = Math.max(1, course.weeks_count || 5);
   const weekNow = () => { if (!course.start_date) return 1; const d = Math.floor((Date.now() - new Date(course.start_date + 'T00:00:00').getTime()) / 864e5); return Math.min(WEEKS, Math.max(1, Math.floor(d / 7) + 1)); };
   const WK_KEY = `tp_week_${id}_${course.id}`;
   const state = { period: query.period || '', q: '', o1: '', o2: '', level: '', week: Math.min(WEEKS, +(query.week || sessionStorage.getItem(WK_KEY) || weekNow())) };
   const ev = r => evals.get(`${r.id}|${state.week}`) || {};
+  const setEval = row => { const k = `${row.period_student_id}|${row.week_no}`; evals.set(k, { ...(evals.get(k) || {}), ...row }); };
+  const setReached = (sid, v) => v ? reached.set(sid, v) : reached.delete(sid);
   // اللقاء مقفل إذا جاء بعد بطاقة غير منجزة لم تُعوَّض (mi = 1 أو 2)
   const lockedMeeting = (r, mi) => { const b = blocks.get(r.student_id); return !!b && (state.week > b.week_no || (state.week === b.week_no && mi > b.day_no)); };
 
@@ -91,20 +96,25 @@ export async function render(el, { id, query }) {
     ]);
     enr = enr.map(e => ({ ...e, full_name: plainName(e.full_name) })); // أسماء الطالبات عند المعلمات بدون إيموجي
     const pids = periods.map(p => p.id);
-    rows = pids.length ? await fetchAll(() => sb.from('period_students').select('*').in('period_id', pids)) : [];
-    evals = new Map();
+    const since = Date.now(), waiting = pendingOps('teacher_week_evals');
+    rows = pids.length ? await fetchAll(() => sb.from('period_students').select('*').in('period_id', pids).order('id')) : [];
+    const saved = new Map();
     const psIds = rows.map(r => r.id);
     for (let i = 0; i < psIds.length; i += 150) {
-      const part = await fetchAll(() => sb.from('teacher_week_evals').select('*').in('period_student_id', psIds.slice(i, i + 150))).catch(() => []);
-      for (const w of part) evals.set(`${w.period_student_id}|${w.week_no}`, w);
+      const part = await optional(fetchAll(() => sb.from('teacher_week_evals').select('*').in('period_student_id', psIds.slice(i, i + 150)).order('id')));
+      for (const w of part) saved.set(`${w.period_student_id}|${w.week_no}`, w);
     }
+    // ما لم يصل للخادم بعد، وما أُدخل أثناء هذا التحميل، يظهر في خانته ولا تبدو فارغة
+    evals = saved; edits = edits.filter(x => x.at >= since);
+    for (const { row } of [...waiting, ...edits, ...pendingOps('teacher_week_evals')]) setEval(row);
     // الطالبات الموقوفات عن التصحيح (بطاقة غير منجزة لم تُعوَّض عند المشرفة)
     blocks = new Map();
     try { for (const b of await run(sb.rpc('card_blocks', { p_course: course.id }))) if (!blocks.has(b.student_id)) blocks.set(b.student_id, b); } catch { /* قبل تحديث 012 */ }
     // الأجزاء المنجزة لطالبات الدورة (تحديث 014)
     prevR = await prevReachedMap(courses, course, rows.map(r => r.student_id));
-    reached = new Map((await fetchAll(() => sb.from('course_reached').select('student_id, reached').eq('course_id', course.id)).catch(() => [])).map(r => [r.student_id, r.reached]));
-    juzP = await fetchAll(() => sb.from('juz_progress').select('student_id, juz_no, completed, teacher_id').eq('course_id', course.id)).catch(() => []);
+    reached = new Map((await optional(fetchAll(() => sb.from('course_reached').select('student_id, reached').eq('course_id', course.id)))).map(r => [r.student_id, r.reached]));
+    for (const o of pendingOps('course_reached')) { const x = o.row || o.match; if (x.course_id === course.id) setReached(x.student_id, o.row?.reached); }
+    juzP = await optional(fetchAll(() => sb.from('juz_progress').select('student_id, juz_no, completed, teacher_id').eq('course_id', course.id)));
     courseAssign = await fetchAll(() => sb.from('period_students').select('id, student_id, period_id, teacher_periods(name, teacher_id, teachers(full_name))').eq('course_id', course.id));
     if (state.period && !periods.some(p => p.id === state.period)) state.period = '';
     if (!state.period && periods.length) state.period = periods[0].id;
@@ -140,6 +150,20 @@ export async function render(el, { id, query }) {
     }));
   }
 
+  /** الأسابيع التي سُجّل فيها شيء للفترة المعروضة */
+  const filledWeeks = () => { const ids = new Set(rows.filter(r => !isOut(r) && (state.period === 'all' || r.period_id === state.period)).map(r => r.id));
+    return new Set([...evals.values()].filter(v => ids.has(v.period_student_id) && v.week_no <= WEEKS && M.some(([m]) => v[m + '_opt1_id'] || v[m + '_opt2_id'] || v[m + '_note'] || v[m + '_copy'])).map(v => v.week_no)); };
+
+  /** حالة الحفظ بجانب زر «حفظ الفترة»، وتمييز الخانات التي لم تُقبل */
+  function drawSave() {
+    const out = el.querySelector('#tp-save-text'); if (!out) return;
+    const { total, rejected, lastSaved } = saveInfo(), t = lastSaved?.toLocaleTimeString('ar-EG-u-nu-latn', { hour: 'numeric', minute: '2-digit' });
+    out.className = rejected.length ? 'bad' : total ? 'wait' : 'ok';
+    out.textContent = rejected.length ? `✖ لم يُقبل ${changesText(rejected.length)} — اضغطي «حفظ الفترة» للتفاصيل` : total ? (problemText() ? `⚠️ ${problemText()} — ${changesText(total)} بانتظار الحفظ` : '⏳ جاري الحفظ…') : `✅ كل ما أدخلتِه محفوظ${t ? ` (آخر حفظ ${t})` : ''}`;
+    const bad = new Map(rejected.map(o => [o.key, o.error]));
+    el.querySelectorAll('tr[data-row] [data-f]').forEach(i => { const e = bad.get(`${i.closest('tr').dataset.row}|${state.week}|${i.dataset.f}`); i.classList.toggle('tp-bad', !!e); if (e) i.title = e; else i.removeAttribute('title'); });
+  }
+
   function drawPeriods() {
     el.querySelector('#periods').innerHTML = periods.length ? `<div class="tabs" style="margin-bottom:0">${periods.map(p => {
       const n = rows.filter(r => r.period_id === p.id && !isOut(r)).length;
@@ -154,6 +178,7 @@ export async function render(el, { id, query }) {
     const p = periods.find(x => x.id === state.period);
     const list = visibleRows();
     const all = state.period === 'all';
+    const filled = filledWeeks(), lastFilled = Math.max(0, ...filled), scroll = box.querySelector('.table-wrap')?.scrollLeft || 0;
     box.innerHTML = `
       <div class="card-head" style="margin-top:1rem">
         <h3>${all ? 'كل الفترات' : esc(p.name)}${!all && p.time_text ? ` <small class="muted">${esc(p.time_text)}</small>` : ''} <small class="muted">— ${list.length} طالبة</small></h3>
@@ -161,7 +186,8 @@ export async function render(el, { id, query }) {
           <button class="btn sm ghost" id="edit-p">${icon('edit')} تعديل الفترة</button>
           <button class="btn sm danger" id="del-p">${icon('trash')} حذف الفترة</button>` : ''}</div>
       </div>
-      <div class="sg-weeks tp-weeks"><span class="muted">الأسبوع</span>${Array.from({ length: WEEKS }, (_, i) => `<button class="sg-chip ${i + 1 === state.week ? 'active' : ''}" data-week="${i + 1}">${i + 1}</button>`).join('')}<small class="muted">— لكل أسبوع لقاءان</small></div>
+      <div class="sg-weeks tp-weeks"><span class="muted">الأسبوع</span>${Array.from({ length: WEEKS }, (_, i) => `<button class="sg-chip ${i + 1 === state.week ? 'active' : ''}" data-week="${i + 1}" ${filled.has(i + 1) ? 'data-has title="فيه تقييمات مسجّلة"' : ''}>${i + 1}</button>`).join('')}<small class="muted">— لكل أسبوع لقاءان${filled.size ? '، والنقطة تعني أن الأسبوع فيه تقييمات مسجّلة' : ''}</small></div>
+      ${lastFilled && !filled.has(state.week) ? `<div class="alert tp-other">لا توجد تقييمات في الأسبوع ${state.week} بعد. آخر ما سُجّل موجود في الأسبوع ${lastFilled}. <button type="button" class="btn sm secondary" data-week="${lastFilled}">فتح الأسبوع ${lastFilled}</button></div>` : ''}
       ${!all && p.notes ? `<div class="alert">${esc(p.notes)}</div>` : ''}
       ${!opts1.length && !opts2.length ? `<div class="alert warn">لم تُحدَّد خيارات الخانتين المنسدلتين بعد. ${isAdmin() ? `أضيفيها من <a href="#/settings?tab=teacherFields${setups.some(x => x.course_id === course.id) ? '&course=' + course.id : ''}">الإعدادات ← دورات جديدة ← قوائم المعلمات</a>.` : ''}</div>` : ''}
       <div class="table-wrap"><table class="tp-table">
@@ -178,7 +204,9 @@ export async function render(el, { id, query }) {
             <td ${lockedMeeting(r, mi + 1) ? 'class="tp-locked"' : ''}><textarea class="inline-input" data-f="${m}_note" rows="1" style="min-height:34px" maxlength="2000" ${lk ? 'disabled' : ''}>${esc(v[m + '_note'])}</textarea></td>`; }).join('')}
           ${ro ? '' : `<td><button class="btn sm danger icon" data-remove title="إزالة من الفترة">${icon('x')}</button></td>`}</tr>`; }).join('')
           : `<tr><td colspan="12">${emptyState(rows.some(r => !isOut(r) && (all || r.period_id === state.period)) ? 'لا توجد نتائج مطابقة' : 'لم تُضف طالبات لهذه الفترة بعد', 'users')}</td></tr>`}</tbody>
-      </table></div>${withdrawnBox()}`;
+      </table></div>${canEval && list.length ? `<div class="tp-save no-print"><span id="tp-save-text" role="status"></span><button type="button" class="btn" id="tp-save-btn">${icon('check')} حفظ الفترة</button></div>` : ''}${withdrawnBox()}`;
+    box.querySelector('.table-wrap').scrollLeft = scroll;
+    drawSave();
     box.querySelector('#add-st')?.addEventListener('click', () => openAddStudents(p));
     box.querySelector('#edit-p')?.addEventListener('click', () => periodForm(p));
     box.querySelector('#del-p')?.addEventListener('click', async () => {
@@ -228,22 +256,25 @@ export async function render(el, { id, query }) {
     const per = periods.find(x => x.id === state.period);
     const m = modal({
       title: `🏁 أين وصلت الطالبات — ${course.name}${per ? ' — ' + per.name : ''}`, wide: true,
-      body: `<div class="muted" style="margin-bottom:.6rem">اكتبي بجانب كل طالبة المقرر الذي وصلت إليه في نهاية الدورة (مثل: سورة الملك، أو الجزء الثاني صفحة 30). يُحفظ في ملف الطالبة.</div>
+      body: `<div class="muted" style="margin-bottom:.6rem">اكتبي بجانب كل طالبة المقرر الذي وصلت إليه في نهاية الدورة (مثل: سورة الملك، أو الجزء الثاني صفحة 30). يُحفظ تلقائيًا في ملف الطالبة.</div>
         <div class="table-wrap"><table><thead><tr><th class="num">#</th><th>الطالبة</th><th>أين وصلت</th></tr></thead><tbody>
         ${studs.map((x, i) => `<tr><td class="num muted">${i + 1}</td><td><b>${esc(x.name)}</b></td><td><input class="inline-input" data-reach="${x.sid}" maxlength="300" value="${esc(reached.get(x.sid) || '')}" placeholder="مثال: سورة البقرة آية 50"></td></tr>`).join('')}
         </tbody></table></div>`,
-      foot: `<button class="btn" id="rc-save">حفظ</button><button class="btn ghost" data-close>إلغاء</button>`,
+      foot: `<button class="btn" id="rc-save">حفظ</button><button class="btn ghost" data-close>إغلاق</button>`,
+      onClose: () => { sync(); typing.delete(sync); drawTable(); },
     });
+    // تُحفظ أثناء الكتابة مثل خانات التقييم، فلا يضيع شيء بإغلاق النافذة
+    const sync = () => m.el.querySelectorAll('[data-reach]').forEach(i => {
+      const v = i.value.trim(), sid = i.dataset.reach; if (v === (reached.get(sid) || '')) return;
+      setReached(sid, v);
+      const base = { table: 'course_reached', key: `${course.id}|${sid}`, hold: true, label: `${enrOf(sid).full_name} · أين وصلت` };
+      save(v ? { ...base, action: 'upsert', row: { student_id: sid, course_id: course.id, reached: v, teacher_id: id }, onConflict: 'student_id,course_id' }
+        : { ...base, action: 'delete', match: { student_id: sid, course_id: course.id } });
+    });
+    typing.add(sync); m.el.addEventListener('input', debounce(sync, 800));
     m.el.querySelector('#rc-save').addEventListener('click', async ev => {
-      const ups = [], dels = [];
-      m.el.querySelectorAll('[data-reach]').forEach(i => { const v = i.value.trim(), sid = i.dataset.reach; if (v && v !== reached.get(sid)) ups.push({ student_id: sid, course_id: course.id, reached: v, teacher_id: id }); else if (!v && reached.has(sid)) dels.push(sid); });
-      if (!ups.length && !dels.length) { m.close(); return; }
-      ev.target.disabled = true;
-      try {
-        if (ups.length) await run(sb.from('course_reached').upsert(ups, { onConflict: 'student_id,course_id' }));
-        if (dels.length) await run(sb.from('course_reached').delete().eq('course_id', course.id).in('student_id', dels));
-        toast(`تم الحفظ (${ups.length + dels.length})`); m.close(); await refresh();
-      } catch (err) { ev.target.disabled = false; toastError(err); }
+      ev.target.disabled = true; sync();
+      if (await ensureSaved({ leaving: false })) { toast('تم الحفظ'); m.close(); } else ev.target.disabled = false;
     });
   });
   el.querySelector('#juz-done')?.addEventListener('click', () => {
@@ -252,7 +283,7 @@ export async function render(el, { id, query }) {
     if (!students.length) return toast('لا توجد طالبات في فترات هذه المعلمة', 'warn');
     juzDoneModal({ students, courseId: course.id, teacherId: id, progress: juzP, onSaved: refresh });
   });
-  el.querySelector('#course').addEventListener('change', e => { location.hash = `#/teacher/${id}?course=${e.target.value}`; });
+  el.querySelector('#course').addEventListener('change', e => { const to = e.target.value; e.target.value = course.id; location.hash = `#/teacher/${id}?course=${to}`; });
   el.querySelector('#periods').addEventListener('click', e => { const b = e.target.closest('[data-period]'); if (!b) return; state.period = b.dataset.period; drawPeriods(); drawTable(); });
   el.querySelector('#q').addEventListener('input', debounce(e => { state.q = e.target.value; drawTable(); }));
   el.querySelector('#o1').addEventListener('change', e => { state.o1 = e.target.value; drawTable(); });
@@ -267,33 +298,41 @@ export async function render(el, { id, query }) {
     else render(el, { id, query: { ...query, course: course.id, period: state.period === 'all' ? '' : state.period } });
   }));
 
-  // حفظ فوري للخانات
+  // حفظ فوري للخانات: كل خانة تغيير مستقل، وتظهر قيمتها فورًا وتبقى حتى يؤكدها الخادم (تحديث 042)
   const table = el.querySelector('#table');
-  async function saveField(inp) {
-    const tr = inp.closest('tr[data-row]'); const r = rows.find(x => x.id === tr.dataset.row);
-    const f = inp.dataset.f; const val = inp.value.trim() || null; const cur = ev(r);
-    if ((cur[f] || null) === val) return;
-    inp.classList.add('saving');
-    try {
-      const wk = state.week, data = { period_student_id: r.id, week_no: wk, [f]: val };
-      const row = await save({ table: 'teacher_week_evals', action: 'upsert', row: data, onConflict: 'period_student_id,week_no', key: `${r.id}|${wk}`, merge: true });
-      evals.set(`${r.id}|${wk}`, row.queued ? { ...(evals.get(`${r.id}|${wk}`) || {}), ...data } : row);
-      if (!row.queued) toast('تم الحفظ', 'success', 1500);
-      if (inp.tagName === 'SELECT') { const o = allOpts.find(x => x.id === val); inp.style.cssText = o ? `background:${o.color}22;border-color:${o.color};color:${o.color};font-weight:600` : ''; }
-    } catch (err) { toastError(err); inp.value = cur[f] || ''; }
-    inp.classList.remove('saving');
+  const CELL = { opt1_id: f1, opt2_id: f2, note: 'ملاحظات', copy: 'نسخ' };
+  function saveCell(r, f, val) {
+    const wk = state.week, [m, ...kind] = f.split('_'), row = { period_student_id: r.id, week_no: wk, [f]: val };
+    setEval(row); edits.push({ row, at: Date.now() });
+    return save({ table: 'teacher_week_evals', action: 'upsert', row, onConflict: 'period_student_id,week_no', key: `${r.id}|${wk}|${f}`, hold: true,
+      label: `${enrOf(r.student_id).full_name} · الأسبوع ${wk} · ${M.find(x => x[0] === m)[1]} · ${CELL[kind.join('_')]}` });
   }
-  async function saveCopy(btn) {
-    const r = rows.find(x => x.id === btn.closest('tr[data-row]').dataset.row);
-    const f = btn.dataset.copy + '_copy', wk = state.week, val = !ev(r)[f];
+  function saveField(inp) {
+    const r = rows.find(x => x.id === inp.closest('tr[data-row]').dataset.row), f = inp.dataset.f, val = inp.value.trim() || null;
+    if ((ev(r)[f] || null) === val) return;
+    if (inp.tagName === 'SELECT') { const o = allOpts.find(x => x.id === val); inp.style.cssText = o ? `background:${o.color}22;border-color:${o.color};color:${o.color};font-weight:600` : ''; }
+    saveCell(r, f, val);
+  }
+  function saveCopy(btn) {
+    const r = rows.find(x => x.id === btn.closest('tr[data-row]').dataset.row), f = btn.dataset.copy + '_copy', val = !ev(r)[f];
+    btn.outerHTML = copyBtn(btn.dataset.copy, val, false);
+    saveCell(r, f, val);
+  }
+  // الملاحظات تُحفظ أثناء الكتابة، ولا تنتظر الخروج من الخانة
+  const typed = () => { if (table.isConnected) table.querySelectorAll('textarea[data-f]:not(:disabled)').forEach(i => saveField(i)); };
+  typing.clear(); typing.add(typed); // صفحة المعلمة وحدها تستخدمها
+  table.addEventListener('input', debounce(e => { if (e.target.matches('textarea[data-f]') && e.target.isConnected) saveField(e.target); }, 800));
+  const live = fn => { const h = () => table.isConnected ? fn() : ['dt-save-state', 'dt-save-discard'].forEach(n => window.removeEventListener(n, h)); return h; };
+  window.addEventListener('dt-save-state', live(drawSave));
+  window.addEventListener('dt-save-discard', live(() => refresh().catch(toastError))); // الخانة الملغاة ترجع لما في قاعدة البيانات
+  async function savePeriod(btn) {
     btn.disabled = true;
     try {
-      const data = { period_student_id: r.id, week_no: wk, [f]: val };
-      const row = await save({ table: 'teacher_week_evals', action: 'upsert', row: data, onConflict: 'period_student_id,week_no', key: `${r.id}|${wk}`, merge: true });
-      evals.set(`${r.id}|${wk}`, row.queued ? { ...(evals.get(`${r.id}|${wk}`) || {}), ...data } : row);
-      if (!row.queued) toast(val ? 'تم: على الطالبة نسخ' : 'تم إلغاء النسخ', 'success', 1500);
-      btn.outerHTML = copyBtn(btn.dataset.copy, val, false);
-    } catch (err) { toastError(err); btn.disabled = false; }
+      if (!(await ensureSaved({ leaving: false }))) return;
+      await refresh(); // ما يظهر بعد الحفظ مقروء من قاعدة البيانات نفسها
+      toast('تم حفظ الفترة، وكل ما في الصفحة الآن مقروء من قاعدة البيانات ✓');
+    } catch (err) { toast('حُفظت البيانات، لكن تعذّر تحديث الصفحة للتأكد: ' + err.message, 'warn', 7000); }
+    finally { btn.disabled = false; }
   }
   table.addEventListener('change', e => {
     const lv = e.target.closest('select[data-level]');
@@ -307,6 +346,8 @@ export async function render(el, { id, query }) {
   table.addEventListener('click', async e => {
     const wb = e.target.closest('[data-week]');
     if (wb) { state.week = +wb.dataset.week; sessionStorage.setItem(WK_KEY, state.week); return drawTable(); }
+    const saveBtn = e.target.closest('#tp-save-btn');
+    if (saveBtn) return savePeriod(saveBtn);
     const cb = e.target.closest('[data-copy]');
     if (cb) return saveCopy(cb);
     if (!e.target.closest('[data-remove]')) return;

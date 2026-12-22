@@ -3,6 +3,7 @@ import { icon } from './icons.js';
 import { esc, $, toast, loader, modal } from './ui.js';
 import { ROLES } from './constants.js';
 import { avatarHtml, iconPicker } from './imagepick.js';
+import { ensureSaved, resumePending } from './savequeue.js';
 
 const routes = {
   '': () => import('./pages/dashboard.js'),
@@ -203,7 +204,7 @@ function renderShell() {
       <main class="content" id="view"></main>
     </div>
   </div>`;
-  $('#logout').onclick = async () => { await sb.auth.signOut(); };
+  $('#logout').onclick = async () => { if (onTeacherPage() && !(await ensureSaved())) return; await sb.auth.signOut(); };
   $('#my-avatar').onclick = () => { location.hash = '#/account'; toggleSidebar(false); };
   $('#menu-btn').onclick = () => toggleSidebar(true);
   $('#nav').addEventListener('click', () => toggleSidebar(false));
@@ -215,7 +216,14 @@ function toggleSidebar(open) {
   if (!open && bd) bd.remove();
 }
 
-let navToken = 0;
+let navToken = 0, shownHash = '';
+// المعلمة لا تنتقل من صفحتها قبل اكتمال حفظ ما أدخلته (تحديث 042)
+const onTeacherPage = () => /^#\/?teacher\//.test(shownHash);
+async function leaveTeacherPage() {
+  const target = location.hash;
+  history.replaceState(null, '', shownHash); // نبقى في الصفحة إلى أن يكتمل الحفظ
+  if (await ensureSaved()) { history.replaceState(null, '', target); route(); }
+}
 async function route() {
   if (!session.profile) return;
   let { page, id, query } = parseHash();
@@ -223,6 +231,7 @@ async function route() {
   if (session.profile.role === 'supervisor' && !['', 'supervision', 'sgroup', 'teachers', 'teacher', 'account', 'messages'].includes(page)) { page = 'supervision'; id = null; }
   // المعلمة: الصفحة الرئيسية وصفحتها فقط
   if (session.profile.role === 'teacher' && !(page === '' || page === 'student' || page === 'account' || page === 'messages' || (page === 'teacher' && id && id === session.profile.teacher_id))) { const h = session.profile.teacher_id ? '#/teacher/' + session.profile.teacher_id : '#/'; if (location.hash !== h) { history.replaceState(null, '', h); } page = session.profile.teacher_id ? 'teacher' : ''; id = session.profile.teacher_id || null; query = {}; }
+  shownHash = location.hash;
   const loaderFn = routes[page] || routes[''];
   const view = $('#view'); if (!view) return;
   document.querySelectorAll('#nav a').forEach(a => {
@@ -263,11 +272,15 @@ async function boot() {
   if (/^#\/?login/.test(location.hash)) history.replaceState(null, '', '#/');
   renderShell();
   route();
-  import('./savequeue.js').then(m => m.resumePending()).catch(() => {});
+  resumePending();
   if (['supervisor', 'teacher', 'admin', 'general_supervisor'].includes(session.profile.role)) import('./messages.js').then(m => m.refreshMsgBadge()).catch(() => {});
 }
 
-window.addEventListener('hashchange', () => { if (sb && !session.user) return showAnon(); route(); });
+window.addEventListener('hashchange', () => {
+  if (sb && !session.user) return showAnon();
+  if (onTeacherPage() && location.hash !== shownHash) return leaveTeacherPage();
+  route();
+});
 const offlineBar = () => {
   let bar = $('.offline-bar');
   if (!navigator.onLine && !bar) { bar = document.createElement('div'); bar.className = 'offline-bar'; bar.textContent = 'انقطع الاتصال بالإنترنت — رموز المشرفات وتقييمات المعلمات تُحفظ مؤقتًا في جهازك وتُرسل تلقائيًا عند عودة الاتصال. باقي الصفحات تحتاج الإنترنت.'; document.body.appendChild(bar); }

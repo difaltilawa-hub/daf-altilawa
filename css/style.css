@@ -726,3 +726,20 @@ button.bc-img:hover .av { box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--rose-400);
 .wd-note { padding: 0 1rem .6rem; font-size: .85rem; }
 .wd-item { padding: .7rem 1rem; border-top: 1px solid var(--grey-pink-light); overflow-wrap: anywhere; }
 .wd-head { margin-bottom: .2rem; }
+
+/* تحديث 042: خانة «حفظ الفترة» ونافذة منع الخروج */
+.tp-save { position: sticky; bottom: 0; z-index: 20; display: flex; align-items: center; justify-content: space-between; gap: .8rem; flex-wrap: wrap; margin-top: .8rem; padding: .7rem 1rem; background: #fff; border: 1.5px solid var(--rose-200); border-radius: 14px; box-shadow: 0 -4px 16px rgba(120, 40, 70, .1); }
+.tp-save span { font-weight: 600; font-size: .9rem; }
+.tp-save .ok { color: #2f6b47; }
+.tp-save .wait { color: #7c5823; }
+.tp-save .bad { color: #8a2f3d; }
+.tp-table .inline-input.tp-bad { outline: 2px solid #c8485b; background: #fdecee; }
+body:has(.tp-save) .save-bar { display: none; }
+body:has(.tp-save) .toasts { bottom: 5.6rem; }
+.tp-weeks .sg-chip { position: relative; }
+.tp-weeks .sg-chip[data-has]::after { content: ''; position: absolute; top: -3px; inset-inline-end: -1px; width: 9px; height: 9px; border-radius: 50%; background: #3f9463; border: 1.5px solid #fff; }
+.alert .spin { display: inline-block; width: 1rem; height: 1rem; border: 2.5px solid currentColor; border-top-color: transparent; border-radius: 50%; animation: sb-spin .8s linear infinite; vertical-align: -2px; }
+.sv-list { list-style: none; margin: .6rem 0 0; padding: 0; display: grid; gap: .5rem; }
+.sv-list li { display: flex; align-items: center; justify-content: space-between; gap: .8rem; padding: .6rem .8rem; border: 1px solid var(--rose-200); border-radius: 10px; }
+.sv-list small { display: block; color: #8a2f3d; }
+.sv-list .btn { flex: none; }
