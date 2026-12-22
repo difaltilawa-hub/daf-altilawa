@@ -1,5 +1,5 @@
 // الصفحات المجمّعة (تحديث 031): طالبات عدة معلمات أو فترات في مكان واحد — للإدارة فقط، للاطلاع والتصنيف
-import { sb, run, rpc, fetchAll, getCourses, getFieldOptions, getSettings, getCourseSetups, settingsWith, optionsForCourse, getLevels, currentCourseOf, isAdmin, invalidate } from '../db.js';
+import { sb, run, rpc, fetchAll, getCourses, getFieldOptions, getSettings, getLevels, currentCourseOf, isAdmin, invalidate } from '../db.js';
 import { esc, options, emptyState, formModal, toast, toastError, confirmDialog, arCompare, debounce } from '../ui.js';
 import { icon } from '../icons.js';
 import { normalizeName, plainName } from '../normalize.js';
@@ -8,7 +8,6 @@ import { optionChip } from './teacher.js';
 
 const MEET = [['m1', 'اللقاء الأول'], ['m2', 'اللقاء الثاني']];
 const periodName = p => p.name + (p.time_text ? ` (${p.time_text})` : '');
-const ABS = 'abs', NONE = 'none'; // خيارا الخانة الأولى: غياب، و«—» ما تقيّمت
 const COPY = '<span class="badge cb-copy">✍️ عليها نسخ</span>';
 
 /** نافذة إنشاء/تعديل صفحة مجمّعة */
@@ -72,15 +71,14 @@ export async function mountCombinedList(box) {
 export async function render(el, { id, query = {} }) {
   if (!isAdmin()) { el.innerHTML = '<div class="alert err">هذه الصفحة للإدارة فقط</div>'; return; }
   invalidate('courses');
-  const [found, courses, allOpts, settings0, levels, setups] = await Promise.all([
-    run(sb.from('combined_pages').select('*, combined_page_items(teacher_id, period_id)').eq('id', id)), getCourses(), getFieldOptions(), getSettings(), getLevels(true), getCourseSetups()]);
+  const [found, courses, allOpts, settings, levels] = await Promise.all([
+    run(sb.from('combined_pages').select('*, combined_page_items(teacher_id, period_id)').eq('id', id)), getCourses(), getFieldOptions(), getSettings(), getLevels(true)]);
   const cp = found[0];
   if (!cp) { el.innerHTML = '<div class="alert err">الصفحة المجمّعة غير موجودة. <a href="#/teachers">العودة للمعلمات</a></div>'; return; }
   const course = courses.find(c => c.id === cp.course_id);
-  const settings = settingsWith(settings0, setups, cp.course_id), courseOpts = optionsForCourse(allOpts, setups, cp.course_id); // خيارات الدورة (تحديث 034)
   const f1 = settings.teacher_field1_name || 'القائمة 1', f2 = settings.teacher_field2_name || 'القائمة 2';
   const optOf = new Map(allOpts.map(o => [o.id, o]));
-  const opts = n => courseOpts.filter(o => o.field_no === n).map(o => ({ id: o.id, name: o.label }));
+  const opts = n => allOpts.filter(o => o.field_no === n).map(o => ({ id: o.id, name: o.label }));
 
   const itT = new Set(cp.combined_page_items.map(i => i.teacher_id).filter(Boolean)), itP = new Set(cp.combined_page_items.map(i => i.period_id).filter(Boolean));
   const [coursePeriods, enr] = await Promise.all([
@@ -90,88 +88,48 @@ export async function render(el, { id, query = {} }) {
   const periods = coursePeriods.filter(p => itT.has(p.teacher_id) || itP.has(p.id));
   const pOf = new Map(periods.map(p => [p.id, p])), eOf = new Map(enr.map(e => [e.student_id, { ...e, full_name: plainName(e.full_name) }]));
   const pids = periods.map(p => p.id);
-  const [ps, evs, supAbs, absSym] = pids.length ? await Promise.all([
+  const [ps, evs] = pids.length ? await Promise.all([
     fetchAll(() => sb.from('period_students').select('id, student_id, period_id').in('period_id', pids).order('id')),
     fetchAll(() => sb.from('teacher_week_evals').select('*').eq('course_id', cp.course_id).order('id')),
-    // تحديث 033: غياب التلاوة المسجّل عند المشرفة، ورموز الغياب المربوطة بخيارات الخانة الأولى
-    fetchAll(() => sb.from('sup_marks').select('id, week_no, day_no, source, sup_symbols!inner(emoji, label, meaning), sup_students!inner(student_id, sup_groups!inner(course_id))')
-      .eq('kind', 'lqa').lte('day_no', 2).eq('sup_symbols.meaning', 'absence').eq('sup_students.sup_groups.course_id', cp.course_id).order('id')).catch(e => { console.warn('sup absences', e); return []; }),
-    run(sb.from('sup_symbols').select('linked_option_id').eq('kind', 'tilawa').eq('meaning', 'absence').not('linked_option_id', 'is', null)).catch(() => []),
-  ]) : [[], [], [], []];
+  ]) : [[], []];
   const evals = new Map(evs.map(w => [`${w.period_student_id}|${w.week_no}`, w]));
   const rows = ps.map(r => ({ ...r, e: eOf.get(r.student_id) || {}, p: pOf.get(r.period_id), norm: normalizeName(eOf.get(r.student_id)?.full_name || '') }))
     .sort((a, b) => arCompare(a.e.full_name, b.e.full_name) || arCompare(a.p.teachers?.full_name, b.p.teachers?.full_name));
-  const psIds = new Set(ps.map(r => r.id)), sids = new Set(ps.map(r => r.student_id));
-  // خيارات الغياب في الخانة الأولى: المربوطة برمز غياب، أو التي في اسمها غياب
-  const absIds = new Set([...absSym.map(x => x.linked_option_id), ...allOpts.filter(o => o.field_no === 1 && /غياب|غائب|غايب/.test(o.label)).map(o => o.id)]);
-  // ما وصل للمشرفة من تقييم المعلمة لا يُكرَّر: يظهر أصلًا في خيار المعلمة
-  const absOf = new Map(supAbs.filter(a => a.source !== 'teacher' && sids.has(a.sup_students.student_id)).map(a => [`${a.sup_students.student_id}|${a.week_no}|m${a.day_no}`, a.sup_symbols]));
+  const psIds = new Set(ps.map(r => r.id));
   const WEEKS = Math.max(1, course?.weeks_count || 5, ...evs.filter(w => psIds.has(w.period_student_id)).map(w => w.week_no));
   const teachers = [...new Map(periods.map(p => [p.teacher_id, { id: p.teacher_id, name: p.teachers?.full_name || '—' }])).values()].sort((a, b) => arCompare(a.name, b.name));
 
   // التصنيف يبقى محفوظًا عند فتح ملف طالبة ثم الرجوع
-  const KEY = `cb_f2_${id}`, BLANK = { q: '', level: '', teacher: '', period: '', o1: [], o2: '', copy: '', week: '' };
+  const KEY = `cb_f_${id}`, BLANK = { q: '', level: '', teacher: '', period: '', o1: '', o2: '', copy: '', week: '' };
   let state = { ...BLANK };
   try { state = { ...BLANK, ...JSON.parse(sessionStorage.getItem(KEY) || '{}') }; } catch { /* تجاهل */ }
-  const valid = { level: levels, teacher: teachers, period: periods, o2: opts(2) };
+  const valid = { level: levels, teacher: teachers, period: periods, o1: opts(1), o2: opts(2) };
   for (const k in valid) if (state[k] && !valid[k].some(x => x.id === state[k])) state[k] = '';
-  state.o1 = (Array.isArray(state.o1) ? state.o1 : []).filter(x => x === ABS || x === NONE || opts(1).some(o => o.id === x));
   if (+state.week > WEEKS) state.week = '';
 
-  const marking = () => !!(state.o1.length || state.o2 || state.copy);
-  const evaluated = (v, m) => !!v && !!(v[m + '_opt1_id'] || v[m + '_opt2_id'] || v[m + '_copy']);
-  const has = (v, m) => evaluated(v, m) || !!(v?.[m + '_note'] || '').trim();
-  const absence = (r, w, m) => absOf.get(`${r.student_id}|${w}|${m}`);
-  // «—» للقاءات التي أتى وقتها فقط: حتى آخر لقاء سُجّل فيه شيء، ولا يتجاوز الأسبوع الحالي
-  const slot = (w, m) => w * 2 + (m === 'm2' ? 1 : 0);
-  const days = course?.start_date ? Math.floor((Date.now() - new Date(course.start_date + 'T00:00:00').getTime()) / 864e5) : -1;
-  const maxWeek = days >= 0 ? Math.floor(days / 7) + 1 : WEEKS;
-  let LAST = 0;
-  for (const r of rows) for (let w = 1; w <= Math.min(WEEKS, maxWeek); w++) for (const [m] of MEET) if (has(evals.get(`${r.id}|${w}`), m) || absence(r, w, m)) LAST = Math.max(LAST, slot(w, m));
-
-  /** نوع مطابقة اللقاء: main = التصنيف الأساسي، abs/none = لقاء غياب أو بدون تقييم أُضيف للعرض، null = لا يظهر.
-   *  خيارات الخانة الأولى العادية تُطابَق مع الخانة الثانية والنسخ في نفس اللقاء؛ أما الغياب و«—» فيُضافان فوقها. */
-  function kindOf(r, w, m) {
-    const v = evals.get(`${r.id}|${w}`), o = v?.[m + '_opt1_id'], normal = state.o1.filter(x => x !== ABS && x !== NONE && !absIds.has(x));
-    if ((normal.length || state.o2 || state.copy) && v && (!normal.length || normal.includes(o)) && (!state.o2 || v[m + '_opt2_id'] === state.o2) && (!state.copy || v[m + '_copy'])) return 'main';
-    if (o && absIds.has(o) && (state.o1.includes(ABS) || state.o1.includes(o))) return 'abs';
-    if (state.o1.includes(ABS) && absence(r, w, m)) return 'abs';
-    if (state.o1.includes(NONE) && !evaluated(v, m) && slot(w, m) <= LAST) return 'none';
-    return null;
-  }
+  const marking = () => !!(state.o1 || state.o2 || state.copy);
+  const has = (v, m) => !!v && !!(v[m + '_opt1_id'] || v[m + '_opt2_id'] || v[m + '_copy'] || (v[m + '_note'] || '').trim());
+  /** هل اللقاء نفسه يحقق كل خيارات التقييم المختارة؟ */
+  const hit = (v, m) => !!v && (!state.o1 || v[m + '_opt1_id'] === state.o1) && (!state.o2 || v[m + '_opt2_id'] === state.o2) && (!state.copy || !!v[m + '_copy']);
   /** اللقاءات المعروضة لكل طالبة: المطابقة للتصنيف، أو كل المسجّل إذا لم يُختر تقييم */
   const entriesOf = r => {
     const out = [];
     for (const w of state.week ? [+state.week] : Array.from({ length: WEEKS }, (_, i) => i + 1)) {
-      const v = evals.get(`${r.id}|${w}`) || {};
-      for (const [m, l] of MEET) { const abs = absence(r, w, m), kind = marking() ? kindOf(r, w, m) : has(v, m) || abs ? 'all' : null; if (kind) out.push({ w, m, l, v, abs, kind }); }
+      const v = evals.get(`${r.id}|${w}`);
+      for (const [m, l] of MEET) if (marking() ? hit(v, m) : has(v, m)) out.push({ w, m, l, v });
     }
     return out;
   };
-  /** الخانة الثانية والنسخ يحددان من تظهر؛ وبدونهما يكفي أي خيار من الخانة الأولى */
-  const shown = list => !marking() || (state.o2 || state.copy ? list.some(x => x.kind === 'main') : list.length > 0);
   function visible() {
     const q = normalizeName(state.q);
     return rows.filter(r => (!q || r.norm.includes(q)) && (!state.level || r.e.current_level_id === state.level)
         && (!state.teacher || r.p.teacher_id === state.teacher) && (!state.period || r.period_id === state.period))
-      .map(r => ({ r, list: entriesOf(r) })).filter(x => shown(x.list));
+      .map(r => ({ r, list: entriesOf(r) })).filter(x => !marking() || x.list.length);
   }
   const chips = (v, m) => [v[m + '_opt1_id'] && optionChip(optOf.get(v[m + '_opt1_id'])), v[m + '_opt2_id'] && optionChip(optOf.get(v[m + '_opt2_id'])), v[m + '_copy'] && COPY].filter(Boolean).join(' ');
-  const absChip = a => a ? `<span class="badge err" title="سجّلتها المشرفة">${esc(a.emoji)} ${esc(a.label || 'غياب')} <small>(المشرفة)</small></span>` : '';
-  const line = ({ w, m, l, v, abs, kind }) => `<div class="cb-line" data-slot="${w}-${m}" data-kind="${kind}"><span class="cb-when">الأسبوع ${w} · ${l}</span> ${kind === 'none' ? '<span class="badge grey">— ما تقيّمت</span>' : chips(v, m)} ${absChip(abs)}${v[m + '_note'] ? ` <small>${esc(v[m + '_note'])}</small>` : ''}</div>`;
-  /** عدد المرات للتصنيف الأساسي فقط، والغياب و«ما تقيّمت» يُكتبان تحته منفصلين */
-  const counts = list => {
-    const n = k => list.filter(x => x.kind === k).length, normal = state.o1.some(x => x !== ABS && x !== NONE && !absIds.has(x));
-    const sub = [n('abs') && `غياب: ${n('abs')}`, n('none') && `ما تقيّمت: ${n('none')}`].filter(Boolean);
-    return state.o2 || state.copy || normal ? `<b>${n('main')}</b>${sub.map(t => `<br><small class="muted">${t}</small>`).join('')}` : sub.map(t => `<small>${t}</small>`).join('<br>');
-  };
-  const o1List = () => [{ id: ABS, name: 'غياب (كل أنواعه)' }, { id: NONE, name: '— ما تقيّمت' }, ...opts(1)];
   const nameOf = (l, v) => l.find(x => x.id === v)?.name || '';
-  const isExtra = x => x === ABS || x === NONE || absIds.has(x);
-  /** في العنوان: «تسجيل + مع لقاءات: غياب، ما تقيّمت» */
-  const o1Label = extra => { const t = state.o1.filter(x => isExtra(x) === extra).map(x => nameOf(o1List(), x).replace(/^— /, '')); return !t.length ? '' : extra && (state.o2 || state.copy) ? 'مع لقاءات: ' + t.join('، ') : t.join(' أو '); };
   const filterText = () => [state.level && nameOf(levels, state.level), state.teacher && 'المعلمة ' + nameOf(teachers, state.teacher), state.period && nameOf(periods, state.period),
-    o1Label(false), state.o2 && nameOf(opts(2), state.o2), state.copy && 'عليها نسخ', o1Label(true), state.q && `بحث: ${state.q}`].filter(Boolean);
+    state.o1 && nameOf(opts(1), state.o1), state.o2 && nameOf(opts(2), state.o2), state.copy && 'عليها نسخ', state.q && `بحث: ${state.q}`].filter(Boolean);
 
   function draw() {
     sessionStorage.setItem(KEY, JSON.stringify(state));
@@ -187,21 +145,17 @@ export async function render(el, { id, query = {} }) {
     el.querySelector('#cb-table').innerHTML = wk
       ? `<table class="tp-table"><thead><tr><th class="num" rowspan="2">#</th><th rowspan="2">الطالبة</th><th rowspan="2">المعلمة</th><th rowspan="2">المستوى</th>${MEET.map(([, l]) => `<th colspan="3" style="text-align:center;${bs}">${l}</th>`).join('')}</tr>
           <tr>${MEET.map(() => `<th style="${bs}">${esc(f1)}</th><th>${esc(f2)}</th><th>ملاحظات</th>`).join('')}</tr></thead>
-          <tbody>${list.length ? list.map((x, i) => { const v = evals.get(`${x.r.id}|${wk}`) || {}; return `<tr data-ps="${x.r.id}">${who(x, i)}${MEET.map(([m]) => { const c = marking() && kindOf(x.r, wk, m) ? 'class="cb-hit"' : '';
-            return `<td ${c} style="${bs}">${optionChip(optOf.get(v[m + '_opt1_id']))}${v[m + '_copy'] ? `<br>${COPY}` : ''}${absence(x.r, wk, m) ? `<br>${absChip(absence(x.r, wk, m))}` : ''}</td><td ${c}>${optionChip(optOf.get(v[m + '_opt2_id']))}</td><td ${c}>${esc(v[m + '_note'])}</td>`; }).join('')}</tr>`; }).join('') : empty(10)}</tbody></table>`
+          <tbody>${list.length ? list.map((x, i) => { const v = evals.get(`${x.r.id}|${wk}`) || {}; return `<tr data-ps="${x.r.id}">${who(x, i)}${MEET.map(([m]) => { const c = marking() && hit(v, m) ? 'class="cb-hit"' : '';
+            return `<td ${c} style="${bs}">${optionChip(optOf.get(v[m + '_opt1_id']))}${v[m + '_copy'] ? `<br>${COPY}` : ''}</td><td ${c}>${optionChip(optOf.get(v[m + '_opt2_id']))}</td><td ${c}>${esc(v[m + '_note'])}</td>`; }).join('')}</tr>`; }).join('') : empty(10)}</tbody></table>`
       : `<table class="tp-table"><thead><tr><th class="num">#</th><th>الطالبة</th><th>المعلمة</th><th>المستوى</th><th>${marking() ? 'متى كانت؟' : 'التقييمات'}</th>${marking() ? '<th class="num">عدد المرات</th>' : ''}</tr></thead>
-          <tbody>${list.length ? list.map((x, i) => `<tr data-ps="${x.r.id}">${who(x, i)}<td>${x.list.map(line).join('') || '<span class="muted">لم تُقيَّم بعد</span>'}</td>${marking() ? `<td class="num">${counts(x.list)}</td>` : ''}</tr>`).join('') : empty(marking() ? 6 : 5)}</tbody></table>`;
+          <tbody>${list.length ? list.map((x, i) => `<tr data-ps="${x.r.id}">${who(x, i)}<td>${x.list.map(({ w, m, l, v }) => `<div class="cb-line"><span class="cb-when">الأسبوع ${w} · ${l}</span> ${chips(v, m)}${v[m + '_note'] ? ` <small>${esc(v[m + '_note'])}</small>` : ''}</div>`).join('') || '<span class="muted">لم تُقيَّم بعد</span>'}</td>${marking() ? `<td class="num"><b>${x.list.length}</b></td>` : ''}</tr>`).join('') : empty(marking() ? 6 : 5)}</tbody></table>`;
   }
 
   const sel = (k, label, list) => `<div><label>${esc(label)}</label><select data-k="${k}">${options(list, state[k], { empty: 'الكل' })}</select></div>`;
-  // الخانة الأولى: اختيار أكثر من خيار
-  const o1Text = () => state.o1.length ? state.o1.map(x => nameOf(o1List(), x)).join('، ') : 'الكل';
-  const o1Pick = () => `<div><label>${esc(f1)}</label><details class="jz-ms" id="cb-o1"><summary style="flex-wrap:nowrap" title="تقدرين تختارين أكثر من خيار"><span id="cb-o1t" style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(o1Text())}</span><span class="jz-caret">▾</span></summary>
-    <div class="jz-pop" style="width:100%;max-height:340px"><div class="jz-pop-head">اختاري خيار أو أكثر</div>${o1List().map(o => `<label class="jz-cell" style="margin-bottom:.3rem;font-weight:400"><input type="checkbox" data-o1="${esc(o.id)}" style="width:auto" ${state.o1.includes(o.id) ? 'checked' : ''}> ${esc(o.name)}</label>`).join('')}</div></details></div>`;
   const periodOpts = () => periods.filter(p => !state.teacher || p.teacher_id === state.teacher).map(p => ({ id: p.id, name: state.teacher ? periodName(p) : `${p.teachers?.full_name || ''} / ${periodName(p)}` }));
   const drawFilters = () => {
     el.querySelector('#cb-filters').innerHTML = `<div class="grow"><label>بحث</label><input type="search" id="cb-q" placeholder="اسم الطالبة" value="${esc(state.q)}"></div>
-      ${sel('level', 'المستوى', levels)}${sel('teacher', 'المعلمة', teachers)}${sel('period', 'الفترة', periodOpts())}${o1Pick()}${sel('o2', f2, opts(2))}${sel('copy', '✍️ النسخ', [{ id: '1', name: 'عليها نسخ' }])}`;
+      ${sel('level', 'المستوى', levels)}${sel('teacher', 'المعلمة', teachers)}${sel('period', 'الفترة', periodOpts())}${sel('o1', f1, opts(1))}${sel('o2', f2, opts(2))}${sel('copy', '✍️ النسخ', [{ id: '1', name: 'عليها نسخ' }])}`;
   };
   el.innerHTML = `
     <div class="page-head"><div><h1>📋 ${esc(cp.name)}</h1><div class="sub">${esc(course?.name)} — صفحة مجمّعة للاطلاع، والتعديل من صفحة المعلمة. <a href="#/teachers">العودة للمعلمات</a></div></div>
@@ -216,18 +170,15 @@ export async function render(el, { id, query = {} }) {
 
   const F = el.querySelector('#cb-filters');
   F.addEventListener('change', e => {
-    if (e.target.dataset.o1) { state.o1 = [...F.querySelectorAll('[data-o1]:checked')].map(c => c.dataset.o1); F.querySelector('#cb-o1t').textContent = o1Text(); return draw(); }
     const k = e.target.dataset.k; if (!k) return;
     state[k] = e.target.value;
     if (k === 'teacher') { if (state.period && state.teacher && pOf.get(state.period)?.teacher_id !== state.teacher) state.period = ''; drawFilters(); }
     draw();
   });
-  const closeO1 = e => { if (!F.isConnected) return document.removeEventListener('click', closeO1); const d = F.querySelector('#cb-o1'); if (d?.open && !d.contains(e.target)) d.open = false; };
-  document.addEventListener('click', closeO1);
   const onQ = debounce(() => { const i = F.querySelector('#cb-q'); if (!i) return; state.q = i.value; draw(); });
   F.addEventListener('input', e => { if (e.target.id === 'cb-q') onQ(); });
   el.querySelector('#cb-weeks').addEventListener('click', e => { const b = e.target.closest('[data-week]'); if (b) { state.week = b.dataset.week; draw(); } });
-  el.querySelector('#cb-sum').addEventListener('click', e => { if (e.target.closest('#cb-clear')) { state = { ...BLANK, o1: [], week: state.week }; drawFilters(); draw(); } });
+  el.querySelector('#cb-sum').addEventListener('click', e => { if (e.target.closest('#cb-clear')) { state = { ...BLANK, week: state.week }; drawFilters(); draw(); } });
   el.querySelector('#cb-print').addEventListener('click', () => window.print());
   el.querySelector('#cb-edit').addEventListener('click', () => openCombinedForm(cp, () => render(el, { id, query })).catch(toastError));
   el.querySelector('#cb-del').addEventListener('click', async () => {
@@ -237,8 +188,8 @@ export async function render(el, { id, query = {} }) {
   el.querySelector('#cb-exp').addEventListener('click', () => {
     const lab = oid => optOf.get(oid)?.label || '';
     const base = r => [r.e.student_no, r.e.full_name, r.e.current_level_name || '', r.p.teachers?.full_name || '', periodName(r.p)];
-    exportXlsx([['الرقم', 'الطالبة', 'المستوى', 'المعلمة', 'الفترة', 'الأسبوع', 'اللقاء', f1, f2, 'نسخ', 'غياب عند المشرفة', 'ملاحظات'],
-      ...visible().flatMap(({ r, list }) => list.length ? list.map(({ w, m, l, v, abs, kind }) => [...base(r), w, l, kind === 'none' ? '— ما تقيّمت' : lab(v[m + '_opt1_id']), lab(v[m + '_opt2_id']), v[m + '_copy'] ? 'نعم' : '', abs ? `${abs.emoji} ${abs.label || 'غياب'}` : '', v[m + '_note'] || '']) : [[...base(r), '', '', '', '', '', '', '']])],
+    exportXlsx([['الرقم', 'الطالبة', 'المستوى', 'المعلمة', 'الفترة', 'الأسبوع', 'اللقاء', f1, f2, 'نسخ', 'ملاحظات'],
+      ...visible().flatMap(({ r, list }) => list.length ? list.map(({ w, m, l, v }) => [...base(r), w, l, lab(v[m + '_opt1_id']), lab(v[m + '_opt2_id']), v[m + '_copy'] ? 'نعم' : '', v[m + '_note'] || '']) : [[...base(r), '', '', '', '', '', '']])],
       `${cp.name} - ${course?.name || ''}`, cp.name);
   });
 }

@@ -1,7 +1,7 @@
 // الملف الشخصي للطالبة — نفس الصفحة للإدارة وللطالبة (تحديث 028)
 // تبويب «الملف الشخصي»: ما تراه الطالبة نفسه (+ أزرار التعديل للإدارة)
 // تبويب «🔒 خاص بالإدارة»: الملاحظات، ملاحظات المعلمة، العلامات المخصصة، «منقطعة» — لا يظهر للطالبة أبدًا
-import { sb, run, getLevels, getTags, getNoteTypes, getCourses, getFieldOptions, getSettingsFor, tagsForCourse, canEdit } from '../db.js';
+import { sb, run, getLevels, getTags, getNoteTypes, getCourses, getFieldOptions, getSettings, tagsForCourse, canEdit } from '../db.js';
 import { optionChip } from './teacher.js';
 import { esc, fmtDate, fmtDateTime, pct, generalBadge, participationBadge, courseBadge, emptyState, badge, toast, toastError } from '../ui.js';
 import { icon } from '../icons.js';
@@ -87,7 +87,7 @@ export async function render(el, { id, query = {} }) {
 
 async function staffCourseData(id, cid) {
   const [fopts, sets, ps, twe, rch, lc, ev, reqs, at] = await Promise.all([
-    getFieldOptions().catch(() => []), getSettingsFor(cid),
+    getFieldOptions().catch(() => []), getSettings(),
     run(sb.from('period_students').select('id, period_id, teacher_periods(name, time_text, teacher_id, teachers(full_name))').eq('student_id', id).eq('course_id', cid)).catch(() => []),
     run(sb.from('teacher_week_evals').select('*').eq('student_id', id).eq('course_id', cid).order('week_no')).catch(() => []),
     run(sb.from('course_reached').select('reached, updated_at, teachers(full_name)').eq('student_id', id).eq('course_id', cid)).catch(() => []),

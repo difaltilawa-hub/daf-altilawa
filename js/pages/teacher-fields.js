@@ -1,21 +1,17 @@
-// خيارات قوائم المعلمات المنسدلة (للإدارة فقط) — تُعرض في «دورات جديدة»: setup = إعدادات الدورة، وبدونه الإعدادات العامة
-import { sb, run, fetchAll, getSettings, getFieldOptions, getLevels, invalidate } from '../db.js';
-import { levelsList } from './simple-list.js';
+// خيارات قوائم المعلمات المنسدلة (للإدارة فقط) — تُعرض في صفحة «إعدادات الإدارة»
+import { sb, run, getSettings, getFieldOptions, getLevels, invalidate } from '../db.js';
 import { copyLevelIds } from './teacher.js';
 import { esc, emptyState, formModal, toast, toastError, confirmDialog } from '../ui.js';
 import { icon } from '../icons.js';
 import { TAG_COLORS } from '../constants.js';
 
-export async function teacherFieldsPane(p, { admin, redraw, setup = null, saveSetup }) {
+export async function teacherFieldsPane(p, { admin, redraw }) {
   const draw = redraw;
   invalidate('settings', 'field_options');
   invalidate('levels');
-  const cid = setup?.course_id || null;
-  const [gen, allOpts, levels] = await Promise.all([getSettings(), getFieldOptions(), getLevels()]);
-  const s = setup ? { teacher_field1_name: setup.field1_name, teacher_field2_name: setup.field2_name, copy_level_ids: setup.copy_level_ids ?? gen.copy_level_ids } : gen;
-  const opts = allOpts.filter(o => (o.course_id || null) === cid);
+  const [s, opts, levels] = await Promise.all([getSettings(), getFieldOptions(), getLevels()]);
   const copyLv = copyLevelIds(s, levels);
-  const used = await fetchAll(() => { const q = sb.from('teacher_week_evals').select('id, m1_opt1_id, m1_opt2_id, m2_opt1_id, m2_opt2_id').order('id'); return cid ? q.eq('course_id', cid) : q; });
+  const used = await run(sb.from('teacher_week_evals').select('m1_opt1_id, m1_opt2_id, m2_opt1_id, m2_opt2_id')).catch(() => run(sb.from('period_students').select('m1_opt1_id, m1_opt2_id, m2_opt1_id, m2_opt2_id')));
   const useCount = oid => used.filter(u => [u.m1_opt1_id, u.m1_opt2_id, u.m2_opt1_id, u.m2_opt2_id].includes(oid)).length;
   const names = { 1: s.teacher_field1_name || 'القائمة 1', 2: s.teacher_field2_name || 'القائمة 2' };
   p.innerHTML = `<div class="alert">في صفحة كل معلمة يظهر لكل طالبة لقاءان (اللقاء الأول واللقاء الثاني)، وفي كل لقاء: القائمة المنسدلة 1 والقائمة المنسدلة 2 وخانة ملاحظات. نفس الخيارات تُستخدم في اللقاءين. حددي هنا اسم كل قائمة والخيارات التي بداخلها ولون كل خيار.</div>
@@ -30,9 +26,7 @@ export async function teacherFieldsPane(p, { admin, redraw, setup = null, saveSe
     <div class="card" id="copy-card" style="margin-top:1rem"><div class="card-head"><h2>✍️ علامة النسخ</h2></div>
       <div class="muted" style="margin-bottom:.6rem">تظهر في صفحة المعلمة في اللقاء الأول واللقاء الثاني لطالبات المستويات المحددة هنا فقط، وتضغط عليها المعلمة إذا كان على الطالبة نسخ.</div>
       <div style="display:flex;flex-wrap:wrap;gap:.4rem 1.2rem">${levels.map(l => `<label style="display:flex;gap:.35rem;align-items:center"><input type="checkbox" data-copylv="${l.id}" ${copyLv.has(l.id) ? 'checked' : ''} ${admin ? '' : 'disabled'}> ${esc(l.name)}</label>`).join('') || '<span class="muted">لا توجد مستويات</span>'}</div>
-      ${admin ? '<button class="btn sm secondary" id="copy-save" style="margin-top:.7rem">حفظ المستويات</button>' : ''}</div>
-    <div id="lv-card" style="margin-top:1rem"></div>`;
-  await levelsList(p.querySelector('#lv-card'), { admin, draw });
+      ${admin ? '<button class="btn sm secondary" id="copy-save" style="margin-top:.7rem">حفظ المستويات</button>' : ''}</div>`;
   const optForm = (n, o) => formModal({
     title: o ? `تعديل الخيار: ${o.label}` : `خيار جديد — ${names[n]}`,
     fields: `<div class="field"><label>نص الخيار *</label><input name="label" required maxlength="60" value="${esc(o?.label)}"></div>
@@ -47,20 +41,20 @@ export async function teacherFieldsPane(p, { admin, redraw, setup = null, saveSe
     },
     onSubmit: async d => {
       const payload = { label: d.label.trim(), color: d.color, sort_order: +d.sort_order || 0 };
-      if (o) await run(sb.from('teacher_field_options').update(payload).eq('id', o.id)); else await run(sb.from('teacher_field_options').insert({ ...payload, field_no: n, course_id: cid }));
+      if (o) await run(sb.from('teacher_field_options').update(payload).eq('id', o.id)); else await run(sb.from('teacher_field_options').insert({ ...payload, field_no: n }));
       invalidate('field_options'); toast('تم حفظ الخيار'); draw();
     },
   });
   p.querySelector('#copy-save')?.addEventListener('click', async () => {
     const ids = [...p.querySelectorAll('[data-copylv]:checked')].map(i => i.dataset.copylv);
-    try { if (setup) await saveSetup({ copy_level_ids: ids }); else await run(sb.from('app_settings').upsert({ key: 'copy_level_ids', value: ids, description: 'المستويات التي تظهر لطالباتها علامة النسخ في صفحة المعلمة' })); invalidate('settings'); toast('تم حفظ مستويات علامة النسخ'); } catch (err) { toastError(err); }
+    try { await run(sb.from('app_settings').upsert({ key: 'copy_level_ids', value: ids, description: 'المستويات التي تظهر لطالباتها علامة النسخ في صفحة المعلمة' })); invalidate('settings'); toast('تم حفظ مستويات علامة النسخ'); } catch (err) { toastError(err); }
   });
   p.querySelectorAll('[data-field]').forEach(card => {
     const n = +card.dataset.field;
     card.querySelector('[data-add]')?.addEventListener('click', () => optForm(n, null));
     card.querySelector('[data-name]').addEventListener('submit', async e => {
       e.preventDefault(); const v = e.target.v.value.trim(); if (!v) return;
-      try { if (setup) await saveSetup({ [`field${n}_name`]: v }); else await run(sb.from('app_settings').upsert({ key: `teacher_field${n}_name`, value: v, description: `اسم الخانة المنسدلة ${n} في صفحة المعلمة` })); invalidate('settings'); toast('تم حفظ اسم الخانة'); } catch (err) { toastError(err); }
+      try { await run(sb.from('app_settings').upsert({ key: `teacher_field${n}_name`, value: v, description: `اسم الخانة المنسدلة ${n} في صفحة المعلمة` })); invalidate('settings'); toast('تم حفظ اسم الخانة'); } catch (err) { toastError(err); }
     });
     card.querySelector('tbody').addEventListener('click', async e => {
       const tr = e.target.closest('tr[data-id]'); if (!tr) return; const o = opts.find(x => x.id === tr.dataset.id);
