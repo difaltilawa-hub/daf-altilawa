@@ -3,9 +3,10 @@
 import { sb, run, rpc, canEdit, isSupervisor, getCourses, getSettingsFor } from '../db.js';
 import { RS_KEY, rsMerge } from '../supreport.js';
 import { avatarHtml } from '../imagepick.js';
-import { esc, toast, toastError, arCompare, emptyState, participationBadge } from '../ui.js';
+import { esc, toast, toastError, arCompare, emptyState } from '../ui.js';
 import { matchKey, plainName } from '../normalize.js';
 import { ORDINALS } from '../constants.js';
+import { isWithdrawn, withdrawnMap, withdrawnHtml } from '../withdrawn.js';
 
 const toAr = n => String(n).replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[d]);
 const NONE = '—', OK = '✔️';
@@ -13,15 +14,16 @@ const NONE = '—', OK = '✔️';
 export async function render(root, G) {
   const ro = !(canEdit() || isSupervisor());
   const TW = G.total_weeks || 1, D = G.sessions_per_week || 1;
-  let list = [], byId = new Map(), course = null, follow = '▫️', week = null, q = '';
+  let list = [], gone = [], since = new Map(), course = null, follow = '▫️', week = null, q = '';
 
   async function load() {
-    const [rows, courses, sets] = await Promise.all([rpc('sup_absence_data', { p_group: G.id }), getCourses().catch(() => []), getSettingsFor(G.course_id).catch(() => ({}))]);
+    const [out, rows, courses, sets] = await Promise.all([withdrawnMap(G.course_id).catch(() => new Map()), rpc('sup_absence_data', { p_group: G.id }), getCourses().catch(() => []), getSettingsFor(G.course_id).catch(() => ({}))]);
     course = courses.find(c => c.id === G.course_id) || null;
     follow = rsMerge(sets[RS_KEY]).followup;
-    list = rows.map(r => ({ id: r.student_id, name: plainName(r.full_name), part: r.participation_status, cells: new Map(r.cells.map(c => [`${c.w}|${c.d}|${c.k}`, c])) }))
+    const all = rows.map(r => ({ id: r.student_id, name: plainName(r.full_name), participation_status: r.participation_status, cells: new Map(r.cells.map(c => [`${c.w}|${c.d}|${c.k}`, c])) }))
       .sort((a, b) => arCompare(a.name, b.name));
-    byId = new Map(list.map(s => [s.id, s]));
+    // المنسحبات خارج الحصر، وتظهر غياباتهن في سطر «المنسحبات» آخر الصفحة (تحديث 040)
+    list = all.filter(s => !isWithdrawn(s)); gone = all.filter(isWithdrawn); since = out;
   }
 
   // ------------------------------------------------ الحساب
@@ -74,15 +76,19 @@ export async function render(root, G) {
         ${missed ? `<div class="alert" style="margin:.5rem 0">طالبات عندهن غياب وغير محددات: ${missed}</div>` : ''}
         ${ro ? '' : '<div class="al-quick"><button class="btn sm secondary" data-al="auto">كل من عندها غياب</button><button class="btn sm secondary" data-al="two">غيابان فأكثر</button><button class="btn sm ghost" data-al="none">إلغاء التحديد</button></div>'}
         <input type="search" id="al-q" placeholder="بحث باسم الطالبة" value="${esc(q)}">
-        <div class="al-list">${list.map(s => { const n = total(s, W); return `<label data-alname="${esc(matchKey(s.name))}"><input type="checkbox" data-alid="${s.id}" ${on.has(s.id) ? 'checked' : ''} ${ro ? 'disabled' : ''}> <span>${esc(s.name)}</span> ${n ? `<span class="badge warn">${n}</span>` : ''}${s.part === 'withdrawn' ? participationBadge(s.part) : ''}</label>`; }).join('')}</div>
+        <div class="al-list">${list.map(s => { const n = total(s, W); return `<label data-alname="${esc(matchKey(s.name))}"><input type="checkbox" data-alid="${s.id}" ${on.has(s.id) ? 'checked' : ''} ${ro ? 'disabled' : ''}> <span>${esc(s.name)}</span> ${n ? `<span class="badge warn">${n}</span>` : ''}</label>`; }).join('')}</div>
         <div class="muted" style="margin-top:.4rem">الرقم بجانب الاسم = عدد الغيابات (تلاوة + بطاقة، بدون الغياب التابع).</div></div>
       <div>${ro ? '' : `<div class="field"><label>عنوان القائمة</label><input id="al-title" maxlength="300" value="${esc(data().title || defTitle())}"></div>`}
         <div class="sg-out"><div class="sg-out-head"><b>🗂️ حصر متكررات الغياب</b><button class="btn sm secondary" id="al-copy" ${sel.length ? '' : 'disabled'}>نسخ 📋</button></div>
           <textarea readonly style="min-height:420px">${esc(sel.length ? text(sel, W) : manual() ? 'لم تُحدَّد أي طالبة' : 'لا توجد غيابات حتى هذا الأسبوع')}</textarea></div>
         <div class="muted">${[...legend].map(([e, l]) => `${esc(e)} ${esc(l)} · `).join('')}${esc(follow)} غياب تابع · ${OK} ما عندها غياب · ${NONE} لم يُسجَّل بعد</div>
-        <div class="muted">تُعبَّأ تلقائيًا من تقييم المعلمات ومجموعات المشرفات في نفس الدورة. لتعديل غياب، يُعدَّل من هناك.</div></div></div>`}`;
+        <div class="muted">تُعبَّأ تلقائيًا من تقييم المعلمات ومجموعات المشرفات في نفس الدورة. لتعديل غياب، يُعدَّل من هناك.</div></div></div>`}${withdrawnBox()}`;
     filter();
     const l = root.querySelector('.al-list'); if (l) l.scrollTop = top;
+  }
+  function withdrawnBox() {
+    return withdrawnHtml('absence:' + G.id, gone.map(s => { const c = Array.from({ length: TW }, (_, i) => weekCells(s, i + 1));
+      return { name: esc(s.name), since: since.get(s.id), sub: `الغيابات: ${total(s, TW)}`, body: `<div class="cb-line">التلاوة: ${esc(c.map(x => x[0]).join('|'))}</div><div class="cb-line">الإنجاز: ${esc(c.map(x => x[1]).join('|'))}</div>` }; }));
   }
   function filter() { const k = matchKey(q); root.querySelectorAll('[data-alname]').forEach(l => { l.hidden = !!k && !l.dataset.alname.includes(k); }); }
 
@@ -93,7 +99,8 @@ export async function render(root, G) {
     try {
       if (t.id === 'al-week') { week = +t.value; draw(); }
       else if (t.id === 'al-title') { const v = t.value.trim(); const p = save({ title: v && v !== defTitle() ? v : null }); draw(); await p; toast('تم حفظ العنوان'); }
-      else if (t.dataset.alid) { const ids = new Set(picked(week).map(s => s.id)); t.checked ? ids.add(t.dataset.alid) : ids.delete(t.dataset.alid); const p = save({ ids: [...ids] }); draw(); await p; }
+      else if (t.dataset.alid) { const ids = new Set(manual() ? data().ids : picked(week).map(s => s.id)); // اختيار المنسحبة محفوظ لو رجعت
+         t.checked ? ids.add(t.dataset.alid) : ids.delete(t.dataset.alid); const p = save({ ids: [...ids] }); draw(); await p; }
     } catch (err) { failed(err); }
   });
   root.addEventListener('click', async e => {

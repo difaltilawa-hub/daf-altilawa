@@ -5,6 +5,7 @@ import { icon } from '../icons.js';
 import { avatarHtml } from '../imagepick.js';
 import { announcementsHtml, loadAnnouncements } from './dashboard.js';
 import { loadCourseIcons, courseIconHtml, bindCourseIcons } from '../courseicons.js';
+import { activeGroupCounts } from '../withdrawn.js';
 import { groupByCourse, coursesHtml, bindCourses, studentsText, groupsText, countText } from '../bycourse.js';
 
 async function supervisorsList() {
@@ -17,7 +18,7 @@ export async function loadGroups() {
   const [list, kinds, icons] = await Promise.all([rpc('sup_my_groups'),
     run(sb.from('sup_groups').select('id, kind')).catch(() => []), run(sb.from('sup_groups').select('id, icon')).catch(() => [])]);
   const k = new Map(kinds.map(r => [r.id, r.kind])), ic = new Map(icons.map(r => [r.id, r.icon]));
-  return list.map(x => ({ ...x, kind: k.get(x.id) || 'normal', icon: ic.get(x.id) || null }));
+  return activeGroupCounts(list.map(x => ({ ...x, kind: k.get(x.id) || 'normal', icon: ic.get(x.id) || null })));
 }
 
 /** مشرفات كل مجموعة: group_id ← [{ id, name, avatar }]. من لا ترى الحسابات يبقى لها نص الأسماء */

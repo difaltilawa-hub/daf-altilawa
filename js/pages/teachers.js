@@ -3,6 +3,7 @@ import { esc, options, emptyState, formModal, toast, toastError, confirmDialog, 
 import { icon } from '../icons.js';
 import { loadCombined, combinedHtml, bindCombined } from './combined.js';
 import { loadCourseIcons, courseIconHtml, bindCourseIcons } from '../courseicons.js';
+import { activePeriodCounts } from '../withdrawn.js';
 import { groupByCourse, coursesHtml, bindCourses, periodCount, periodOrder, studentsText, periodsText, teachersText } from '../bycourse.js';
 
 /** courseId = الدورة المحددة تلقائيًا للمعلمة الجديدة */
@@ -57,7 +58,9 @@ export async function render(el) {
   const load = async () => {
     [icons, combined] = await Promise.all([loadCourseIcons(), loadCombined()]);
     if (isAdmin()) linked = new Map((await run(sb.from('profiles').select('teacher_id, email, is_active').not('teacher_id', 'is', null)).catch(() => [])).map(p => [p.teacher_id, p]));
-    return (await run(sb.from('teachers').select('*, teacher_periods(id, name, time_text, sort_order, course_id, period_students(count))'))).sort((a, b) => arCompare(a.full_name, b.full_name));
+    const list = await run(sb.from('teachers').select('*, teacher_periods(id, name, time_text, sort_order, course_id, period_students(count))'));
+    await activePeriodCounts(list.flatMap(t => t.teacher_periods || []));
+    return list.sort((a, b) => arCompare(a.full_name, b.full_name));
   };
   let [courses, list] = await Promise.all([getCourses(), load()]);
   const periodsIn = (t, course) => (t.teacher_periods || []).filter(p => p.course_id === course?.id).sort(periodOrder);

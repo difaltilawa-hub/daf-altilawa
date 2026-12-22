@@ -5,6 +5,7 @@ import { icon } from '../icons.js';
 import { normalizeName, plainName } from '../normalize.js';
 import { exportXlsx } from '../xlsx.js';
 import { optionChip } from './teacher.js';
+import { isWithdrawn, withdrawnHtml, activePeriodCounts } from '../withdrawn.js';
 
 const MEET = [['m1', 'اللقاء الأول'], ['m2', 'اللقاء الثاني']];
 const periodName = p => p.name + (p.time_text ? ` (${p.time_text})` : '');
@@ -16,7 +17,7 @@ export async function openCombinedForm(cp, onSaved, courseId = '') {
   invalidate('courses');
   const [courses, teachers, periods] = await Promise.all([getCourses(),
     run(sb.from('teachers').select('id, full_name, is_active')),
-    fetchAll(() => sb.from('teacher_periods').select('id, teacher_id, course_id, name, time_text, sort_order, period_students(count)').order('sort_order').order('name').order('id'))]);
+    fetchAll(() => sb.from('teacher_periods').select('id, teacher_id, course_id, name, time_text, sort_order, period_students(count)').order('sort_order').order('name').order('id')).then(l => activePeriodCounts(l))]);
   if (!courses.length) return toast('أنشئي دورة أولًا', 'warn');
   const cid0 = cp?.course_id || courseId || currentCourseOf(courses).id;
   const items = cp?.combined_page_items || [];
@@ -96,7 +97,7 @@ export async function render(el, { id, query = {} }) {
   const itT = new Set(cp.combined_page_items.map(i => i.teacher_id).filter(Boolean)), itP = new Set(cp.combined_page_items.map(i => i.period_id).filter(Boolean));
   const [coursePeriods, enr] = await Promise.all([
     run(sb.from('teacher_periods').select('id, teacher_id, name, time_text, teachers(full_name)').eq('course_id', cp.course_id).order('sort_order').order('name')),
-    fetchAll(() => sb.from('v_enrollments').select('student_id, full_name, student_no, participation_status, current_level_id, current_level_name').eq('course_id', cp.course_id).order('student_id')),
+    fetchAll(() => sb.from('v_enrollments').select('student_id, full_name, student_no, participation_status, withdrawn_on, current_level_id, current_level_name').eq('course_id', cp.course_id).order('student_id')),
   ]);
   const periods = coursePeriods.filter(p => itT.has(p.teacher_id) || itP.has(p.id));
   const pOf = new Map(periods.map(p => [p.id, p])), eOf = new Map(enr.map(e => [e.student_id, { ...e, full_name: plainName(e.full_name) }]));
@@ -110,8 +111,10 @@ export async function render(el, { id, query = {} }) {
     run(sb.from('sup_symbols').select('linked_option_id').eq('kind', 'tilawa').eq('meaning', 'absence').not('linked_option_id', 'is', null)).catch(() => []),
   ]) : [[], [], [], []];
   const evals = new Map(evs.map(w => [`${w.period_student_id}|${w.week_no}`, w]));
-  const rows = ps.map(r => ({ ...r, e: eOf.get(r.student_id) || {}, p: pOf.get(r.period_id), norm: normalizeName(eOf.get(r.student_id)?.full_name || '') }))
+  const allRows = ps.map(r => ({ ...r, e: eOf.get(r.student_id) || {}, p: pOf.get(r.period_id), norm: normalizeName(eOf.get(r.student_id)?.full_name || '') }))
     .sort((a, b) => arCompare(a.e.full_name, b.e.full_name) || arCompare(a.p.teachers?.full_name, b.p.teachers?.full_name));
+  // المنسحبات خارج القائمة والتصنيف والتصدير، ويظهرن في سطر آخر الصفحة (تحديث 040)
+  const rows = allRows.filter(r => !isWithdrawn(r.e)), gone = allRows.filter(r => isWithdrawn(r.e));
   const psIds = new Set(ps.map(r => r.id)), sids = new Set(ps.map(r => r.student_id));
   // خيارات الغياب في الخانة الأولى: المربوطة برمز غياب، أو التي في اسمها غياب
   const absIds = new Set([...absSym.map(x => x.linked_option_id), ...allOpts.filter(o => o.field_no === 1 && /غياب|غائب|غايب/.test(o.label)).map(o => o.id)]);
@@ -151,11 +154,11 @@ export async function render(el, { id, query = {} }) {
     return null;
   }
   /** اللقاءات المعروضة لكل طالبة: المطابقة للتصنيف، أو كل المسجّل إذا لم يُختر تقييم */
-  const entriesOf = r => {
-    const out = [];
-    for (const w of state.week ? [+state.week] : Array.from({ length: WEEKS }, (_, i) => i + 1)) {
+  const entriesOf = (r, every = false) => { // every = كل ما سُجّل بدون التصنيف (للمنسحبات)
+    const out = [], all = every || !marking();
+    for (const w of state.week && !every ? [+state.week] : Array.from({ length: WEEKS }, (_, i) => i + 1)) {
       const v = evals.get(`${r.id}|${w}`) || {};
-      for (const [m, l] of MEET) { const abs = absence(r, w, m), kind = marking() ? kindOf(r, w, m) : has(v, m) || abs ? 'all' : null; if (kind) out.push({ w, m, l, v, abs, kind }); }
+      for (const [m, l] of MEET) { const abs = absence(r, w, m), kind = !all ? kindOf(r, w, m) : has(v, m) || abs ? 'all' : null; if (kind) out.push({ w, m, l, v, abs, kind }); }
     }
     return out;
   };
@@ -190,7 +193,7 @@ export async function render(el, { id, query = {} }) {
     el.querySelector('#cb-weeks').innerHTML = `<span class="muted">الأسبوع</span><button class="sg-chip cb-allw ${wk ? '' : 'active'}" data-week="">كل الأسابيع</button>${Array.from({ length: WEEKS }, (_, i) => `<button class="sg-chip ${i + 1 === wk ? 'active' : ''}" data-week="${i + 1}">${i + 1}</button>`).join('')}`;
     el.querySelector('#cb-sum').innerHTML = `<h3>${n} طالبة <small class="muted">— ${wk ? `الأسبوع ${wk}` : 'كل الأسابيع'}${ft.length ? ' — ' + esc(ft.join(' + ')) : ''}</small></h3>${ft.length ? '<button class="btn sm ghost no-print" id="cb-clear">إلغاء التصنيف</button>' : ''}`;
     const who = ({ r, list: es }, i) => `<td class="num muted">${i + 1}</td>
-      <td style="min-width:130px"><a href="#/student/${r.student_id}">${esc(r.e.full_name || '—')}</a>${r.e.participation_status === 'withdrawn' ? ' <span class="badge err">منسحبة</span>' : ''}</td>
+      <td style="min-width:130px"><a href="#/student/${r.student_id}">${esc(r.e.full_name || '—')}</a></td>
       <td style="min-width:120px"><a href="#/teacher/${r.p.teacher_id}?course=${cp.course_id}&period=${r.period_id}&week=${wk || es[0]?.w || 1}" title="فتح صفحة المعلمة"><b>${esc(r.p.teachers?.full_name || '—')}</b></a><br><small class="muted">${esc(periodName(r.p))}</small></td>
       <td>${esc(r.e.current_level_name || '—')}</td>`;
     const empty = c => `<tr><td colspan="${c}">${emptyState(rows.length ? 'لا توجد طالبات مطابقات لهذا التصنيف' : 'لا توجد طالبات في الفترات المختارة بعد', 'users')}</td></tr>`;
@@ -202,6 +205,8 @@ export async function render(el, { id, query = {} }) {
             return `<td ${c} style="${bs}">${optionChip(optOf.get(v[m + '_opt1_id']))}${v[m + '_copy'] ? `<br>${COPY}` : ''}${absence(x.r, wk, m) ? `<br>${absChip(absence(x.r, wk, m))}` : ''}</td><td ${c}>${optionChip(optOf.get(v[m + '_opt2_id']))}</td><td ${c}>${esc(v[m + '_note'])}</td>`; }).join('')}</tr>`; }).join('') : empty(10)}</tbody></table>`
       : `<table class="tp-table"><thead><tr><th class="num">#</th><th>الطالبة</th><th>المعلمة</th><th>المستوى</th><th>${marking() ? 'متى كانت؟' : 'التقييمات'}</th>${marking() ? '<th class="num">عدد المرات</th>' : ''}</tr></thead>
           <tbody>${list.length ? list.map((x, i) => `<tr data-ps="${x.r.id}">${who(x, i)}<td>${x.list.map(line).join('') || '<span class="muted">لم تُقيَّم بعد</span>'}</td>${marking() ? `<td class="num">${counts(x.list)}</td>` : ''}</tr>`).join('') : empty(marking() ? 6 : 5)}</tbody></table>`;
+    el.querySelector('#cb-gone').innerHTML = withdrawnHtml('combined:' + id, gone.map(r => ({ name: `<a href="#/student/${r.student_id}">${esc(r.e.full_name || '—')}</a>`, since: r.e.withdrawn_on,
+      sub: `${r.p.teachers?.full_name || ''} / ${periodName(r.p)}`, body: entriesOf(r, true).map(line).join('') })));
   }
 
   const sel = (k, label, list) => `<div><label>${esc(label)}</label><select data-k="${k}">${options(list, state[k], { empty: 'الكل' })}</select></div>`;
@@ -222,7 +227,7 @@ export async function render(el, { id, query = {} }) {
     <div class="card"><div class="filters no-print" id="cb-filters"></div>
       <div class="sg-weeks tp-weeks no-print" id="cb-weeks"></div>
       <div class="card-head" id="cb-sum" style="margin-top:.6rem"></div>
-      <div class="table-wrap" id="cb-table"></div></div>`;
+      <div class="table-wrap" id="cb-table"></div><div id="cb-gone"></div></div>`;
   drawFilters(); draw();
 
   const F = el.querySelector('#cb-filters');

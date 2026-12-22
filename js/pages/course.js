@@ -10,6 +10,7 @@ import { prevReachedMap, prevReachedHtml } from '../reached.js';
 import { avatarHtml } from '../imagepick.js';
 import { openAddToCourse } from './teachers.js';
 import { loadGroups, openGroupForm, loadMembers, membersHtml } from './supervision.js';
+import { activePeriodCounts } from '../withdrawn.js';
 import { loadCombined, combinedHtml, bindCombined } from './combined.js';
 import { loadCourseIcons, courseIconHtml, bindCourseIcons } from '../courseicons.js';
 import { periodCount, periodOrder, studentsText } from '../bycourse.js';
@@ -28,6 +29,7 @@ function mountStaff(box, course) {
   part('#c-teachers', async (c, draw) => {
     const [combined, all, icons] = await Promise.all([loadCombined(course.id), run(sb.from('teachers').select('*, teacher_periods(id, name, sort_order, course_id, period_students(count))')), loadCourseIcons({ course_id: course.id })]);
     c.icons = icons;
+    await activePeriodCounts(all.flatMap(t => t.teacher_periods), course.id);
     const list = all.map(t => ({ ...t, ps: t.teacher_periods.filter(p => p.course_id === course.id).sort(periodOrder) })).filter(t => t.ps.length || t.course_id === course.id).sort((a, b) => arCompare(a.full_name, b.full_name));
     c.innerHTML = cardHtml('user', 'المعلمات', 'إضافة معلمة أو فترة', list.map(t => row(courseIconHtml(icons, { kind: 'teacher', ref: t.id, course, name: t.full_name, avatar: t.avatar }, 34), t.full_name, t.ps.map(p => `${p.name} (${periodCount(p)})`).join('، ') || 'لا توجد فترات بعد', `#/teacher/${t.id}?course=${course.id}`, 'صفحتها', !t.is_active)), 'ما أضفتِ معلمات لهذه الدورة بعد') + (list.some(t => t.ps.length) || combined.list.length ? combinedHtml(combined, course.id) : '');
     c.querySelector('[data-add]')?.addEventListener('click', () => openAddToCourse(course, draw).catch(toastError));
