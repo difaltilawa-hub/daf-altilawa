@@ -11,6 +11,7 @@ import { avatarHtml } from '../imagepick.js';
 import { openAddToCourse } from './teachers.js';
 import { loadGroups, openGroupForm, loadMembers, membersHtml } from './supervision.js';
 import { activePeriodCounts } from '../withdrawn.js';
+import { fillMissing } from '../missing.js';
 import { loadCombined, combinedHtml, bindCombined } from './combined.js';
 import { loadCourseIcons, courseIconHtml, bindCourseIcons } from '../courseicons.js';
 import { periodCount, periodOrder, studentsText } from '../bycourse.js';
@@ -38,7 +39,8 @@ function mountStaff(box, course) {
     const [groups, icons, members] = await Promise.all([loadGroups(), loadCourseIcons({ course_id: course.id }), loadMembers()]), abs = g => g.kind === 'absence';
     c.icons = icons;
     const list = groups.filter(g => g.course_id === course.id).sort((a, b) => abs(a) - abs(b));
-    c.innerHTML = cardHtml('flower', 'مجموعات المشرفات', 'إضافة مجموعة', list.map(g => row(avatarHtml(g.icon || (abs(g) ? '🗂️' : '🌸'), g.name, 34), g.name, (abs(g) ? 'يتجمّع تلقائيًا' : studentsText(g.students_count)) + (g.is_active ? '' : ' · مؤرشفة'), `#/sgroup/${g.id}`, abs(g) ? 'فتح الحصر' : 'فتح المتابعة', !g.is_active, membersHtml(g, members, icons, course))), 'ما أضفتِ مجموعات لهذه الدورة بعد');
+    c.innerHTML = cardHtml('flower', 'مجموعات المشرفات', 'إضافة مجموعة', list.map(g => row(avatarHtml(g.icon || (abs(g) ? '🗂️' : '🌸'), g.name, 34), g.name, (abs(g) ? 'يتجمّع تلقائيًا' : studentsText(g.students_count)) + (g.is_active ? '' : ' · مؤرشفة'), `#/sgroup/${g.id}`, abs(g) ? 'فتح الحصر' : 'فتح المتابعة', !g.is_active, membersHtml(g, members, icons, course) + `<div data-miss="${g.id}" style="margin-top:.3rem"></div>`)), 'ما أضفتِ مجموعات لهذه الدورة بعد');
+    fillMissing(c);
     c.querySelector('[data-add]')?.addEventListener('click', () => openGroupForm(null, groups, draw, course.id).catch(toastError));
   });
 }

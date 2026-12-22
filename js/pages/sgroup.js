@@ -10,6 +10,7 @@ import { esc, modal, toast, toastError, confirmDialog, arCompare, emptyState, de
 import { icon } from '../icons.js';
 import { matchKey, matchEntries, plainName } from '../normalize.js';
 import { withdrawnMap, withdrawnHtml } from '../withdrawn.js';
+import { groupMissing, weeksDone, weekText, cellText, loadSkip, resetMissing } from '../missing.js';
 
 const ORD = ['الأول', 'الثاني', 'الثالث', 'الرابع', 'الخامس', 'السادس', 'السابع', 'الثامن', 'التاسع', 'العاشر'];
 const toAr = n => String(n).replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[d]);
@@ -37,10 +38,13 @@ export async function render(el, { id, query }) {
   const LS = 'sg_nav_' + id;
   const nav = Object.assign({ week: 1, day: 1, view: 'periods', tid: null, pid: null, tab: 'track' }, JSON.parse(localStorage.getItem(LS) || '{}'));
   if (query.tab) nav.tab = query.tab;
+  if (+query.week) nav.week = +query.week;
+  if (+query.day) nav.day = +query.day;
+  if (query.student) nav.view = 'card';
   const saveNav = () => localStorage.setItem(LS, JSON.stringify(nav));
 
   let G, GS = {}, vaseN = 3, prevR = new Map(), courseName = '', syms = [], students = [], marks = [], acts = [], out = new Map(), tps = [], pss = [], tevs = new Map(), fopts = [], fieldNames = ['القائمة 1', 'القائمة 2'];
-  let markMap, actMap, psBySt, stById, symById;
+  let markMap, actMap, psBySt, stById, symById, course = null, skip = new Set(), pendMap = new Map(); // pendMap: خانات متروكة من تقرير قديم (تحديث 044)
   // الرموز الموحدة من «إعدادات الإدارة» (الرموز القديمة غير الموحدة تبقى لعرض ما سُجّل بها فقط)
   const live = () => syms.some(s => s.master_id) ? syms.filter(s => s.master_id) : syms;
   const T = () => live().filter(s => s.kind === 'tilawa'), B = () => live().filter(s => s.kind === 'bataqa'), A = () => live().filter(s => s.kind === 'activity');
@@ -59,10 +63,11 @@ export async function render(el, { id, query }) {
     if (G.course_id) courseName = isSupervisor() ? ((await rpc('sup_my_groups')).find(x => x.id === id)?.course_name || '')
       : (await run(sb.from('courses').select('name').eq('id', G.course_id)))[0]?.name || '';
     // أين وصلت الطالبة في الدورة السابقة (يظهر بخط صغير بجانب الاسم)
-    try { const cs = await getCourses(); const cur = cs.find(c => c.id === G.course_id); prevR = cur ? await prevReachedMap(cs, cur, students.map(x => x.student_id).filter(Boolean)) : new Map(); } catch { prevR = new Map(); }
+    try { const cs = await getCourses(); const cur = course = cs.find(c => c.id === G.course_id) || null; prevR = cur ? await prevReachedMap(cs, cur, students.map(x => x.student_id).filter(Boolean)) : new Map(); } catch { prevR = new Map(); }
     invalidate('settings', 'course_setups');
     // بعد كم غياب بطاقة تصير الطالبة مزهرية: رقم الدورة، وإلا الافتراضي، وإلا 3 (تحديث 043)
     try { const st = await getSettingsFor(G.course_id); GS = st[RS_KEY] || {}; vaseN = +st['vase_after:' + G.course_id] || +st.vase_after || 3; } catch { GS = {}; vaseN = 3; }
+    skip = await loadSkip().catch(() => new Set());
     await loadTeacher();
     build();
   }
@@ -89,6 +94,7 @@ export async function render(el, { id, query }) {
     markMap = new Map(marks.map(m => [`${m.sup_student_id}|${m.week_no}|${m.day_no}|${m.kind}`, m]));
     actMap = new Map(); for (const a of acts) { const k = a.sup_student_id + '|' + a.activity_id; if (!actMap.has(k)) actMap.set(k, []); actMap.get(k).push(a); }
     stById = new Map(students.map(s => [s.id, s])); symById = new Map(syms.map(s => [s.id, s]));
+    pendMap = new Map((G.import_layout?.pending || []).map(p => [`${p.s}|${p.w}|${p.d}|${p.k}`, p]));
     psBySt = new Map(); for (const r of pss) { if (!psBySt.has(r.student_id)) psBySt.set(r.student_id, []); psBySt.get(r.student_id).push(r); }
   }
   // roster = المتابعة والأعداد وكل التقارير بدون المنسحبات، وfullRoster لإعداد المجموعة (تحديث 040)
@@ -113,7 +119,8 @@ export async function render(el, { id, query }) {
   const actVal = (w, sid, aid) => { let best = -1, v = false; for (const a of actMap.get(sid + '|' + aid) || []) if (a.week_no <= w && a.week_no > best) { best = a.week_no; v = a.is_on; } return v; };
   // أول لقاء تحضره الطالبة مع المعلمة (أول لقاء تلاوة غير مسجّل كغياب) لا يكون له رمز
   const firstMeeting = sid => { for (let w = 1; w <= (G.total_weeks || 1); w++) for (let d = 1; d <= spw(); d++) if (!isAbs(val(w, 'lqa', d, sid))) return { w, d }; return null; };
-  const isFirst = (w, d, sid) => { const f = firstMeeting(sid); return !!f && f.w === w && f.d === d; };
+  // الخانة المتروكة من تقرير قديم لها رمز ينتظر التعبئة، فلا تُعامل كأول لقاء بلا رمز
+  const isFirst = (w, d, sid) => { if (pendMap.has(`${sid}|${w}|${d}|lqa`)) return false; const f = firstMeeting(sid); return !!f && f.w === w && f.d === d; };
   const allTop = (w, sid) => sessionKeys(w).every(s => {
     if (s.kind === 'lqa' && isFirst(w, s.d, sid) && !val(w, 'lqa', s.d, sid)) return true; // أول لقاء بلا رمز لا يُسقط التميز
     const top = (s.kind === 'lqa' ? T() : B()).find(x => x.is_basic !== false); if (!top) return false; // أعلى رمز = أول رمز أساسي
@@ -162,9 +169,20 @@ export async function render(el, { id, query }) {
       <div class="sg-bar"><div class="sg-weeks"><span class="muted">الأسبوع</span>${Array.from({ length: W }, (_, i) => `<button class="sg-chip ${i + 1 === nav.week ? 'active' : ''}" data-week="${i + 1}">${i + 1}</button>`).join('')}</div>
         <div class="sg-days">${Array.from({ length: spw() }, (_, i) => `<button class="sg-day ${i + 1 === nav.day ? 'active' : ''}" data-day="${i + 1}">اليوم ${ordName(i + 1)}</button>`).join('')}</div></div>
       <div class="tabs" id="sg-tabs">${TABS.map(([k, l]) => `<button data-tab="${k}" class="${k === nav.tab ? 'active' : ''}">${l}</button>`).join('')}</div>
-      <div id="sg-pane"></div>`;
-    drawPane();
+      <div id="sg-miss"></div><div id="sg-pane"></div>`;
+    drawMissing(); drawPane();
   }
+  /** تنبيه الناقص (تحديث 044): أسماء الأسبوع المفتوح، وأزرار للأسابيع الأخرى */
+  function drawMissing() {
+    const box = root.querySelector('#sg-miss'), done = weeksDone(course, G.total_weeks || 1, marks.reduce((a, m) => Math.max(a, m.week_no), 0));
+    const weeks = G.course_id && G.is_active !== false ? groupMissing(G, roster(), { done, skip, has: k => markMap.has(k), absent: k => isAbs(symById.get(markMap.get(k)?.symbol_id)) }) : [];
+    root.querySelectorAll('.sg-weeks [data-week]').forEach(b => { const x = weeks.find(y => y.w === +b.dataset.week); b.textContent = b.dataset.week + (x ? '⏳' : ''); b.title = x ? weekText(x.w, x.items.length) : ''; });
+    const now = weeks.find(x => x.w === nav.week), others = weeks.filter(x => x !== now), wasClosed = box.querySelector('details')?.open === false;
+    box.innerHTML = weeks.length ? `<div class="alert warn">${now ? `<details ${now.items.length > 12 || wasClosed ? '' : 'open'}><summary style="cursor:pointer"><b>⏳ ${now.whole ? `الأسبوع ${now.w} فارغ بالكامل` : weekText(now.w, now.items.length)}</b> <small>اضغطي الاسم لتعبئته</small></summary>
+      <div style="display:flex;flex-wrap:wrap;gap:.35rem;margin:.5rem 0">${now.items.map(x => `<button class="btn sm secondary" data-go="${x.s.id}" data-gd="${x.cells[0].d}">${esc(x.s.full_name)} <small>${x.all ? 'الأسبوع كامل' : x.cells.map(c => esc(cellText(c))).join('، ')}</small></button>`).join('')}</div></details>` : ''}
+      ${others.length ? `<div>${now ? 'ناقص أيضًا: ' : '⏳ بيانات ناقصة: '}${others.map(x => `<button class="btn sm ghost" data-week="${x.w}">الأسبوع ${x.w} (${x.items.length})</button>`).join(' ')}</div>` : ''}</div>` : '';
+  }
+  const showRow = sid => { const r = root.querySelector(`.sg-row[data-sid="${sid}"]`); if (r) { r.scrollIntoView({ block: 'center' }); r.style.outline = '2px solid var(--rose-600)'; } };
   const pane = () => root.querySelector('#sg-pane');
   function drawPane() {
     ({ track: drawTrack, weekly: drawWeekly, absence: drawAbsence, final: drawFinal, setup: drawSetup })[nav.tab]?.();
@@ -180,6 +198,7 @@ export async function render(el, { id, query }) {
     const first = isFirst(w, d, sid);
     // في أول لقاء: تظهر رموز الغياب فقط (ولو سُجّل رمز آخر يظهر أيضًا)
     const lqaList = first ? T().filter(x => isAbs(x) || cur.lqa?.id === x.id) : T();
+    const pendNote = k => { const p = pendMap.get(`${sid}|${w}|${d}|${k}`); return p && !markMap.has(`${sid}|${w}|${d}|${k}`) ? `<span class="badge warn">⏳ لم تُعبّأ — رمزها في التقرير ${esc(p.t)}</span>` : ''; };
     const m = d <= 2 ? 'm' + d : null;
     const tInfo = ps.map(r0 => { const r = tevs.get(`${r0.id}|${w}`) || {}; const o1 = m ? r[m + '_opt1_id'] : null, unl = o1 && !syms.some(y => y.kind === 'tilawa' && y.linked_option_id === o1);
       const bits = m ? [o1 ? chip(o1) + (unl ? ' <span class="badge warn" title="اربطي رمز التلاوة بهذا الخيار من «الإعدادات ← رموز المشرفات»">⚠️ غير مربوط برمز</span>' : '') : '', r[m + '_opt2_id'] ? chip(r[m + '_opt2_id']) : '', r[m + '_note'] ? `<span class="muted">«${esc(r[m + '_note'])}»</span>` : '', r[m + '_copy'] ? '<span class="badge warn" title="سجّلت المعلمة أن على الطالبة نسخًا">✍️ نسخ</span>' : ''].filter(Boolean) : [];
@@ -188,8 +207,8 @@ export async function render(el, { id, query }) {
       <div class="sg-row-top"><span class="sg-name"><span class="sg-idx">${idx}</span>${esc(s.full_name)}${s.seat_flag ? ' 🪑' : ''}${isVase(w, d, sid) ? ' <span class="badge warn sg-vase" title="غيابات البطاقة السابقة: ${cardAbsBefore(w, d, sid)} (الحد في هذه الدورة ${vaseN}). إذا لم تنجز بطاقة هذا اللقاء لا تدخل في التقرير اليومي">🏺 مزهرية</span>' : ''}${prevReachedHtml(prevR.get(s.student_id))}${dup ? ` <span class="badge warn" title="${esc(ps.map(periodLabel).join(' + '))}">⚠ في أكثر من فترة</span>` : ''}${s.student_id ? '' : ' <span class="badge grey">غير مربوطة بسجل الدورة</span>'}${(bl => bl ? ` <span class="badge err" title="تُفتح بعد الضغط على «تعويض» في ذلك اللقاء">🚫 موقوفة عن التصحيح — بطاقة الأسبوع ${bl.week_no} اللقاء ${bl.day_no}</span>` : '')(blockOf(sid))}</span>
         <span class="sg-acts">${A().map(a => `<button class="sg-btn act ${actVal(w, sid, a.id) ? 'sel' : ''}" data-act="${a.id}" title="${esc(a.label)}" ${ro ? 'disabled' : ''}>${esc(a.emoji)}</button>`).join('')}</span></div>
       ${tInfo ? `<div class="sg-tline">${tInfo}</div>` : ''}
-      <div class="sg-opts"><span class="sg-k">تلاوة</span>${first ? '<span class="sg-btn ghost">🆕 أول لقاء مع المعلمة — بدون رمز</span>' : ''}${btns(lqaList, 'lqa')}</div>
-      <div class="sg-opts"><span class="sg-k">بطاقة</span>${noCard(w, d) ? '<span class="sg-btn ghost">🏁 آخر لقاء في الدورة — تلاوة فقط، بدون بطاقة</span>' + chlBtn(sid, w, d) : followup(w, d, sid) ? '<span class="sg-btn ghost">▫️ غياب تابع</span>' : btns(B(), 'btq') + chlBtn(sid, w, d) + compBtn(sid, w, d)}</div></div>`;
+      <div class="sg-opts"><span class="sg-k">تلاوة</span>${first ? '<span class="sg-btn ghost">🆕 أول لقاء مع المعلمة — بدون رمز</span>' : ''}${btns(lqaList, 'lqa')}${pendNote('lqa')}</div>
+      <div class="sg-opts"><span class="sg-k">بطاقة</span>${noCard(w, d) ? '<span class="sg-btn ghost">🏁 آخر لقاء في الدورة — تلاوة فقط، بدون بطاقة</span>' + chlBtn(sid, w, d) : followup(w, d, sid) ? '<span class="sg-btn ghost">▫️ غياب تابع</span>' : btns(B(), 'btq') + pendNote('btq') + chlBtn(sid, w, d) + compBtn(sid, w, d)}</div></div>`;
   }
   // بطاقة غير منجزة (غياب أو ناقص) تُوقف الطالبة عن التصحيح عند المعلمة حتى تُعوَّض
   const cardMissed = m => { const y = m && symById.get(m.symbol_id); return !!y && m.kind === 'btq' && (y.meaning === 'absence' || y.meaning === 'incomplete'); };
@@ -499,12 +518,13 @@ export async function render(el, { id, query }) {
       if (b.dataset.day) { nav.day = +b.dataset.day; saveNav(); return draw(); }
       if (b.dataset.tab) { nav.tab = b.dataset.tab; saveNav(); root.querySelectorAll('#sg-tabs [data-tab]').forEach(x => x.classList.toggle('active', x === b)); return drawPane(); }
       if (b.dataset.view) { nav.view = b.dataset.view; saveNav(); return drawTrack(); }
-      if (b.id === 'sg-pull') { b.disabled = true; const n = await rpc('sup_backfill_teacher', { p_group: id }); toast(n ? `تم تسجيل ${n} رمز تلاوة من تقييمات المعلمات` : 'لا يوجد جديد — تأكدي أن رموز التلاوة مربوطة بخيارات المعلمة', n ? 'success' : 'info'); await load(); drawPane(); return; }
+      if (b.id === 'sg-pull') { b.disabled = true; const n = await rpc('sup_backfill_teacher', { p_group: id }); toast(n ? `تم تسجيل ${n} رمز تلاوة من تقييمات المعلمات` : 'لا يوجد جديد — تأكدي أن رموز التلاوة مربوطة بخيارات المعلمة', n ? 'success' : 'info'); resetMissing(); await load(); drawMissing(); drawPane(); return; }
       if (b.dataset.tid && b.closest('.sg-ttabs')) { nav.tid = b.dataset.tid; nav.pid = null; saveNav(); return drawTrack(); }
       if (b.dataset.pid && b.closest('.sg-ptabs')) { nav.pid = b.dataset.pid; saveNav(); return drawTrack(); }
       if (b.id === 'g-icon') return iconPicker({ title: 'أيقونة المجموعة', current: G.icon, name: G.name, onSave: async v => {
         await run(sb.from('sup_groups').update({ icon: v }).eq('id', id)); G.icon = v; b.innerHTML = avatarHtml(v || '🌸', G.name, 40); toast('تم حفظ أيقونة المجموعة');
       } });
+      if (b.dataset.go) { nav.day = +b.dataset.gd; nav.tab = 'track'; nav.view = 'card'; saveNav(); draw(); return showRow(b.dataset.go); }
       if (b.id === 'daily') return openDaily();
       if (b.id === 'incomplete') return openIncomplete();
       if (b.hasAttribute('data-copy')) return copyText(b.closest('.sg-out').querySelector('textarea').value);
@@ -519,6 +539,7 @@ export async function render(el, { id, query }) {
       if (row && (b.dataset.sym || b.dataset.act)) {
         const sid = row.dataset.sid; row.classList.add('busy');
         if (b.dataset.sym) await setMark(sid, nav.week, nav.day, b.dataset.kind, b.dataset.sym); else await toggleAct(sid, b.dataset.act, nav.week);
+        resetMissing(); drawMissing();
         const idx = row.querySelector('.sg-idx').textContent; row.outerHTML = rowHtml(sid, idx); return;
       }
       // الإعداد
@@ -551,4 +572,5 @@ export async function render(el, { id, query }) {
   if (own?.kind === 'absence') { const box = document.createElement('div'); root.replaceWith(box); return (await import('./absgroup.js')).render(box, own); }
   await load();
   draw();
+  if (query.student) showRow(query.student);
 }

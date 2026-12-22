@@ -21,6 +21,7 @@ const routes = {
   combined: () => import('./pages/combined.js'),
   supervision: () => import('./pages/supervision.js'),
   sgroup: () => import('./pages/sgroup.js'),
+  missing: () => import('./pages/missing.js'),
   'admin-setup': () => import('./pages/admin-setup.js'),
   'report-settings': () => import('./pages/admin-setup.js'),
   reports: () => import('./pages/reports.js'),
@@ -37,6 +38,7 @@ const NAV = [
   ['courses', 'calendar', 'الدورات'],
   ['teachers', 'user', 'المعلمات'],
   ['supervision', 'flower', 'المشرفات والمتابعة'],
+  ['missing', 'clock', 'بيانات ناقصة', 'admin'],
   ['attendance', 'checklist', 'الحضور والإنجاز'],
   ['evaluations', 'star', 'التقييم والمناهج'],
   ['juz', 'book', 'إنجاز الأجزاء'],
@@ -45,7 +47,7 @@ const NAV = [
   ['settings', 'settings', 'الإعدادات'],
 ];
 
-const SUP_NAV = [['', 'home', 'الصفحة الرئيسية'], ['messages', 'inbox', 'الرسائل'], ['supervision', 'flower', 'مجموعاتي'], ['teachers', 'user', 'المعلمات (اطلاع)'], ['account', 'settings', 'حسابي']];
+const SUP_NAV = [['', 'home', 'الصفحة الرئيسية'], ['messages', 'inbox', 'الرسائل'], ['supervision', 'flower', 'مجموعاتي'], ['missing', 'clock', 'بيانات ناقصة'], ['teachers', 'user', 'المعلمات (اطلاع)'], ['account', 'settings', 'حسابي']];
 const navFor = role => role === 'supervisor' ? SUP_NAV : role === 'teacher' ? [['', 'home', 'الصفحة الرئيسية'], ['messages', 'inbox', 'الرسائل'], [session.profile?.teacher_id ? 'teacher/' + session.profile.teacher_id : '', 'user', 'صفحتي'], ['account', 'settings', 'حسابي']] : NAV.filter(n => !n || n[3] !== 'admin' || ['admin', 'general_supervisor'].includes(role));
 
 // أيقونة الموقع (تُحدَّد من «إعدادات الإدارة ← الصفحة الرئيسية والأيقونات»)
@@ -228,7 +230,7 @@ async function route() {
   if (!session.profile) return;
   let { page, id, query } = parseHash();
   // المشرفة لا ترى إلا صفحات المتابعة
-  if (session.profile.role === 'supervisor' && !['', 'supervision', 'sgroup', 'teachers', 'teacher', 'account', 'messages'].includes(page)) { page = 'supervision'; id = null; }
+  if (session.profile.role === 'supervisor' && !['', 'supervision', 'sgroup', 'missing', 'teachers', 'teacher', 'account', 'messages'].includes(page)) { page = 'supervision'; id = null; }
   // المعلمة: الصفحة الرئيسية وصفحتها فقط
   if (session.profile.role === 'teacher' && !(page === '' || page === 'student' || page === 'account' || page === 'messages' || (page === 'teacher' && id && id === session.profile.teacher_id))) { const h = session.profile.teacher_id ? '#/teacher/' + session.profile.teacher_id : '#/'; if (location.hash !== h) { history.replaceState(null, '', h); } page = session.profile.teacher_id ? 'teacher' : ''; id = session.profile.teacher_id || null; query = {}; }
   shownHash = location.hash;

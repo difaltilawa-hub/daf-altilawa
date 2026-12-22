@@ -2,6 +2,8 @@
 import { sb, run, fetchAll, getCourses, isAdmin } from '../db.js';
 import { esc, options, toast, toastError, confirmDialog, arCompare } from '../ui.js';
 import { matchKey, plainName, matchEntries } from '../normalize.js';
+import { studentsText } from '../bycourse.js';
+import { changeSkip, resetMissing } from '../missing.js';
 
 const ORD = ['الأول', 'الثاني', 'الثالث', 'الرابع', 'الخامس', 'السادس', 'السابع', 'الثامن', 'التاسع', 'العاشر', 'الحادي عشر', 'الثاني عشر'];
 const KIND_SYM = { lqa: 'tilawa', btq: 'bataqa', chl: 'challenge' };
@@ -29,25 +31,29 @@ export function parseLine(line) {
 }
 export function parseReport(text) {
   const lines = String(text || '').replace(/\r/g, '').split('\n');
-  let week = null; const rows = [];
+  let week = null; const rows = [], weeks = new Set();
   for (const raw of lines) {
     const l = raw.trim(); if (!l) continue;
     if (/^\*|تقرير|:\*?$/.test(l) && !/^[\d٠-٩]+\s*[.)]/.test(l)) { // سطر العنوان
       const hit = ORD.map((o, k) => [o, k]).sort((a, b) => b[0].length - a[0].length).find(([o]) => l.includes('الأسبوع ' + o) || l.includes('الاسبوع ' + o));
       if (hit) week = hit[1] + 1; else { const n = l.match(/الأسبوع\s*([\d٠-٩]+)/); if (n) week = +n[1].replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)); }
-      continue;
+      if (week) weeks.add(week); continue;
     }
     const r = parseLine(l); if (r) rows.push(r);
   }
-  return { week, rows };
+  return { week, weeks: [...weeks], rows };
 }
+
+const ALL = '*'; // كل مجموعات الدورة: الموقع يوزّع الأسماء على مجموعاتها (تحديث 045)
 
 export async function render(el, { query }) {
   if (!isAdmin()) { el.innerHTML = '<div class="alert err">هذه الصفحة للمديرة والمشرفة العامة فقط.</div>'; return; }
   const courses = await getCourses();
   const groups = (await run(sb.from('sup_groups').select('*').order('created_at'))).filter(g => g.kind !== 'absence');
   const st = { course: query.course || '', group: query.group || '', week: 1, text: '', parsed: null };
-  let G = null, syms = [], supSt = [], roster = [], layout = null, picks = new Map();
+  // X = كل مجموعات الدورة، وCX = المجموعات التي يُدرج فيها الآن (واحدة، أو كلها). لكل مجموعة: { G, syms, supSt, layout }
+  let X = [], CX = [], roster = [], picks = new Map(), gpicks = new Map();
+  const all = () => st.group === ALL;
 
   el.innerHTML = `
     <div class="page-head"><div><h1>📥 إدراج تقارير الدورات القديمة</h1><div class="sub">الصقي نص التقرير الأسبوعي كما هو، فيقرأ الموقع الأسماء والرموز ويملأ خانات المتابعة لذلك الأسبوع</div></div>
@@ -63,55 +69,80 @@ export async function render(el, { query }) {
     <div id="ir-work"></div>`;
   const $ = s => el.querySelector(s);
 
+  const courseGroups = () => groups.filter(g => g.course_id === st.course);
   const drawGroups = () => {
-    const gs = groups.filter(g => g.course_id === st.course);
-    if (!gs.some(g => g.id === st.group)) st.group = gs[0]?.id || '';
-    $('#ir-group').innerHTML = gs.length ? options(gs, st.group) : '<option value="">لا توجد مجموعات لهذه الدورة</option>';
+    const gs = courseGroups(), many = gs.length > 1;
+    if (!(many && all()) && !gs.some(g => g.id === st.group)) st.group = many ? ALL : gs[0]?.id || '';
+    $('#ir-group').innerHTML = gs.length ? (many ? `<option value="${ALL}" ${all() ? 'selected' : ''}>كل المجموعات (الموقع يوزّع الأسماء)</option>` : '') + options(gs, st.group) : '<option value="">لا توجد مجموعات لهذه الدورة</option>';
   };
+  let turn = 0;
   async function loadGroup() {
-    G = groups.find(g => g.id === st.group) || null; picks = new Map();
-    if (!G) { $('#ir-week').innerHTML = ''; $('#ir-setup').innerHTML = st.course ? `<div class="alert warn" style="margin-top:.8rem">لا توجد مجموعة متابعة لهذه الدورة. أنشئيها أولًا من <a href="#/supervision">المشرفات والمتابعة</a> (اختاري الدورة نفسها وعدد الأسابيع)، ثم ارجعي هنا.</div>` : ''; $('#ir-work').innerHTML = ''; return; }
-    [syms, supSt, roster] = await Promise.all([
-      run(sb.from('sup_symbols').select('*').eq('group_id', G.id).order('sort_order')),
-      run(sb.from('sup_students').select('*').eq('group_id', G.id)),
-      fetchAll(() => sb.from('v_enrollments').select('student_id, full_name, student_no').eq('course_id', G.course_id)),
-    ]);
-    roster.sort((a, b) => arCompare(a.full_name, b.full_name));
-    const L = G.import_layout || {};
-    const defSlots = []; for (let d = 1; d <= (G.sessions_per_week || 2); d++) defSlots.push({ k: 'lqa', d }, { k: 'btq', d });
-    layout = { slots: L.slots?.length ? L.slots : defSlots, rules: L.rules || {}, alias: L.alias || {} };
-    $('#ir-week').innerHTML = Array.from({ length: G.total_weeks || 5 }, (_, i) => `<option value="${i + 1}" ${i + 1 === st.week ? 'selected' : ''}>الأسبوع ${i + 1}</option>`).join('');
+    const mine = ++turn, gs = courseGroups();
+    picks = new Map(); gpicks = new Map(); X = []; CX = [];
+    if (!gs.length) { $('#ir-week').innerHTML = ''; $('#ir-setup').innerHTML = st.course ? `<div class="alert warn" style="margin-top:.8rem">لا توجد مجموعة متابعة لهذه الدورة. أنشئيها أولًا من <a href="#/supervision">المشرفات والمتابعة</a> (اختاري الدورة نفسها وعدد الأسابيع)، ثم ارجعي هنا.</div>` : ''; $('#ir-work').innerHTML = ''; return; }
+    const [r, list] = await Promise.all([
+      fetchAll(() => sb.from('v_enrollments').select('student_id, full_name, student_no').eq('course_id', st.course)),
+      Promise.all(gs.map(async G => {
+        const [syms, supSt] = await Promise.all([run(sb.from('sup_symbols').select('*').eq('group_id', G.id).order('sort_order')), fetchAll(() => sb.from('sup_students').select('*').eq('group_id', G.id).order('id'))]);
+        const L = G.import_layout || {}, slots = []; for (let d = 1; d <= (G.sessions_per_week || 2); d++) slots.push({ k: 'lqa', d }, { k: 'btq', d });
+        return { G, syms, supSt, layout: { slots: L.slots?.length ? L.slots : slots, rules: L.rules || {}, alias: L.alias || {}, pending: L.pending || [] } };
+      }))]);
+    if (mine !== turn) return; // اختارت دورة أو مجموعة أخرى أثناء التحميل
+    roster = r.sort((a, b) => arCompare(a.full_name, b.full_name)); X = list; CX = all() ? X : X.filter(c => c.G.id === st.group);
+    const W = Math.min(...CX.map(c => c.G.total_weeks || 5)); if (st.week > W) st.week = 1;
+    $('#ir-week').innerHTML = Array.from({ length: W }, (_, i) => `<option value="${i + 1}" ${i + 1 === st.week ? 'selected' : ''}>الأسبوع ${i + 1}</option>`).join('');
     drawSetup(); drawWork();
   }
-  const liveSyms = () => syms.some(s => s.master_id) ? syms.filter(s => s.master_id) : syms;
+  const liveSyms = c => c.syms.some(s => s.master_id) ? c.syms.filter(s => s.master_id) : c.syms;
+  /** مجموعات الطالبة في هذه الدورة */
+  const groupsOf = sid => { if (!sid) return []; const e = roster.find(x => x.student_id === sid), k = e && matchKey(plainName(e.full_name)); return X.filter(c => c.supSt.some(s => s.student_id ? s.student_id === sid : s.norm_name === k)); };
 
+  // المعاني التي اعتُمدت سابقًا للمجموعة، ليمكن تغييرها
+  function savedMeanings({ layout, syms }) {
+    const T = { ignore: 'يُتجاهل', empty: 'خانة فارغة بدون تنبيه', skip: 'تُترك خاناته فارغة للتعبئة' };
+    const item = (from, k, txt) => { const [kind, key] = k.includes('|') ? k.split('|') : ['', k]; return `<span class="badge grey">${esc(key)}${kind ? ` <small>(${KIND_LABEL[kind]})</small>` : ''} ← ${txt} <button type="button" class="btn sm ghost" style="padding:0 .35rem;min-height:0" data-unmean="${from}" data-k="${esc(k)}" title="تغيير المعنى" aria-label="تغيير معنى ${esc(key)}">✕</button></span>`; };
+    const list = [...Object.entries(layout.rules).map(([k, v]) => item('rules', k, T[v] || esc(v))),
+      ...Object.entries(layout.alias).map(([k, v]) => { const s = syms.find(x => x.id === v); return s ? item('alias', k, `نفس ${esc(s.emoji)} ${esc(s.label)}`) : ''; })].filter(Boolean);
+    return list.length ? `<div class="ir-box"><b>معاني اعتمدتِها سابقًا</b> <small class="muted">(اضغطي ✕ ليسألك الموقع عن الرمز من جديد)</small><div class="ir-legend">${list.join(' ')}</div></div>` : '';
+  }
+
+  const openSetups = new Set();
   function drawSetup() {
-    const opts = [];
+    const box = $('#ir-setup');
+    box.innerHTML = all() ? `<div class="muted" style="margin:.8rem 0 .4rem">يوزّع الموقع كل طالبة على مجموعتها المسجّلة في هذه الدورة، ويستخدم رموز مجموعتها وترتيب خاناتها. افتحي المجموعة لمراجعة رموزها وترتيبها:</div>
+      ${CX.map(c => `<details class="ir-box" data-setup="${c.G.id}" ${openSetups.has(c.G.id) ? 'open' : ''}><summary style="cursor:pointer"><b>${esc(c.G.name)}</b> <small class="muted">${studentsText(c.supSt.length)}</small></summary><div></div></details>`).join('')}` : `<div data-setup="${CX[0].G.id}"><div></div></div>`;
+    for (const c of CX) { const d = box.querySelector(`[data-setup="${c.G.id}"]`); setupOne(c, d.querySelector(':scope > div')); d.addEventListener('toggle', () => d.open ? openSetups.add(c.G.id) : openSetups.delete(c.G.id)); }
+  }
+  function setupOne(c, box) {
+    const { G, layout } = c, opts = [];
     for (let d = 1; d <= Math.max(G.sessions_per_week || 2, 3); d++) for (const k of ['lqa', 'btq']) opts.push({ id: k + d, name: `${KIND_LABEL[k]} — اللقاء ${d}` });
     opts.push({ id: 'chl' + (G.challenge_day || 2), name: 'تحدي' });
-    $('#ir-setup').innerHTML = `
+    const id = x => all() ? `data-b="${x}"` : `data-b="${x}" id="${x}"`;
+    box.innerHTML = `
       <div class="ir-box">
-        <div><b>رموز هذه المجموعة:</b> ${G.own_symbols ? `<span class="badge ok">رموز خاصة بهذه الدورة</span> لا تتأثر برموز الإدارة ولا تؤثر على الدورات الأخرى. <a class="btn sm ghost" href="#/settings?tab=symbols&group=${G.id}">✏️ تعديل رموزها</a>` : `<span class="badge info">${G.symbols_course_id ? 'رموز الدورة' : 'الرموز العامة'}</span> <button class="btn sm secondary" id="ir-own">جعل رموز هذه الدورة خاصة بها</button> <button class="btn sm ghost" id="ir-own-empty">خاصة وتبدأ فاضية</button> <small class="muted">(للدورات القديمة التي كانت لها رموز مختلفة)</small>`}</div>
-        <div class="ir-legend">${liveSyms().filter(s => s.kind !== 'activity').map(s => `<span class="badge grey" title="${esc(s.label)}">${esc(s.emoji)} ${esc(s.label)} <small>(${s.kind === 'tilawa' ? 'تلاوة' : s.kind === 'bataqa' ? 'بطاقة' : 'تحدي'})</small></span>`).join(' ')}</div>
+        <div><b>رموز هذه المجموعة:</b> ${G.own_symbols ? `<span class="badge ok">رموز خاصة بهذه الدورة</span> لا تتأثر برموز الإدارة ولا تؤثر على الدورات الأخرى. <a class="btn sm ghost" href="#/settings?tab=symbols&group=${G.id}">✏️ تعديل رموزها</a>` : `<span class="badge info">${G.symbols_course_id ? 'رموز الدورة' : 'الرموز العامة'}</span> <button class="btn sm secondary" ${id('ir-own')}>جعل رموز هذه الدورة خاصة بها</button> <button class="btn sm ghost" ${id('ir-own-empty')}>خاصة وتبدأ فاضية</button> <small class="muted">(للدورات القديمة التي كانت لها رموز مختلفة)</small>`}</div>
+        <div class="ir-legend">${liveSyms(c).filter(s => s.kind !== 'activity').map(s => `<span class="badge grey" title="${esc(s.label)}">${esc(s.emoji)} ${esc(s.label)} <small>(${s.kind === 'tilawa' ? 'تلاوة' : s.kind === 'bataqa' ? 'بطاقة' : 'تحدي'})</small></span>`).join(' ')}</div>
       </div>
       <div class="ir-box"><b>ترتيب الخانات في سطر التقرير</b> <small class="muted">(من اليمين بعد الاسم)</small>
         <div class="ir-slots">${layout.slots.map((s, i) => `<span class="ir-slot"><small>${i + 1}</small><select data-slot="${i}">${options(opts, s.k + s.d)}</select></span>`).join('')}
-          <button class="btn sm ghost" id="ir-add-slot">＋ خانة</button>${layout.slots.length > 1 ? '<button class="btn sm ghost" id="ir-del-slot">－ خانة</button>' : ''}</div>
-        <div class="muted" style="font-size:.82rem">مثال: «💧💕💧⛲️» = تلاوة 1، بطاقة 1، تلاوة 2، والرمز ⛲️ (متميزة) اجعليه «يُتجاهل».</div></div>`;
+          <button class="btn sm ghost" ${id('ir-add-slot')}>＋ خانة</button>${layout.slots.length > 1 ? `<button class="btn sm ghost" ${id('ir-del-slot')}>－ خانة</button>` : ''}${all() ? ' <button class="btn sm secondary" data-b="ir-same">نفس الترتيب لكل المجموعات</button>' : ''}</div>
+        <div class="muted" style="font-size:.82rem">مثال: «💧💕💧⛲️» = تلاوة 1، بطاقة 1، تلاوة 2، والرمز ⛲️ (متميزة) اجعليه «يُتجاهل».</div></div>${savedMeanings(c)}`;
+    const on = (x, fn) => box.querySelector(`[data-b="${x}"]`)?.addEventListener('click', fn), redraw = () => { drawSetup(); drawWork(); };
     const makeOwn = async empty => {
       if (!(await confirmDialog(`ستصير رموز «${G.name}» خاصة بها${empty ? '، وتبدأ فاضية (تُحذف الرموز غير المستخدمة)، وتضيفين رموزها بنفسك' : ': تبقى نسخة من الرموز الحالية، وتضيفين عليها رموز الدورة القديمة'}. تعديل رموز الإدارة لاحقًا لن يغيّرها. متابعة؟`, { confirmText: 'نعم' }))) return;
-      try { await run(sb.rpc('sup_make_own_symbols', { p_group: G.id, p_empty: empty })); G.own_symbols = true; syms = await run(sb.from('sup_symbols').select('*').eq('group_id', G.id).order('sort_order')); toast('صارت رموز هذه الدورة خاصة بها'); drawSetup(); drawWork(); } catch (err) { toastError(err); }
+      try { await run(sb.rpc('sup_make_own_symbols', { p_group: G.id, p_empty: empty })); G.own_symbols = true; c.syms = await run(sb.from('sup_symbols').select('*').eq('group_id', G.id).order('sort_order')); toast('صارت رموز هذه الدورة خاصة بها'); redraw(); } catch (err) { toastError(err); }
     };
-    $('#ir-own')?.addEventListener('click', () => makeOwn(false));
-    $('#ir-own-empty')?.addEventListener('click', () => makeOwn(true));
-    $('#ir-setup').querySelectorAll('[data-slot]').forEach(x => x.addEventListener('change', () => { const v = x.value; layout.slots[+x.dataset.slot] = { k: v.slice(0, 3), d: +v.slice(3) }; drawWork(); }));
-    $('#ir-add-slot').onclick = () => { layout.slots.push({ k: 'lqa', d: 1 }); drawSetup(); drawWork(); };
-    $('#ir-del-slot')?.addEventListener('click', () => { layout.slots.pop(); drawSetup(); drawWork(); });
+    on('ir-own', () => makeOwn(false)); on('ir-own-empty', () => makeOwn(true));
+    box.querySelectorAll('[data-slot]').forEach(x => x.addEventListener('change', () => { const v = x.value; layout.slots[+x.dataset.slot] = { k: v.slice(0, 3), d: +v.slice(3) }; drawWork(); }));
+    on('ir-add-slot', () => { layout.slots.push({ k: 'lqa', d: 1 }); redraw(); });
+    on('ir-del-slot', () => { layout.slots.pop(); redraw(); });
+    on('ir-same', () => { for (const o of CX) if (o !== c) o.layout.slots = layout.slots.map(s => ({ ...s })); toast('صار الترتيب واحدًا لكل المجموعات'); redraw(); });
+    box.querySelectorAll('[data-unmean]').forEach(b => b.addEventListener('click', async () => { b.disabled = true; try { delete layout[b.dataset.unmean][b.dataset.k]; await saveLayout(c); redraw(); } catch (err) { b.disabled = false; toastError(err); } }));
   }
 
-  // يحدد معنى رمز في خانة: رمز مسجّل | خانة فارغة | يُتجاهل | غير معروف
-  const resolve = (tok, slot) => {
-    const key = tokKey(tok);
+  // يحدد معنى رمز في خانة: رمز مسجّل | خانة فارغة | تُترك للتعبئة لاحقًا | يُتجاهل | غير معروف
+  const resolve = (c, tok, slot) => {
+    const { layout, syms } = c, key = tokKey(tok);
     if (EMPTY_TOKENS.has(tok)) return { type: 'empty' };
     const rule = layout.rules[key];
     if (rule === 'ignore') return { type: 'ignore' };
@@ -119,136 +150,176 @@ export async function render(el, { query }) {
     if (!slot) return { type: 'extra' };
     const al = layout.alias[slot.k + '|' + key]; const bySym = al && syms.find(s => s.id === al);
     if (bySym) return { type: 'sym', sym: bySym };
-    const s = liveSyms().find(x => x.kind === KIND_SYM[slot.k] && tokKey(x.emoji) === key) || syms.find(x => x.kind === KIND_SYM[slot.k] && tokKey(x.emoji) === key);
+    const s = liveSyms(c).find(x => x.kind === KIND_SYM[slot.k] && tokKey(x.emoji) === key) || syms.find(x => x.kind === KIND_SYM[slot.k] && tokKey(x.emoji) === key);
+    if (!s && layout.rules[slot.k + '|' + key] === 'skip') return { type: 'skip' };
     return s ? { type: 'sym', sym: s } : { type: 'unknown', key, tok, kind: slot.k };
   };
   // آخر لقاء في الدورة بدون بطاقة: تُحذف خانة بطاقة آخر يوم في آخر أسبوع
-  const activeSlots = () => st.week === (G.total_weeks || 0) ? layout.slots.filter(x => !(x.k === 'btq' && x.d === (G.sessions_per_week || 2))) : layout.slots;
-  const assign = tokens => {
-    const out = []; let i = 0; const extra = []; const SL = activeSlots();
+  const activeSlots = ({ G, layout }) => st.week === (G.total_weeks || 0) ? layout.slots.filter(x => !(x.k === 'btq' && x.d === (G.sessions_per_week || 2))) : layout.slots;
+  const assign = (c, tokens) => {
+    const out = []; let i = 0; const extra = []; const SL = activeSlots(c);
     for (const t of tokens) {
-      const pre = resolve(t, null); if (pre.type === 'ignore') continue;
+      const pre = resolve(c, t, null); if (pre.type === 'ignore') continue;
       const slot = SL[i]; if (!slot) { extra.push(t); continue; }
-      out.push({ slot, tok: t, r: resolve(t, slot) }); i++;
+      out.push({ slot, tok: t, r: resolve(c, t, slot) }); i++;
     }
     return { cells: out, extra };
   };
 
   function drawWork() {
-    if (!G) return;
+    if (!CX.length) return;
     const p = st.parsed;
     $('#ir-work').innerHTML = `<div class="card">
-      <div class="field"><label>نص التقرير</label><textarea id="ir-text" rows="10" placeholder="الصقي هنا نص التقرير الأسبوعي كما هو">${esc(st.text)}</textarea></div>
+      <div class="field"><label>نص التقرير</label><textarea id="ir-text" rows="10" placeholder="${all() ? 'الصقي هنا أسماء كل المجموعات مع رموزها لأسبوع واحد' : 'الصقي هنا نص التقرير الأسبوعي كما هو'}">${esc(st.text)}</textarea></div>
       <button class="btn" id="ir-parse">قراءة التقرير</button>${p?.week ? ` <span class="muted">قرأت من العنوان: الأسبوع ${p.week}</span>` : ''}
       <div id="ir-res"></div></div>`;
-    $('#ir-parse').onclick = () => { st.text = $('#ir-text').value; st.parsed = parseReport(st.text); if (st.parsed.week && st.parsed.week <= (G.total_weeks || 52)) { st.week = st.parsed.week; $('#ir-week').value = st.week; } picks = new Map(); drawWork(); };
+    $('#ir-text').addEventListener('input', e => { st.text = e.target.value; });
+    $('#ir-parse').onclick = () => { st.text = $('#ir-text').value; st.parsed = parseReport(st.text); if (st.parsed.week && st.parsed.week <= $('#ir-week').options.length) { st.week = st.parsed.week; $('#ir-week').value = st.week; } picks = new Map(); gpicks = new Map(); drawWork(); };
     if (p) drawResult();
   }
 
   function drawResult() {
     const p = st.parsed; const box = $('#ir-res');
     if (!p.rows.length) { box.innerHTML = '<div class="alert warn" style="margin-top:.8rem">لم أجد أسطرًا فيها اسم ورموز.</div>'; return; }
+    if (p.weeks.length > 1) { box.innerHTML = `<div class="alert warn" id="ir-weeks" style="margin-top:.8rem">في النص تقارير لأكثر من أسبوع (${p.weeks.join('، ')}). الصقي كل أسبوع لوحده حتى لا تختلط الرموز.</div>`; return; }
     const pool = roster.map(r => ({ id: r.student_id, full_name: cleanName(r.full_name), raw: r.full_name }));
     const m = matchEntries(p.rows.map(r => ({ name: r.name })), pool);
+    const away = []; // مجموعة واحدة مختارة: أسماء مسجّلة في مجموعات أخرى فقط، فلا تُضاف هنا إلا باختيارها
     const rows = p.rows.map((r, i) => {
-      const a = assign(r.tokens); const mm = m[i];
-      if (!picks.has(i)) picks.set(i, mm.kind === 'match' ? mm.student.id : mm.kind === 'review' ? mm.candidates[0].student.id : '');
-      return { ...r, ...a, mm, i };
+      const mm = m[i], guess = mm.kind === 'match' ? mm.student.id : mm.kind === 'review' ? mm.candidates[0].student.id : '';
+      const other = !all() && guess ? groupsOf(guess) : [], elsewhere = other.length && !other.includes(CX[0]) ? other : null;
+      if (elsewhere) away.push(i);
+      if (!picks.has(i)) picks.set(i, elsewhere ? '' : guess);
+      const sid = picks.get(i), its = all() ? groupsOf(sid) : [];
+      const c = !all() ? CX[0] : !sid ? null : CX.find(x => x.G.id === gpicks.get(i)) || (its.length === 1 ? its[0] : null);
+      return { ...r, ...(c ? assign(c, r.tokens) : { cells: [], extra: [] }), mm, i, c, its, elsewhere };
     });
-    // الرموز غير المعروفة (مرة لكل رمز ونوع)
-    const unk = new Map(); rows.forEach(r => r.cells.forEach(c => { if (c.r.type === 'unknown') { const k = c.r.kind + '|' + c.r.key; if (!unk.has(k)) unk.set(k, { ...c.r, n: 0 }); unk.get(k).n++; } }));
+    // الرموز غير المعروفة (مرة لكل رمز ونوع، ومعها المجموعات التي لا تعرفه)
+    const unk = new Map(), add = (k, u, c) => { if (!unk.has(k)) unk.set(k, { ...u, n: 0, cs: new Set() }); const x = unk.get(k); x.n++; x.cs.add(c); };
+    rows.forEach(r => r.cells.forEach(c => { if (c.r.type === 'unknown') add(c.r.kind + '|' + c.r.key, c.r, r.c); }));
     // رموز زائدة عن عدد الخانات (مثل علامة التميز في آخر السطر)
-    rows.forEach(r => r.extra.forEach(t => { const key = tokKey(t), k = 'extra|' + key; if (!unk.has(k)) unk.set(k, { kind: 'extra', key, tok: t, n: 0 }); unk.get(k).n++; }));
-    const symOpts = k => liveSyms().filter(s => s.kind === KIND_SYM[k]).map(s => `<option value="sym:${s.id}">${esc(s.emoji)} ${esc(s.label)}</option>`).join('');
-    const okRows = rows.filter(r => picks.get(r.i)).length;
-    box.innerHTML = `
-      ${unk.size ? `<div class="alert warn" style="margin-top:.8rem"><b>رموز لم أتعرّف عليها (${unk.size})</b> — حدّدي معنى كل رمز مرة واحدة، ويُحفظ لهذه المجموعة:</div>
-        <div class="table-wrap"><table class="ir-unk"><thead><tr><th>الرمز</th><th>في خانة</th><th>تكرر</th><th>معناه</th><th>اسم الرمز الجديد</th><th>نوعه</th></tr></thead><tbody>
-        ${[...unk.values()].map(u => `<tr data-unk="${esc(u.kind + '|' + u.key)}"><td style="font-size:1.4rem">${esc(u.tok)}</td><td>${u.kind === 'extra' ? 'زائد بعد آخر خانة' : KIND_LABEL[u.kind]}</td><td class="num">${u.n}</td>
-          <td><select data-act>${u.kind === 'extra' ? '<option value="ignore">يُتجاهل (مثل علامة التميز)</option><option value="empty">خانة فارغة</option>' : `${G.own_symbols ? '<option value="new">➕ رمز جديد لهذه الدورة</option>' : ''}${symOpts(u.kind)}<option value="empty">خانة فارغة (مثل غياب تابع)</option><option value="ignore">يُتجاهل (لا يأخذ خانة، مثل علامة التميز)</option>`}</select></td>
-          <td><input data-label maxlength="60" placeholder="مثال: أنجزت" ${G.own_symbols && u.kind !== 'extra' ? '' : 'disabled'}></td>
-          <td><select data-meaning ${G.own_symbols && u.kind !== 'extra' ? '' : 'disabled'}>${Object.entries(MEANINGS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></td></tr>`).join('')}
-        </tbody></table></div>
-        ${G.own_symbols ? '' : '<div class="muted" style="font-size:.82rem">لإضافة رموز الدورة القديمة كرموز جديدة، اضغطي أولًا «جعل رموز هذه الدورة خاصة بها» بالأعلى.</div>'}
-        <button class="btn secondary" id="ir-apply-unk">اعتماد معاني الرموز</button>` : ''}
-      <h3 style="margin:1rem 0 .4rem">المعاينة — الأسبوع ${st.week} — ${okRows} من ${rows.length} طالبة مطابقة</h3>
-      <div class="table-wrap"><table class="ir-prev"><thead><tr><th class="num">#</th><th>الاسم في التقرير</th><th>الطالبة في الدورة</th>${activeSlots().map(s => `<th>${slotLabel(s)}</th>`).join('')}<th></th></tr></thead><tbody>
-      ${rows.map(r => { const sel = picks.get(r.i);
-        return `<tr data-i="${r.i}" class="${sel ? '' : 'ir-skip'}"><td class="num muted">${r.i + 1}</td><td>${esc(r.name)}</td>
+    rows.forEach(r => r.extra.forEach(t => add('extra|' + tokKey(t), { kind: 'extra', key: tokKey(t), tok: t }, r.c)));
+    // الرمز المقابل في كل مجموعة يُعرف بنوعه وشكله واسمه، فلا يُعرض إلا ما هو موجود في كل المجموعات المعنية
+    const same = (c, s) => liveSyms(c).find(x => x.kind === s.kind && x.emoji === s.emoji && x.label === s.label);
+    const symOpts = u => { const [c0, ...more] = u.cs; return liveSyms(c0).filter(s => s.kind === KIND_SYM[u.kind] && more.every(c => same(c, s))).map(s => `<option value="sym:${s.id}">${esc(s.emoji)} ${esc(s.label)}</option>`).join(''); };
+    const own = u => u.kind !== 'extra' && [...u.cs].every(c => c.G.own_symbols);
+    const okRows = rows.filter(r => picks.get(r.i) && r.c).length, wait = all() ? rows.filter(r => !r.c) : [];
+    const rowHtml = r => { const sel = picks.get(r.i), SL = r.c ? activeSlots(r.c) : [];
+      return `<tr data-i="${r.i}" class="${sel ? '' : 'ir-skip'}"><td class="num muted">${r.i + 1}</td><td>${esc(r.name)}</td>
           <td><select data-pick><option value="">— تجاهل هذا السطر —</option>${roster.map(x => `<option value="${x.student_id}" ${x.student_id === sel ? 'selected' : ''}>${esc(x.full_name)}</option>`).join('')}</select>
-            ${r.mm.kind === 'review' ? '<br><span class="badge warn">تأكدي من الاسم</span>' : r.mm.kind === 'new' ? '<br><span class="badge err">غير موجودة في الدورة</span>' : r.mm.kind === 'dup' ? '<br><span class="badge err">مكررة في التقرير</span>' : ''}</td>
-          ${activeSlots().map((s, si) => { const c = r.cells[si]; if (!c) return '<td class="muted">—</td>';
-            return `<td>${c.r.type === 'sym' ? `<span title="${esc(c.r.sym.label)}">${esc(c.r.sym.emoji)}</span>` : c.r.type === 'empty' ? '<span class="muted" title="خانة فارغة">▫</span>' : `<span class="badge err" title="رمز غير معروف">${esc(c.tok)} ?</span>`}</td>`; }).join('')}
-          <td>${r.extra.length ? `<span class="badge warn" title="رموز زائدة عن الخانات">زائد: ${esc(r.extra.join(''))}</span>` : ''}</td></tr>`; }).join('')}
-      </tbody></table></div>
-      <div style="margin-top:.8rem;display:flex;gap:.5rem;align-items:center;flex-wrap:wrap">${st.week === (G.total_weeks || 0) && activeSlots().length < layout.slots.length ? '<div class="muted" style="width:100%">🏁 هذا آخر أسبوع: اللقاء الأخير تلاوة فقط، فلا توجد خانة بطاقة له.</div>' : ''}<button class="btn" id="ir-save" ${unk.size ? 'disabled title="حدّدي معاني الرموز غير المعروفة أولًا"' : ''}>💾 حفظ الأسبوع ${st.week}</button>
+            ${r.elsewhere ? `<br><span class="badge warn">في مجموعة ${esc(r.elsewhere.map(c => c.G.name).join('، '))}</span>` : ''}${r.mm.kind === 'review' ? '<br><span class="badge warn">تأكدي من الاسم</span>' : r.mm.kind === 'new' ? '<br><span class="badge err">غير موجودة في الدورة</span>' : r.mm.kind === 'dup' ? '<br><span class="badge err">مكررة في التقرير</span>' : ''}</td>
+          ${all() ? `<td>${sel ? `<select data-grp>${r.c ? '' : '<option value="">— اختاري المجموعة —</option>'}${CX.map(c => `<option value="${c.G.id}" ${c === r.c ? 'selected' : ''}>${esc(c.G.name)}</option>`).join('')}</select>${r.its.length > 1 ? `<br><span class="badge warn">في أكثر من مجموعة: ${esc(r.its.map(c => c.G.name).join('، '))}</span>` : !r.its.length ? '<br><span class="badge warn">ليست في أي مجموعة</span>' : ''}` : ''}</td>` : ''}
+          ${r.c ? SL.map((s, si) => { const c = r.cells[si]; if (!c) return '<td class="muted">—</td>';
+            return `<td>${c.r.type === 'sym' ? `<span title="${esc(c.r.sym.label)}">${esc(c.r.sym.emoji)}</span>` : c.r.type === 'skip' ? `<span class="badge warn" title="تُترك فارغة للتعبئة لاحقًا">⏳ ${esc(c.tok)}</span>` : c.r.type === 'empty' ? '<span class="muted" title="خانة فارغة">▫</span>' : `<span class="badge err" title="رمز غير معروف">${esc(c.tok)} ?</span>`}</td>`; }).join('') : `<td>${esc(r.tokens.join(' '))}</td>`}
+          <td>${r.extra.length ? `<span class="badge warn" title="رموز زائدة عن الخانات">زائد: ${esc(r.extra.join(''))}</span>` : ''}</td></tr>`; };
+    const table = (c, list) => `<div class="table-wrap"><table class="ir-prev" ${c ? `data-prev="${c.G.id}"` : 'data-prev="none"'}><thead><tr><th class="num">#</th><th>الاسم في التقرير</th><th>الطالبة في الدورة</th>${all() ? '<th>المجموعة</th>' : ''}${c ? activeSlots(c).map(s => `<th>${slotLabel(s)}</th>`).join('') : '<th>الرموز</th>'}<th></th></tr></thead><tbody>${list.map(rowHtml).join('')}</tbody></table></div>`;
+    const last = CX.some(c => activeSlots(c).length < c.layout.slots.length);
+    box.innerHTML = `
+      ${away.length ? `<div class="alert warn" id="ir-away" style="margin-top:.8rem">${studentsText(away.length)} في هذا النص من مجموعات أخرى، فتجاهلت أسطرهن حتى لا يُضفن إلى «${esc(CX[0].G.name)}». <button class="btn sm" id="ir-split">توزيع الأسماء على مجموعاتها</button></div>` : ''}
+      ${unk.size ? `<div class="alert warn" style="margin-top:.8rem"><b>رموز لم أتعرّف عليها (${unk.size})</b> — حدّدي معنى كل رمز مرة واحدة، ويُحفظ ${all() ? 'لكل مجموعة ورد فيها' : 'لهذه المجموعة'}:</div>
+        <div class="table-wrap"><table class="ir-unk"><thead><tr><th>الرمز</th><th>في خانة</th><th>تكرر</th><th>معناه</th><th>اسم الرمز الجديد</th><th>نوعه</th></tr></thead><tbody>
+        ${[...unk.values()].map(u => `<tr data-unk="${esc(u.kind + '|' + u.key)}"><td style="font-size:1.4rem">${esc(u.tok)}</td><td>${u.kind === 'extra' ? 'زائد بعد آخر خانة' : KIND_LABEL[u.kind]}${all() ? `<br><small class="muted">${esc([...u.cs].map(c => c.G.name).join('، '))}</small>` : ''}</td><td class="num">${u.n}</td>
+          <td><select data-act>${u.kind === 'extra' ? '<option value="ignore">يُتجاهل (مثل علامة التميز)</option><option value="empty">خانة فارغة</option>' : `${own(u) ? '<option value="new">➕ رمز جديد لهذه الدورة</option>' : ''}<optgroup label="يُعتبر نفس">${symOpts(u)}</optgroup><option value="skip">⏳ اتركي خاناته فارغة وأعبّيها لاحقًا (مع تنبيه)</option><option value="empty">خانة فارغة بدون تنبيه (مثل غياب تابع)</option><option value="ignore">يُتجاهل (لا يأخذ خانة، مثل علامة التميز)</option>`}</select></td>
+          <td><input data-label maxlength="60" placeholder="مثال: أنجزت" ${own(u) ? '' : 'disabled'}></td>
+          <td><select data-meaning ${own(u) ? '' : 'disabled'}>${Object.entries(MEANINGS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></td></tr>`).join('')}
+        </tbody></table></div>
+        ${CX.every(c => c.G.own_symbols) ? '' : `<div class="muted" style="font-size:.82rem">لإضافة رموز الدورة القديمة كرموز جديدة، اضغطي أولًا «جعل رموز هذه الدورة خاصة بها» ${all() ? 'داخل كل مجموعة ' : ''}بالأعلى.</div>`}
+        <button class="btn secondary" id="ir-apply-unk">اعتماد معاني الرموز</button>` : ''}
+      <h3 style="margin:1rem 0 .4rem">المعاينة — الأسبوع ${st.week} — ${okRows} من ${rows.length} طالبة ${all() ? 'موزّعة على مجموعتها' : 'مطابقة'}</h3>
+      ${all() ? `${wait.length ? `<h4 style="margin:.8rem 0 .3rem">⚠️ تحتاج مراجعتك (${wait.length}) <small class="muted">لن تُحفظ حتى تحددي الطالبة ومجموعتها</small></h4>${table(null, wait)}` : ''}
+        ${CX.map(c => [c, rows.filter(r => r.c === c)]).filter(([, l]) => l.length).map(([c, l]) => `<h4 style="margin:.8rem 0 .3rem">${esc(c.G.name)} — ${studentsText(l.length)}</h4>${table(c, l)}`).join('')}` : table(CX[0], rows)}
+      <div style="margin-top:.8rem;display:flex;gap:.5rem;align-items:center;flex-wrap:wrap">${last ? '<div class="muted" style="width:100%">🏁 هذا آخر أسبوع: اللقاء الأخير تلاوة فقط، فلا توجد خانة بطاقة له.</div>' : ''}<button class="btn" id="ir-save" ${unk.size ? 'disabled title="حدّدي معاني الرموز غير المعروفة أولًا"' : ''}>💾 حفظ الأسبوع ${st.week}${all() ? ' لكل المجموعات' : ''}</button>
         <span class="muted" style="font-size:.85rem">يستبدل خانات هذا الأسبوع للطالبات المطابقات فقط. الطالبة غير الموجودة في الدورة: استورديها أولًا من «استيراد القوائم».</span></div>`;
 
-    box.querySelectorAll('[data-pick]').forEach(s => s.addEventListener('change', () => { picks.set(+s.closest('tr').dataset.i, s.value); s.closest('tr').classList.toggle('ir-skip', !s.value); }));
+    box.querySelectorAll('[data-pick]').forEach(s => s.addEventListener('change', () => { const tr = s.closest('tr'), i = +tr.dataset.i; picks.set(i, s.value); if (all()) { gpicks.delete(i); drawResult(); } else tr.classList.toggle('ir-skip', !s.value); }));
+    box.querySelectorAll('[data-grp]').forEach(s => s.addEventListener('change', () => { gpicks.set(+s.closest('tr').dataset.i, s.value); drawResult(); }));
+    $('#ir-split')?.addEventListener('click', () => { st.group = ALL; drawGroups(); loadGroup().catch(toastError); });
     box.querySelectorAll('.ir-unk [data-act]').forEach(s => s.addEventListener('change', () => { const tr = s.closest('tr'); const nw = s.value === 'new'; tr.querySelector('[data-label]').disabled = !nw; tr.querySelector('[data-meaning]').disabled = !nw; }));
     $('#ir-apply-unk')?.addEventListener('click', async e => {
       e.target.disabled = true;
       try {
-        for (const tr of box.querySelectorAll('.ir-unk tr[data-unk]')) {
-          const [kind, key] = tr.dataset.unk.split('|'); const act = tr.querySelector('[data-act]').value; const u = unk.get(tr.dataset.unk);
-          if (act === 'empty' || act === 'ignore') layout.rules[key] = act;
-          else if (act.startsWith('sym:')) layout.alias[kind + '|' + key] = act.slice(4);
-          else {
-            const label = tr.querySelector('[data-label]').value.trim(); if (!label) throw new Error(`اكتبي اسمًا للرمز ${u.tok}`);
-            const row = await run(sb.from('sup_symbols').insert({ group_id: G.id, kind: KIND_SYM[kind], emoji: u.tok, label, meaning: tr.querySelector('[data-meaning]').value, is_basic: true, exclude_from_report: false, sort_order: 100 + syms.length }).select().single());
-            syms.push(row);
+        const todo = [...box.querySelectorAll('.ir-unk tr[data-unk]')].map(tr => ({ u: unk.get(tr.dataset.unk), act: tr.querySelector('[data-act]').value, label: tr.querySelector('[data-label]').value.trim(), meaning: tr.querySelector('[data-meaning]').value }));
+        const noName = todo.find(t => t.act === 'new' && !t.label); if (noName) throw new Error(`اكتبي اسمًا للرمز ${noName.u.tok}`);
+        const touched = new Set();
+        for (const { u, act, label, meaning } of todo) {
+          const { kind, key } = u, s0 = act.startsWith('sym:') && [...u.cs][0].syms.find(s => s.id === act.slice(4));
+          for (const c of u.cs) {
+            touched.add(c);
+            if (act === 'skip') c.layout.rules[kind + '|' + key] = 'skip';
+            else if (act === 'empty' || act === 'ignore') c.layout.rules[key] = act;
+            else if (s0) c.layout.alias[kind + '|' + key] = same(c, s0).id;
+            else c.syms.push(await run(sb.from('sup_symbols').insert({ group_id: c.G.id, kind: KIND_SYM[kind], emoji: u.tok, label, meaning, is_basic: true, exclude_from_report: false, sort_order: 100 + c.syms.length }).select().single()));
           }
         }
-        await saveLayout(); toast('تم اعتماد معاني الرموز'); drawSetup(); drawResult();
+        for (const c of touched) await saveLayout(c);
+        toast('تم اعتماد معاني الرموز'); drawSetup(); drawResult();
       } catch (err) { e.target.disabled = false; toastError(err); }
     });
     $('#ir-save').onclick = e => save(rows, e.target);
   }
 
-  async function saveLayout() {
-    const v = { slots: layout.slots, rules: layout.rules, alias: layout.alias };
+  // خانة يمكن تعبئتها من صفحة المتابعة (التحدي له يوم وأسابيع محددة)
+  const fillable = (G, s) => s.d <= (G.sessions_per_week || 2) && (s.k !== 'chl' || (G.challenge_enabled && s.d === G.challenge_day && (!G.challenge_weeks?.length || G.challenge_weeks.includes(st.week))));
+
+  async function saveLayout({ G, layout }) {
+    const v = { slots: layout.slots, rules: layout.rules, alias: layout.alias, pending: layout.pending };
     await run(sb.from('sup_groups').update({ import_layout: v }).eq('id', G.id)); G.import_layout = v;
   }
 
   async function save(rows, btn) {
-    const chosen = rows.filter(r => picks.get(r.i));
-    const ids = chosen.map(r => picks.get(r.i));
-    if (new Set(ids).size !== ids.length) return toast('نفس الطالبة مختارة لأكثر من سطر. صحّحي الاختيار.', 'warn');
+    const chosen = rows.filter(r => picks.get(r.i) && r.c), W = st.week;
+    const keys = chosen.map(r => picks.get(r.i) + '|' + r.c.G.id);
+    if (new Set(keys).size !== keys.length) return toast('نفس الطالبة مختارة لأكثر من سطر. صحّحي الاختيار.', 'warn');
     if (!chosen.length) return toast('لا توجد طالبات مطابقة للحفظ', 'warn');
-    const W = st.week;
-    const existing = await run(sb.from('sup_marks').select('id').eq('group_id', G.id).eq('week_no', W));
-    if (existing.length && !(await confirmDialog(`الأسبوع ${W} فيه ${existing.length} خانة مسجّلة. الحفظ يستبدل خانات الطالبات الموجودات في التقرير. متابعة؟`, { confirmText: 'حفظ' }))) return;
-    btn.disabled = true;
+    const parts = CX.map(c => ({ c, chosen: chosen.filter(r => r.c === c) })).filter(p => p.chosen.length);
+    const noGroup = rows.filter(r => picks.get(r.i) && !r.c).length;
     try {
-      // 1) طالبات المجموعة: ربط أو إضافة
-      const bySid = new Map(supSt.filter(s => s.student_id).map(s => [s.student_id, s])); const byNorm = new Map(supSt.map(s => [s.norm_name, s]));
-      for (const sid of ids) {
-        if (bySid.has(sid)) continue;
-        const en = roster.find(x => x.student_id === sid); const k = matchKey(plainName(en.full_name)); const old = byNorm.get(k);
-        if (old && !old.student_id) { await run(sb.from('sup_students').update({ student_id: sid }).eq('id', old.id)); old.student_id = sid; bySid.set(sid, old); }
-        else { const row = await run(sb.from('sup_students').insert({ group_id: G.id, full_name: plainName(en.full_name), norm_name: old ? k + '#' + en.student_no : k, student_id: sid }).select().single()); supSt.push(row); bySid.set(sid, row); byNorm.set(row.norm_name, row); }
-      }
-      // 2) الخانات
-      const ups = [], dels = [];
-      for (const r of chosen) {
-        const ss = bySid.get(picks.get(r.i));
-        activeSlots().forEach((slot, si) => {
-          const c = r.cells[si];
-          if (c?.r.type === 'sym') ups.push({ group_id: G.id, sup_student_id: ss.id, week_no: W, day_no: slot.d, kind: slot.k, symbol_id: c.r.sym.id, source: 'import' });
-          else dels.push({ ss: ss.id, d: slot.d, k: slot.k });
-        });
-      }
-      for (let i = 0; i < ups.length; i += 200) await run(sb.from('sup_marks').upsert(ups.slice(i, i + 200), { onConflict: 'sup_student_id,week_no,day_no,kind' }));
-      for (const x of dels) await run(sb.from('sup_marks').delete().eq('sup_student_id', x.ss).eq('week_no', W).eq('day_no', x.d).eq('kind', x.k));
-      await saveLayout();
-      toast(`تم حفظ الأسبوع ${W}: ${chosen.length} طالبة، ${ups.length} خانة ✅`, 'success', 5000);
-      $('#ir-res').insertAdjacentHTML('beforeend', `<div class="alert ok" style="margin-top:.6rem">تم الحفظ. افتحي <a href="#/sgroup/${G.id}?tab=track">متابعة المجموعة</a> للتأكد، أو الصقي تقرير الأسبوع التالي.</div>`);
-    } catch (err) { toastError(err); }
+      const n = (await fetchAll(() => sb.from('sup_marks').select('id').in('group_id', parts.map(p => p.c.G.id)).eq('week_no', W).order('id'))).length;
+      const ask = [n ? `الأسبوع ${W} فيه ${n} خانة مسجّلة. الحفظ يستبدل خانات الطالبات الموجودات في التقرير.` : '', noGroup ? `${studentsText(noGroup)} بدون مجموعة محددة، ولن يُحفظ لهن شيء.` : ''].filter(Boolean).join(' ');
+      if (ask && !(await confirmDialog(`${ask} متابعة؟`, { confirmText: 'حفظ' }))) return;
+    } catch (err) { return toastError(err); }
+    btn.disabled = true;
+    const done = [];
+    try {
+      for (const p of parts) done.push({ ...p, ...(await saveOne(p.c, p.chosen, W)) });
+      const cells = done.reduce((a, p) => a + p.n, 0), pend = done.flatMap(p => p.pend);
+      toast(`تم حفظ الأسبوع ${W}: ${chosen.length} طالبة، ${cells} خانة ✅`, 'success', 5000);
+      $('#ir-res').insertAdjacentHTML('beforeend', `<div class="alert ok" style="margin-top:.6rem">تم الحفظ. افتحي ${done.map(p => `<a href="#/sgroup/${p.c.G.id}?tab=track&week=${W}">${all() ? `${esc(p.c.G.name)} (${p.chosen.length})` : 'متابعة المجموعة'}</a>`).join('، ')} للتأكد، أو الصقي تقرير الأسبوع التالي.${pend.length ? `<br>⏳ ${studentsText(new Set(pend.map(p => p.s)).size)} تُركت لهن خانات فارغة. تظهر أسماؤهن في الأسبوع ${W} داخل المتابعة، وفي <a href="#/missing?course=${st.course}">بيانات ناقصة</a>، إلى أن تُعبّأ.` : ''}</div>`);
+    } catch (err) { toastError(done.length ? new Error(`حُفظت ${done.map(p => '«' + p.c.G.name + '»').join('، ')} فقط، ثم توقف الحفظ: ${err.message}. اضغطي حفظ مرة أخرى.`) : err); }
     btn.disabled = false;
   }
+  async function saveOne(c, chosen, W) {
+    const { G, supSt, layout } = c, ids = chosen.map(r => picks.get(r.i));
+    // 1) طالبات المجموعة: ربط أو إضافة
+    const bySid = new Map(supSt.filter(s => s.student_id).map(s => [s.student_id, s])); const byNorm = new Map(supSt.map(s => [s.norm_name, s]));
+    for (const sid of ids) {
+      if (bySid.has(sid)) continue;
+      const en = roster.find(x => x.student_id === sid); const k = matchKey(plainName(en.full_name)); const old = byNorm.get(k);
+      if (old && !old.student_id) { await run(sb.from('sup_students').update({ student_id: sid }).eq('id', old.id)); old.student_id = sid; bySid.set(sid, old); }
+      else { const row = await run(sb.from('sup_students').insert({ group_id: G.id, full_name: plainName(en.full_name), norm_name: old ? k + '#' + en.student_no : k, student_id: sid }).select().single()); supSt.push(row); bySid.set(sid, row); byNorm.set(row.norm_name, row); }
+    }
+    // 2) الخانات
+    const ups = [], dels = [], pend = [];
+    for (const r of chosen) {
+      const ss = bySid.get(picks.get(r.i));
+      activeSlots(c).forEach((slot, si) => {
+        const x = r.cells[si];
+        if (x?.r.type === 'sym') ups.push({ group_id: G.id, sup_student_id: ss.id, week_no: W, day_no: slot.d, kind: slot.k, symbol_id: x.r.sym.id, source: 'import' });
+        else if (x?.r.type === 'skip') { dels.push({ ss: ss.id, d: slot.d, k: slot.k, imported: true }); if (fillable(G, slot)) pend.push({ w: W, s: ss.id, d: slot.d, k: slot.k, t: x.tok }); } // ما عبّته بيدها لا يُمسح
+        else dels.push({ ss: ss.id, d: slot.d, k: slot.k });
+      });
+    }
+    for (let i = 0; i < ups.length; i += 200) await run(sb.from('sup_marks').upsert(ups.slice(i, i + 200), { onConflict: 'sup_student_id,week_no,day_no,kind' }));
+    for (const x of dels) { const q = sb.from('sup_marks').delete().eq('sup_student_id', x.ss).eq('week_no', W).eq('day_no', x.d).eq('kind', x.k); await run(x.imported ? q.eq('source', 'import') : q); }
+    const did = new Set(ids.map(i => bySid.get(i).id));
+    layout.pending = [...layout.pending.filter(p => p.w !== W || !did.has(p.s)), ...pend];
+    await saveLayout(c); resetMissing();
+    if (pend.length) await changeSkip(s => { for (const k of [...s]) if (k === `${G.id}|${W}` || pend.some(p => k === `${G.id}|${W}|${p.s}`)) s.delete(k); }); // أسبوع أُخفي تنبيهه ثم أُدرج من جديد
+    return { n: ups.length, pend };
+  }
 
-  $('#ir-course').addEventListener('change', e => { st.course = e.target.value; drawGroups(); loadGroup(); });
-  $('#ir-group').addEventListener('change', e => { st.group = e.target.value; loadGroup(); });
+  $('#ir-course').addEventListener('change', e => { st.course = e.target.value; drawGroups(); loadGroup().catch(toastError); });
+  $('#ir-group').addEventListener('change', e => { st.group = e.target.value; loadGroup().catch(toastError); });
   $('#ir-week').addEventListener('change', e => { st.week = +e.target.value; if (st.parsed) drawResult(); });
   if (st.course) { drawGroups(); await loadGroup(); } else $('#ir-group').innerHTML = '<option value="">اختاري الدورة أولًا</option>';
 }
