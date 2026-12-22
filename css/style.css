@@ -251,7 +251,7 @@ td.num, th.num { text-align: center; }
 .juz-box.passed { background: var(--rose-600); color: #fff; border-color: var(--rose-600); }
 
 /* ---------- النوافذ المنبثقة ---------- */
-.modal-backdrop { position: fixed; inset: 0; background: rgba(61, 43, 51, .38); display: grid; place-items: center; z-index: 100; padding: 1rem; animation: fade .15s; }
+.modal-backdrop { position: fixed; inset: 0; background: rgba(61, 43, 51, .38); display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; z-index: 100; padding: 1rem; animation: fade .15s; }
 .modal { background: #fff; border-radius: 18px; box-shadow: var(--shadow-lg); width: min(560px, 100%); max-height: calc(100vh - 2rem); display: flex; flex-direction: column; animation: pop .18s; }
 .modal.wide { width: min(980px, 100%); }
 .modal-head { display: flex; align-items: center; justify-content: space-between; padding: 1rem 1.3rem; border-bottom: 1px solid var(--grey-pink-light); }
