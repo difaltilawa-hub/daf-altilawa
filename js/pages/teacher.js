@@ -1,7 +1,7 @@
 import { juzChips, juzDoneModal } from '../juzpick.js';
 import { save } from '../savequeue.js';
 import { prevReachedMap, prevReachedHtml } from '../reached.js';
-import { sb, run, fetchAll, getCourses, getFieldOptions, getSettings, getLevels, currentCourseOf, canEdit, isAdmin, isSupervisor, isTeacher, invalidate } from '../db.js';
+import { sb, run, fetchAll, getCourses, getFieldOptions, getSettings, getCourseSetups, settingsWith, optionsForCourse, getLevels, currentCourseOf, canEdit, isAdmin, isSupervisor, isTeacher, invalidate } from '../db.js';
 import { openLevelChange } from '../components.js';
 import { esc, options, emptyState, formModal, modal, toast, toastError, confirmDialog, arCompare, debounce, participationBadge } from '../ui.js';
 import { icon } from '../icons.js';
@@ -29,14 +29,16 @@ export const optionChip = o => o ? `<span class="badge" style="background:${o.co
 
 export async function render(el, { id, query }) {
   invalidate('courses'); // تاريخ بداية الدورة يحدد الأسبوع الحالي
-  const [tRows, courses, allOpts, settings, levels] = await Promise.all([run(sb.from('teachers').select('*').eq('id', id)), getCourses(), getFieldOptions(), getSettings(), getLevels()]);
+  const [tRows, courses, allOpts, settings0, levels, setups] = await Promise.all([run(sb.from('teachers').select('*').eq('id', id)), getCourses(), getFieldOptions(), getSettings(), getLevels(), getCourseSetups()]);
   const teacher = tRows[0];
   if (!teacher) { el.innerHTML = '<div class="alert err">المعلمة غير موجودة</div>'; return; }
   if (!courses.length) { el.innerHTML = `<div class="alert">لا توجد دورات بعد. <a href="#/courses">أنشئي دورة</a> أولًا.</div>`; return; }
   const course = courses.find(c => c.id === query.course) || currentCourseOf(courses);
+  // القوائم وأسماؤها حسب إعدادات الدورة (تحديث 034)
+  const settings = settingsWith(settings0, setups, course.id), courseOpts = optionsForCourse(allOpts, setups, course.id);
   const f1 = settings.teacher_field1_name || 'القائمة 1', f2 = settings.teacher_field2_name || 'القائمة 2';
   const M = [['m1', 'اللقاء الأول'], ['m2', 'اللقاء الثاني']];
-  const opts1 = allOpts.filter(o => o.field_no === 1), opts2 = allOpts.filter(o => o.field_no === 2);
+  const opts1 = courseOpts.filter(o => o.field_no === 1), opts2 = courseOpts.filter(o => o.field_no === 2);
   // علامة النسخ: لطالبات المستويات المحددة في الإعدادات (الافتراضي: المستوى الثاني) — تحديث 030
   const copyLv = copyLevelIds(settings, levels);
   const ro = !canEdit();
@@ -115,7 +117,7 @@ export async function render(el, { id, query }) {
       </div>
       <div class="sg-weeks tp-weeks"><span class="muted">الأسبوع</span>${Array.from({ length: WEEKS }, (_, i) => `<button class="sg-chip ${i + 1 === state.week ? 'active' : ''}" data-week="${i + 1}">${i + 1}</button>`).join('')}<small class="muted">— لكل أسبوع لقاءان</small></div>
       ${!all && p.notes ? `<div class="alert">${esc(p.notes)}</div>` : ''}
-      ${!opts1.length && !opts2.length ? `<div class="alert warn">لم تُحدَّد خيارات الخانتين المنسدلتين بعد. ${isAdmin() ? 'أضيفيها من <a href="#/settings?tab=teacherFields">إعدادات الإدارة ← قوائم المعلمات</a>.' : ''}</div>` : ''}
+      ${!opts1.length && !opts2.length ? `<div class="alert warn">لم تُحدَّد خيارات الخانتين المنسدلتين بعد. ${isAdmin() ? `أضيفيها من <a href="#/settings?tab=teacherFields${setups.some(x => x.course_id === course.id) ? '&course=' + course.id : ''}">الإعدادات ← دورات جديدة ← قوائم المعلمات</a>.` : ''}</div>` : ''}
       <div class="table-wrap"><table class="tp-table">
         <thead><tr><th class="num" rowspan="2">#</th><th rowspan="2">الطالبة</th>${all ? '<th rowspan="2">الفترة</th>' : ''}<th rowspan="2">المستوى</th>
           ${M.map(([, l]) => `<th colspan="3" style="text-align:center;border-inline-start:2px solid var(--rose-200)">${l} <small class="muted">— الأسبوع ${state.week}</small></th>`).join('')}${ro ? '' : '<th rowspan="2"></th>'}</tr>

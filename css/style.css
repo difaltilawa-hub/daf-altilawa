@@ -629,3 +629,34 @@ button.badge { border: 0; font: inherit; }
 @media (max-width: 800px) { .al-grid { grid-template-columns: minmax(0, 1fr); } }
 .al-kind { display: flex; gap: .6rem; align-items: flex-start; padding: .7rem .9rem; margin-bottom: 1rem; border: 1px dashed #d4889f; border-radius: 12px; cursor: pointer; font-weight: 500; }
 .al-kind small { display: block; color: #8f7c84; font-weight: 400; }
+
+/* دورات جديدة (تحديث 034): اختيار الدورة ثم قوائم تُفتح وتُقفل */
+.cs-pick label { font-weight: 700; display: block; margin-bottom: .5rem; }
+.cs-pick select { width: 100%; font-size: 1.05rem; }
+#cs-body { margin-top: 1rem; }
+.cs-hint { text-align: center; padding: 1.6rem 1rem; }
+.cs-acc { padding: 0; margin-top: .8rem; }
+.cs-acc > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: .8rem; padding: 1rem 1.2rem; border-radius: inherit; }
+.cs-acc > summary::-webkit-details-marker { display: none; }
+.cs-acc > summary:hover { background: var(--rose-50); }
+.cs-acc > summary::after { content: "⌄"; margin-inline-start: auto; font-size: 1.5rem; line-height: 1; color: var(--rose-500); transition: transform .2s; }
+.cs-acc[open] > summary::after { transform: rotate(180deg); }
+.cs-acc[open] > summary { background: var(--rose-50); border-bottom: 1px solid var(--grey-pink-light); border-radius: 0; }
+.cs-acc > summary b { display: block; font-size: 1.08rem; }
+.cs-acc > summary small, .cs-opt small { display: block; color: var(--muted, #8a7580); font-weight: 400; font-size: .84rem; }
+.cs-ic { font-size: 1.5rem; }
+.cs-in { padding: 1.1rem; }
+.cs-opt { display: flex; gap: .7rem; align-items: flex-start; padding: .8rem 1rem; margin-bottom: .6rem; border: 1px solid var(--grey-pink-light); border-radius: 14px; cursor: pointer; }
+.cs-opt:has(input:checked) { border-color: var(--rose-500); background: var(--rose-50); }
+.cs-opt:has(input:disabled) { opacity: .5; cursor: default; }
+.cs-opt select { margin-top: .4rem; }
+.cs-own { margin-top: 1.2rem; }
+.cs-own > summary { cursor: pointer; color: var(--rose-700, #8a3f5c); }
+@media (max-width: 600px) { .cs-in { padding: .7rem .5rem; } }
+.cs-weeks > label { display: block; font-weight: 700; margin-bottom: .5rem; }
+.cs-weeks > div:first-of-type { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+.cs-weeks input { width: 90px; text-align: center; font-size: 1.1rem; }
+.cs-weeks .muted { font-size: .85rem; margin-top: .5rem; }
+.cs-weeks .alert { margin-top: .7rem; }
+.cs-info { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--grey-pink-light); }
+.cs-in .sg-weeks label.sg-chip { display: inline-flex; align-items: center; justify-content: center; margin: 0; }

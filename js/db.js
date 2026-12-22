@@ -61,10 +61,28 @@ export const getTags = () => cached('tags', () => run(sb.from('tags').select('*,
 export const getNoteTypes = () => cached('note_types', () => run(sb.from('note_types').select('*').order('sort_order')));
 export const getReqTypes = () => cached('req_types', () => run(sb.from('requirement_types').select('*').order('sort_order')));
 export const getFieldOptions = () => cached('field_options', () => run(sb.from('teacher_field_options').select('*').order('field_no').order('sort_order').order('label')));
+// إعدادات خاصة بدورات بعينها (تحديث 034). قبل تنفيذه: لا شيء، فكل الدورات على الإعدادات العامة
+export const getCourseSetups = () => cached('course_setups', () => run(sb.from('course_setups').select('*')).catch(() => []));
 export const getSettings = () => cached('settings', async () => {
   const rows = await run(sb.from('app_settings').select('*'));
   return Object.fromEntries(rows.map(r => [r.key, r.value]));
 });
+
+/** إعدادات الدورة: الخاصة بها إن وُجدت، وإلا العامة */
+export async function getSettingsFor(courseId) {
+  const [s, setups] = await Promise.all([getSettings(), getCourseSetups()]);
+  return settingsWith(s, setups, courseId);
+}
+export function settingsWith(s, setups, courseId) {
+  const x = courseId && setups.find(c => c.course_id === courseId);
+  return x ? { ...s, sup_report_settings: x.report_settings, teacher_field1_name: x.field1_name, teacher_field2_name: x.field2_name,
+    copy_level_ids: x.copy_level_ids ?? s.copy_level_ids, sup_excellence: { emoji: x.excellence_emoji, label: x.excellence_label } } : s;
+}
+/** خيارات قوائم المعلمات التي تُستخدم في الدورة */
+export function optionsForCourse(opts, setups, courseId) {
+  const own = setups.some(c => c.course_id === courseId);
+  return opts.filter(o => (o.course_id || null) === (own ? courseId : null));
+}
 
 /** العلامات الظاهرة في دورة معينة */
 export function tagsForCourse(tags, courseId, where = 'list') {

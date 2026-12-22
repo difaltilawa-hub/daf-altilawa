@@ -1,5 +1,5 @@
 // صفحة مجموعة المشرفة: المتابعة اليومية بالرموز + التقارير (الأسبوعي، الغيابات، نهاية الدورة، اليومي، الناقص) + الإعداد
-import { sb, run, rpc, fetchAll, canEdit, isAdmin, isSupervisor, getFieldOptions, getSettings, invalidate } from '../db.js';
+import { sb, run, rpc, fetchAll, canEdit, isAdmin, isSupervisor, getFieldOptions, getSettingsFor, invalidate } from '../db.js';
 import { save } from '../savequeue.js';
 import { prevReachedMap, prevReachedHtml } from '../reached.js';
 import { getCourses } from '../db.js';
@@ -58,8 +58,8 @@ export async function render(el, { id, query }) {
       : (await run(sb.from('courses').select('name').eq('id', G.course_id)))[0]?.name || '';
     // أين وصلت الطالبة في الدورة السابقة (يظهر بخط صغير بجانب الاسم)
     try { const cs = await getCourses(); const cur = cs.find(c => c.id === G.course_id); prevR = cur ? await prevReachedMap(cs, cur, students.map(x => x.student_id).filter(Boolean)) : new Map(); } catch { prevR = new Map(); }
-    invalidate('settings');
-    try { GS = (await getSettings())[RS_KEY] || {}; } catch { GS = {}; }
+    invalidate('settings', 'course_setups');
+    try { GS = (await getSettingsFor(G.course_id))[RS_KEY] || {}; } catch { GS = {}; }
     await loadTeacher();
     build();
   }
@@ -69,7 +69,7 @@ export async function render(el, { id, query }) {
     const sids = students.map(s => s.student_id).filter(Boolean);
     if (!G.course_id) return;
     try {
-      const [opts, sets] = await Promise.all([getFieldOptions(), getSettings()]);
+      const [opts, sets] = await Promise.all([getFieldOptions(), getSettingsFor(G.course_id)]);
       fopts = opts; fieldNames = [sets.teacher_field1_name || 'القائمة 1', sets.teacher_field2_name || 'القائمة 2'];
       tps = await run(sb.from('teacher_periods').select('id, name, time_text, teacher_id, sort_order, teachers(full_name)').eq('course_id', G.course_id).order('sort_order'));
       for (let i = 0; i < sids.length; i += 150) pss.push(...await run(sb.from('period_students').select('*').eq('course_id', G.course_id).in('student_id', sids.slice(i, i + 150))));
@@ -259,7 +259,7 @@ export async function render(el, { id, query }) {
     }).join('');
     // قوائم الفعاليات الأخرى: الأسماء فقط بدون عنوان
     const actBoxes = A().filter(a => a.is_basic !== false && !linked.has(a.id)).map(a => outBox(`${a.emoji} ${a.label}`, list(namesOf(a), S.act_empty), 90)).join('');
-    pane().innerHTML = `<div class="muted" style="margin-bottom:.6rem">تقرير الأسبوع ${wName} — يتحدّث تلقائيًا حسب الأسبوع المختار. العناوين والإيموجي والتقارير الإضافية تُعدَّل من «الإعدادات» (للمديرة والمشرفة العامة) وتُطبَّق على كل المجموعات. (القائمة 2 وملاحظات المعلمة لا تدخل في التقرير.)</div>
+    pane().innerHTML = `<div class="muted" style="margin-bottom:.6rem">تقرير الأسبوع ${wName} — يتحدّث تلقائيًا حسب الأسبوع المختار. العناوين والإيموجي والتقارير الإضافية تُعدَّل من «الإعدادات ← دورات جديدة» (للمديرة والمشرفة العامة) وتُطبَّق على كل مجموعات الدورة. (القائمة 2 وملاحظات المعلمة لا تدخل في التقرير.)</div>
       ${outBox('📋 التقرير الأسبوعي', general, 200)}${outBox('المتميزات', excT, 110)}${outBox('رموز الدورة', symT, 150)}${extraBoxes}${actBoxes}`;
   }
 
@@ -376,9 +376,9 @@ export async function render(el, { id, query }) {
           <div class="field"><label>عدد لقاءات (أيام) كل أسبوع</label><input type="number" min="1" max="7" data-g="sessions_per_week" value="${G.sessions_per_week}" ${ro ? 'disabled' : ''}></div>
           <div class="muted" style="font-size:.85rem">كل يوم فيه «لقاء تلاوة» يتبعه «إنجاز بطاقة». اللقاء الأول لدى المعلمة = اليوم الأول، واللقاء الثاني = اليوم الثاني. أول لقاء تحضره الطالبة لا يكون له رمز، وما قبله يُسجَّل غيابًا.</div></div>
       </div>
-      <div class="alert" style="margin-top:1.2rem">📊 نصوص التقرير الأسبوعي والتقارير الإضافية واحدة لكل المجموعات، وتُعدَّل من صفحة ${isAdmin() ? '<a href="#/settings?tab=report">إعدادات الإدارة ← التقرير الأسبوعي</a>' : '«إعدادات الإدارة» لدى المشرفة العامة'}.</div>
-      <div class="card sg-legend" style="margin-top:1.2rem"><div class="card-head"><h2>⭐ الرموز والتميز والتحدي</h2>${isAdmin() ? '<a class="btn sm secondary" href="#/settings?tab=symbols">⚙️ تعديلها من الإعدادات</a>' : ''}</div>
-        <div class="muted" style="margin-bottom:.6rem">الرموز موحدة لكل المجموعات وتحددها الإدارة (المديرة والمشرفة العامة)، وهنا للاطلاع فقط.</div>
+      <div class="alert" style="margin-top:1.2rem">📊 نصوص التقرير الأسبوعي والتقارير الإضافية واحدة لكل مجموعات الدورة، وتُعدَّل من ${isAdmin() ? `<a href="#/settings?tab=report&course=${G.symbols_course_id || ''}">الإعدادات ← دورات جديدة ← التقرير الأسبوعي</a>` : '«الإعدادات» لدى المشرفة العامة'}.</div>
+      <div class="card sg-legend" style="margin-top:1.2rem"><div class="card-head"><h2>⭐ الرموز والتميز والتحدي</h2>${isAdmin() ? `<a class="btn sm secondary" href="#/settings?tab=symbols${G.own_symbols ? '&group=' + G.id : '&course=' + (G.symbols_course_id || '')}">⚙️ تعديلها من الإعدادات</a>` : ''}</div>
+        <div class="muted" style="margin-bottom:.6rem">${G.own_symbols ? 'رموز خاصة بهذه المجموعة' : G.symbols_course_id ? 'رموز خاصة بهذه الدورة، واحدة لكل مجموعاتها،' : 'الرموز موحدة لكل المجموعات'} وتحددها الإدارة (المديرة والمشرفة العامة)، وهنا للاطلاع فقط.</div>
         <div class="grid-2">
           ${[['tilawa', 'لقاء التلاوة'], ['bataqa', 'إنجاز البطاقة'], ['activity', 'الفعاليات']].map(([k, l]) => `<div><h3>${l}</h3><div class="sg-legend-list">${live().filter(x => x.kind === k).map(x => `<span class="sg-btn ${x.is_basic === false ? 'nb' : ''}" data-legend="${x.id}">${esc(x.emoji)} ${esc(x.label)}</span>`).join('') || '<span class="muted">لا توجد</span>'}</div></div>`).join('')}
           <div><h3>التميز والتحدي</h3><div class="sg-legend-list"><span class="sg-btn">${esc(G.excellence_emoji)} ${esc(G.excellence_label)}</span>${C() ? `<span class="sg-btn">${esc(C().emoji)} ${esc(C().label)}</span>` : ''}</div>
@@ -427,7 +427,7 @@ export async function render(el, { id, query }) {
       G.course_id ? run(sb.from('v_enrollments').select('*').eq('student_id', sid).eq('course_id', G.course_id)).then(r => r[0]) : null,
       G.course_id ? run(sb.from('period_students').select('*, teacher_periods(name, time_text, teacher_id, teachers(full_name))').eq('student_id', sid).eq('course_id', G.course_id)).catch(() => []) : [],
       G.course_id ? run(sb.from('evaluations').select('*').eq('student_id', sid).eq('course_id', G.course_id)).then(r => r[0]).catch(() => null) : null,
-      getFieldOptions().catch(() => []), getSettings()]);
+      getFieldOptions().catch(() => []), getSettingsFor(G.course_id)]);
     if (!st) return toast('لا يمكن عرض بيانات هذه الطالبة', 'warn');
     const f1 = sets.teacher_field1_name || 'القائمة 1', f2 = sets.teacher_field2_name || 'القائمة 2';
     const chip = oid => optionChip(fopts.find(o => o.id === oid));

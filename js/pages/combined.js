@@ -1,5 +1,5 @@
 // الصفحات المجمّعة (تحديث 031): طالبات عدة معلمات أو فترات في مكان واحد — للإدارة فقط، للاطلاع والتصنيف
-import { sb, run, rpc, fetchAll, getCourses, getFieldOptions, getSettings, getLevels, currentCourseOf, isAdmin, invalidate } from '../db.js';
+import { sb, run, rpc, fetchAll, getCourses, getFieldOptions, getSettings, getCourseSetups, settingsWith, optionsForCourse, getLevels, currentCourseOf, isAdmin, invalidate } from '../db.js';
 import { esc, options, emptyState, formModal, toast, toastError, confirmDialog, arCompare, debounce } from '../ui.js';
 import { icon } from '../icons.js';
 import { normalizeName, plainName } from '../normalize.js';
@@ -72,14 +72,15 @@ export async function mountCombinedList(box) {
 export async function render(el, { id, query = {} }) {
   if (!isAdmin()) { el.innerHTML = '<div class="alert err">هذه الصفحة للإدارة فقط</div>'; return; }
   invalidate('courses');
-  const [found, courses, allOpts, settings, levels] = await Promise.all([
-    run(sb.from('combined_pages').select('*, combined_page_items(teacher_id, period_id)').eq('id', id)), getCourses(), getFieldOptions(), getSettings(), getLevels(true)]);
+  const [found, courses, allOpts, settings0, levels, setups] = await Promise.all([
+    run(sb.from('combined_pages').select('*, combined_page_items(teacher_id, period_id)').eq('id', id)), getCourses(), getFieldOptions(), getSettings(), getLevels(true), getCourseSetups()]);
   const cp = found[0];
   if (!cp) { el.innerHTML = '<div class="alert err">الصفحة المجمّعة غير موجودة. <a href="#/teachers">العودة للمعلمات</a></div>'; return; }
   const course = courses.find(c => c.id === cp.course_id);
+  const settings = settingsWith(settings0, setups, cp.course_id), courseOpts = optionsForCourse(allOpts, setups, cp.course_id); // خيارات الدورة (تحديث 034)
   const f1 = settings.teacher_field1_name || 'القائمة 1', f2 = settings.teacher_field2_name || 'القائمة 2';
   const optOf = new Map(allOpts.map(o => [o.id, o]));
-  const opts = n => allOpts.filter(o => o.field_no === n).map(o => ({ id: o.id, name: o.label }));
+  const opts = n => courseOpts.filter(o => o.field_no === n).map(o => ({ id: o.id, name: o.label }));
 
   const itT = new Set(cp.combined_page_items.map(i => i.teacher_id).filter(Boolean)), itP = new Set(cp.combined_page_items.map(i => i.period_id).filter(Boolean));
   const [coursePeriods, enr] = await Promise.all([

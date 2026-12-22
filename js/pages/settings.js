@@ -1,21 +1,24 @@
 import { sb, run, getTags, getLevels, getNoteTypes, getReqTypes, getSettings, getCourses, getFieldOptions, invalidate, isAdmin, session } from '../db.js';
 import { esc, options, mapOptions, emptyState, formModal, toast, toastError, confirmDialog, fmtDateTime } from '../ui.js';
 import { icon, TAG_ICONS } from '../icons.js';
+import { simpleList, levelsList } from './simple-list.js';
 import { VALUE_TYPES, REQ_KINDS, ROLES, TAG_COLORS } from '../constants.js';
 
 const TABS = [['tags', 'الخانات والعلامات'], ['levels', 'المستويات'], ['notes', 'أنواع الملاحظات'], ['reqs', 'أنواع الاستحقاقات'], ['course', 'إعدادات الدورة'], ['account', 'الحساب والصلاحيات']];
 export const SETTINGS_TABS = TABS;
 // كل الإعدادات في صفحة واحدة، مقسّمة في مجموعات (تحديث 019)
 const GROUPS = [
-  { title: 'الطالبات والدورات', items: [['course', '📚', 'إعدادات الدورة'], ['levels', '📶', 'المستويات'], ['reqs', '📅', 'أنواع الاستحقاقات'], ['notes', '📝', 'أنواع الملاحظات'], ['tags', '🏷️', 'الخانات والعلامات']] },
-  { title: 'المشرفات والمعلمات', admin: true, items: [['symbols', '⭐', 'رموز المشرفات'], ['challenge', '🏆', 'التميز والتحدي'], ['report', '📊', 'التقرير الأسبوعي'], ['teacherFields', '👩‍🏫', 'قوائم المعلمات']] },
+  { title: 'الطالبات والدورات', items: [['course', '📚', 'إعدادات الدورة', 'viewer'], ['levels', '📶', 'المستويات', 'viewer'], ['reqs', '📅', 'أنواع الاستحقاقات'], ['notes', '📝', 'أنواع الملاحظات'], ['tags', '🏷️', 'الخانات والعلامات']] },
+  { title: 'المشرفات والمعلمات', admin: true, items: [['courseSetup', '🗂️', 'دورات جديدة']] },
   { title: 'الموقع والحسابات', items: [['home', '🎨', 'الصفحة الرئيسية والشعار', true], ['reactions', '💬', 'الرسائل وتفاعلات الطالبات'], ['account', '👥', 'الحساب والصلاحيات']] },
 ];
-const ADMIN_KEYS = ['home', 'report', 'symbols', 'challenge', 'teacherFields'];
+const ADMIN_KEYS = ['home', 'courseSetup'];
+const SETUP_KEYS = { course: 'course', levels: 'teacherFields', symbols: 'symbols', challenge: 'challenge', report: 'report', teacherFields: 'teacherFields' }; // قوائم داخل «دورات جديدة» (تحديث 034)
 const ADMIN_ONLY = ['reactions'];
 export async function render(el, { query }) {
   const admin = isAdmin();
-  const groups = GROUPS.filter(g => admin || !g.admin).map(g => ({ ...g, items: g.items.filter(i => admin || (!ADMIN_KEYS.includes(i[0]) && !ADMIN_ONLY.includes(i[0]))) })).filter(g => g.items.length);
+  if (admin && SETUP_KEYS[query.tab]) query = { ...query, open: SETUP_KEYS[query.tab], tab: 'courseSetup' };
+  const groups = GROUPS.filter(g => admin || !g.admin).map(g => ({ ...g, items: g.items.filter(i => admin ? i[3] !== 'viewer' : (!ADMIN_KEYS.includes(i[0]) && !ADMIN_ONLY.includes(i[0]))) })).filter(g => g.items.length);
   const all = groups.flatMap(g => g.items.map(i => i[0]));
   let tab = all.includes(query.tab) ? query.tab : all[0];
   el.innerHTML = `<div class="page-head"><div><h1>الإعدادات</h1><div class="sub">${admin ? 'كل إعدادات الموقع في مكان واحد. اختاري القسم من القائمة.' : 'عرض فقط — التعديل متاح للمديرة'}</div></div>${admin ? '<div class="actions"><a class="btn secondary" href="#/import-reports">📥 إدراج تقارير قديمة</a></div>' : ''}</div>
@@ -24,7 +27,7 @@ export async function render(el, { query }) {
       <div class="set-body"><div id="pane"></div></div>
     </div>`;
   el.querySelector('.set-menu').addEventListener('click', e => {
-    const b = e.target.closest('[data-tab]'); if (!b) return; tab = b.dataset.tab;
+    const b = e.target.closest('[data-tab]'); if (!b) return; tab = b.dataset.tab; query = {};
     el.querySelectorAll('.set-menu [data-tab]').forEach(x => x.classList.toggle('active', x === b));
     history.replaceState(null, '', '#/settings?tab=' + tab); draw();
   });
@@ -129,36 +132,10 @@ export async function render(el, { query }) {
   }
 
   // ------------------------------------------------ قوائم بسيطة (مستويات، ملاحظات، استحقاقات)
-  async function simpleList(p, { table, title, load, cacheKey, extra = null, help = '' }) {
-    invalidate(cacheKey);
-    const list = await load();
-    p.innerHTML = `<div class="card"><div class="card-head"><h2>${title}</h2>${admin ? `<button class="btn" id="add">${icon('plus')} إضافة</button>` : ''}</div>
-      ${help ? `<div class="alert">${help}</div>` : ''}
-      <div class="table-wrap"><table><thead><tr><th>الاسم</th>${extra ? `<th>${extra.label}</th>` : ''}<th class="num">الترتيب</th><th>الحالة</th>${admin ? '<th></th>' : ''}</tr></thead><tbody>
-      ${list.map(x => `<tr data-id="${x.id}"><td><b>${esc(x.name)}</b></td>${extra ? `<td>${esc(extra.show(x))}</td>` : ''}<td class="num">${x.sort_order}</td>
-        <td>${x.is_active ? '<span class="badge ok">مفعّل</span>' : '<span class="badge grey">موقوف</span>'}</td>
-        ${admin ? `<td><button class="btn sm ghost" data-edit>${icon('edit')}</button><button class="btn sm ghost" data-toggle>${x.is_active ? 'إيقاف' : 'تفعيل'}</button></td>` : ''}</tr>`).join('')}</tbody></table></div></div>`;
-    const form = x => formModal({
-      title: x ? `تعديل: ${x.name}` : 'إضافة', fields: `<div class="field"><label>الاسم *</label><input name="name" required maxlength="80" value="${esc(x?.name)}"></div>
-        ${extra ? `<div class="field"><label>${extra.label}</label>${extra.input(x)}</div>` : ''}
-        <div class="field"><label>الترتيب</label><input type="number" name="sort_order" value="${x?.sort_order ?? list.length + 1}"></div>`,
-      onSubmit: async d => {
-        const payload = { name: d.name.trim(), sort_order: +d.sort_order || 0, ...(extra ? extra.read(d) : {}) };
-        if (x) await run(sb.from(table).update(payload).eq('id', x.id)); else await run(sb.from(table).insert(payload));
-        invalidate(cacheKey); toast('تم الحفظ'); draw();
-      },
-    });
-    p.querySelector('#add')?.addEventListener('click', () => form(null));
-    p.querySelector('tbody').addEventListener('click', async e => {
-      const tr = e.target.closest('tr[data-id]'); if (!tr) return; const x = list.find(i => i.id === tr.dataset.id);
-      if (e.target.closest('[data-edit]')) form(x);
-      if (e.target.closest('[data-toggle]')) { try { await run(sb.from(table).update({ is_active: !x.is_active }).eq('id', x.id)); invalidate(cacheKey); toast('تم التحديث'); draw(); } catch (err) { toastError(err); } }
-    });
-  }
-  const levels = p => simpleList(p, { table: 'levels', title: 'المستويات', cacheKey: 'levels', load: () => getLevels(true),
-    help: 'الترتيب يحدد اتجاه الانتقال: الانتقال إلى مستوى ترتيبه أعلى يُحتسب «للأعلى». المستويات الموقوفة تبقى في السجلات التاريخية ولا تظهر في الاختيارات الجديدة.' });
-  const notes = p => simpleList(p, { table: 'note_types', title: 'أنواع الملاحظات', cacheKey: 'note_types', load: getNoteTypes });
-  const reqs = p => simpleList(p, { table: 'requirement_types', title: 'أنواع الاستحقاقات الأسبوعية', cacheKey: 'req_types', load: getReqTypes,
+  const simple = (p, o) => simpleList(p, { admin, draw, ...o });
+  const levels = p => levelsList(p, { admin, draw });
+  const notes = p => simple(p, { table: 'note_types', title: 'أنواع الملاحظات', cacheKey: 'note_types', load: getNoteTypes });
+  const reqs = p => simple(p, { table: 'requirement_types', title: 'أنواع الاستحقاقات الأسبوعية', cacheKey: 'req_types', load: getReqTypes,
     help: 'تُستخدم هذه الأنواع عند إنشاء دورة جديدة لتوليد استحقاقات كل أسبوع (الافتراضي: لقاءا تلاوة وبطاقتا إنجاز = 20 استحقاقًا في 5 أسابيع). تعديلها لا يغيّر الدورات السابقة؛ ويمكن توليد الناقص لدورة من صفحتها.',
     extra: { label: 'النوع', show: x => REQ_KINDS[x.kind], input: x => `<select name="kind">${mapOptions(REQ_KINDS, x?.kind || 'meeting')}</select>`, read: d => ({ kind: d.kind }) } });
 

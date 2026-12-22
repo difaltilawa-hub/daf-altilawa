@@ -1,6 +1,6 @@
 // تحديث 032: مجموعة «حصر متكررات الغياب» — سطران لكل طالبة (التلاوة والإنجاز)، والأسابيع مفصولة بـ |
 // لا يُسجَّل هنا شيء: الغيابات تُقرأ من مجموعات المشرفات وتقييم المعلمات في نفس الدورة.
-import { sb, run, rpc, canEdit, isSupervisor, getCourses, getSettings } from '../db.js';
+import { sb, run, rpc, canEdit, isSupervisor, getCourses, getSettingsFor } from '../db.js';
 import { RS_KEY, rsMerge } from '../supreport.js';
 import { avatarHtml } from '../imagepick.js';
 import { esc, toast, toastError, arCompare, emptyState, participationBadge } from '../ui.js';
@@ -16,7 +16,7 @@ export async function render(root, G) {
   let list = [], byId = new Map(), course = null, follow = '▫️', week = null, q = '';
 
   async function load() {
-    const [rows, courses, sets] = await Promise.all([rpc('sup_absence_data', { p_group: G.id }), getCourses().catch(() => []), getSettings().catch(() => ({}))]);
+    const [rows, courses, sets] = await Promise.all([rpc('sup_absence_data', { p_group: G.id }), getCourses().catch(() => []), getSettingsFor(G.course_id).catch(() => ({}))]);
     course = courses.find(c => c.id === G.course_id) || null;
     follow = rsMerge(sets[RS_KEY]).followup;
     list = rows.map(r => ({ id: r.student_id, name: plainName(r.full_name), part: r.participation_status, cells: new Map(r.cells.map(c => [`${c.w}|${c.d}|${c.k}`, c])) }))

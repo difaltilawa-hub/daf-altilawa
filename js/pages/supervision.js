@@ -1,5 +1,5 @@
 // قسم المشرفات: قائمة المجموعات، وإنشاؤها وربطها بالدورة والمشرفات
-import { sb, run, rpc, canEdit, isAdmin, isSupervisor, getCourses } from '../db.js';
+import { sb, run, rpc, canEdit, isAdmin, isSupervisor, getCourses, invalidate } from '../db.js';
 import { esc, emptyState, formModal, toast, toastError, confirmDialog, options } from '../ui.js';
 import { icon } from '../icons.js';
 import { avatarHtml } from '../imagepick.js';
@@ -11,6 +11,7 @@ async function supervisorsList() {
 }
 
 export async function openGroupForm(g, groups, onSaved) {
+  invalidate('courses');
   const [courses, sups, members] = await Promise.all([getCourses(), supervisorsList(),
     g ? run(sb.from('sup_members').select('user_id').eq('group_id', g.id)) : []]);
   const mine = new Set(members.map(m => m.user_id));
@@ -30,6 +31,8 @@ export async function openGroupForm(g, groups, onSaved) {
       ${!g && others.length ? `<div class="field" data-copyfrom><label>نسخ الإعدادات (عدد الأسابيع واللقاءات وقالب التقرير اليومي) من مجموعة سابقة (اختياري)</label><select name="copy_from">${options(others, '', { empty: '— لا —' })}</select></div>` : ''}
       <div class="field"><label>ملاحظات</label><textarea name="notes" maxlength="1000">${esc(g?.notes)}</textarea></div>`,
     onOpen: form => {
+      // عدد أسابيع المجموعة الجديدة = أسابيع الدورة المختارة (تحديث 034)
+      if (!g) form.course_id.addEventListener('change', () => { const c = courses.find(x => x.id === form.course_id.value); if (c?.weeks_count) form.total_weeks.value = c.weeks_count; });
       const cb = form.querySelector('[name=is_absence]'); if (!cb) return;
       cb.addEventListener('change', () => {
         const cf = form.querySelector('[data-copyfrom]'); if (cf) cf.hidden = cb.checked;
@@ -75,7 +78,7 @@ export async function render(el) {
       return;
     }
     el.innerHTML = `<div class="page-head"><div><h1>المشرفات والمتابعة</h1><div class="sub">لكل مشرفة مجموعة فيها طالباتها ومتابعتهن اليومية بالرموز والتقارير. المشرفة ترى مجموعاتها وطالباتها، وصفحات المعلمات للاطلاع فقط. المشرفة العامة لها كل الصلاحيات.</div></div>
-        <div class="actions">${isAdmin() ? '<a class="btn secondary" href="#/settings?tab=symbols">⚙️ الإعدادات (الرموز والتقرير)</a>' : ''}${canEdit() ? `<button class="btn" id="add">${icon('plus')} إضافة مجموعة</button>` : ''}</div></div>
+        <div class="actions">${isAdmin() ? '<a class="btn secondary" href="#/settings?tab=courseSetup">⚙️ الإعدادات (الرموز والتقرير)</a>' : ''}${canEdit() ? `<button class="btn" id="add">${icon('plus')} إضافة مجموعة</button>` : ''}</div></div>
       <div class="card"><div class="table-wrap"><table>
         <thead><tr><th>المجموعة</th><th>الدورة</th><th>المشرفات</th><th class="num">الطالبات</th><th class="num">الأسابيع × اللقاءات</th><th>الحالة</th><th></th></tr></thead>
         <tbody>${groups.length ? groups.map(g => `<tr data-id="${g.id}" ${g.is_active ? '' : 'style="opacity:.6"'}>
