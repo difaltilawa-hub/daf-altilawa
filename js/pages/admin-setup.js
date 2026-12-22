@@ -111,7 +111,7 @@ export async function adminPane(el, tabKey, query = {}) {
   async function symbols(p) {
     invalidate('field_options');
     // الهدف: الرموز الموحدة، أو مجموعة لها رموز خاصة (دورة بعينها)
-    const groups = await run(sb.from('sup_groups').select('id, name, course_id, own_symbols, courses(name)').order('created_at')).catch(() => []);
+    const groups = await (await run(sb.from('sup_groups').select('*, courses(name)').order('created_at')).catch(() => [])).filter(g => g.kind !== 'absence');
     const tgt = groups.some(g => g.id === symTarget && g.own_symbols) ? symTarget : '';
     const TB = tgt ? 'sup_symbols' : 'sup_master_symbols';
     const q0 = sb.from(TB).select('*'); if (tgt) q0.eq('group_id', tgt);
@@ -199,7 +199,7 @@ export async function adminPane(el, tabKey, query = {}) {
     invalidate('settings');
     const [sets, ch, groups] = await Promise.all([getSettings(),
       run(sb.from('sup_master_symbols').select('*').eq('kind', 'challenge').order('sort_order')),
-      run(sb.from('sup_groups').select('id, name, total_weeks, sessions_per_week, challenge_enabled, challenge_day, challenge_weeks, excellence_emoji, excellence_label').order('created_at'))]);
+      run(sb.from('sup_groups').select('*').order('created_at')).then(r => r.filter(g => g.kind !== 'absence'))]);
     const exc = sets.sup_excellence || { emoji: groups[0]?.excellence_emoji || '⭐', label: groups[0]?.excellence_label || 'طالبة متميزة' };
     const C = ch[0];
     const d = fresh(p);

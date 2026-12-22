@@ -45,7 +45,7 @@ export function parseReport(text) {
 export async function render(el, { query }) {
   if (!isAdmin()) { el.innerHTML = '<div class="alert err">هذه الصفحة للمديرة والمشرفة العامة فقط.</div>'; return; }
   const courses = await getCourses();
-  const groups = await run(sb.from('sup_groups').select('*').order('created_at'));
+  const groups = (await run(sb.from('sup_groups').select('*').order('created_at'))).filter(g => g.kind !== 'absence');
   const st = { course: query.course || '', group: query.group || '', week: 1, text: '', parsed: null };
   let G = null, syms = [], supSt = [], roster = [], layout = null, picks = new Map();
 

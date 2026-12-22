@@ -527,6 +527,9 @@ export async function render(el, { id, query }) {
     } catch (err) { toastError(err); }
   });
 
+  // مجموعة «حصر متكررات الغياب» لها صفحة مستقلة (تحديث 032)
+  const own = (await run(sb.from('sup_groups').select('*').eq('id', id)))[0];
+  if (own?.kind === 'absence') { const box = document.createElement('div'); root.replaceWith(box); return (await import('./absgroup.js')).render(box, own); }
   await load();
   draw();
 }

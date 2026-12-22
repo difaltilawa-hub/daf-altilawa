@@ -617,3 +617,15 @@ button.badge { border: 0; font: inherit; }
 .cb-line + .cb-line { border-top: 1px dashed var(--rose-200); }
 .cb-when { display: inline-block; min-width: 148px; font-size: .8rem; color: var(--grey-pink); }
 .tp-table td.cb-hit { background: #fff6dc; }
+
+/* تحديث 032: حصر الغياب */
+[data-copyfrom][hidden], .al-list label[hidden] { display: none; }
+.al-grid { display: grid; grid-template-columns: minmax(260px, 1fr) minmax(0, 1.5fr); gap: 1.2rem; align-items: start; }
+.al-week { display: flex; align-items: center; gap: .4rem; font-weight: 500; white-space: nowrap; }
+.al-week select { width: auto; }
+.al-quick { display: flex; flex-wrap: wrap; gap: .4rem; margin: .6rem 0; }
+.al-list { max-height: 420px; overflow: auto; margin-top: .5rem; display: flex; flex-direction: column; }
+.al-list label { display: flex; align-items: center; gap: .5rem; padding: .4rem .2rem; border-bottom: 1px solid rgba(181, 87, 122, .12); font-weight: 500; cursor: pointer; }
+@media (max-width: 800px) { .al-grid { grid-template-columns: minmax(0, 1fr); } }
+.al-kind { display: flex; gap: .6rem; align-items: flex-start; padding: .7rem .9rem; margin-bottom: 1rem; border: 1px dashed #d4889f; border-radius: 12px; cursor: pointer; font-weight: 500; }
+.al-kind small { display: block; color: #8f7c84; font-weight: 400; }
