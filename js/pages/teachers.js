@@ -2,6 +2,7 @@ import { sb, run, canEdit, isAdmin } from '../db.js';
 import { esc, emptyState, formModal, toast, toastError, confirmDialog, arCompare } from '../ui.js';
 import { icon } from '../icons.js';
 import { avatarHtml } from '../imagepick.js';
+import { mountCombinedList } from './combined.js';
 
 export function openTeacherForm(t, onSaved) {
   const v = t || {};
@@ -36,6 +37,7 @@ export async function render(el) {
     el.innerHTML = `
       <div class="page-head"><div><h1>المعلمات</h1><div class="sub">لكل معلمة صفحة خاصة فيها فتراتها وطالبات كل فترة في كل دورة</div></div>
         <div class="actions">${canEdit() ? `<button class="btn" id="add">${icon('plus')} إضافة معلمة</button>` : ''}</div></div>
+      ${isAdmin() ? '<div id="combined-box"></div>' : ''}
       <div class="card"><div class="table-wrap"><table>
         <thead><tr><th>المعلمة</th><th>رقم التواصل</th><th class="num">الفترات</th><th class="num">الطالبات (كل الدورات)</th><th>الحالة</th><th></th></tr></thead>
         <tbody>${list.length ? list.map(t => {
@@ -50,6 +52,7 @@ export async function render(el) {
               ${isAdmin() && !periods.length ? `<button class="btn sm danger" data-del title="حذف">${icon('trash')}</button>` : ''}</td></tr>`;
         }).join('') : `<tr><td colspan="6">${emptyState('لا توجد معلمات بعد. أضيفي المعلمة الأولى.', 'user')}</td></tr>`}</tbody>
       </table></div></div>`;
+    if (isAdmin()) mountCombinedList(el.querySelector('#combined-box'));
     el.querySelector('#add')?.addEventListener('click', () => openTeacherForm(null, refresh));
     el.querySelector('tbody').addEventListener('click', async e => {
       const tr = e.target.closest('tr[data-id]'); if (!tr) return;

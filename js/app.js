@@ -17,6 +17,7 @@ const routes = {
   actions: () => import('./pages/actions.js'),
   teachers: () => import('./pages/teachers.js'),
   teacher: () => import('./pages/teacher.js'),
+  combined: () => import('./pages/combined.js'),
   supervision: () => import('./pages/supervision.js'),
   sgroup: () => import('./pages/sgroup.js'),
   'admin-setup': () => import('./pages/admin-setup.js'),
@@ -226,7 +227,7 @@ async function route() {
   const view = $('#view'); if (!view) return;
   document.querySelectorAll('#nav a').forEach(a => {
     const p = a.dataset.page;
-    a.classList.toggle('active', p === page || (p === 'students' && page === 'student') || (p === 'courses' && page === 'course') || (p === 'teachers' && page === 'teacher') || (p.startsWith('teacher/') && page === 'teacher') || (p === 'supervision' && page === 'sgroup') || (p === 'settings' && ['admin-setup', 'import-reports', 'report-settings'].includes(page)) || (p === 'courses' && page === 'import'));
+    a.classList.toggle('active', p === page || (p === 'students' && page === 'student') || (p === 'courses' && page === 'course') || (p === 'teachers' && ['teacher', 'combined'].includes(page)) || (p.startsWith('teacher/') && page === 'teacher') || (p === 'supervision' && page === 'sgroup') || (p === 'settings' && ['admin-setup', 'import-reports', 'report-settings'].includes(page)) || (p === 'courses' && page === 'import'));
   });
   view.innerHTML = loader();
   const token = ++navToken;
