@@ -1,8 +1,8 @@
 import { sb, run, canEdit, isAdmin, getCourses, invalidate } from '../db.js';
 import { esc, options, emptyState, formModal, toast, toastError, confirmDialog, arCompare } from '../ui.js';
 import { icon } from '../icons.js';
-import { avatarHtml } from '../imagepick.js';
-import { mountCombinedList } from './combined.js';
+import { loadCombined, combinedHtml, bindCombined } from './combined.js';
+import { loadCourseIcons, courseIconHtml, bindCourseIcons } from '../courseicons.js';
 import { groupByCourse, coursesHtml, bindCourses, periodCount, periodOrder, studentsText, periodsText, teachersText } from '../bycourse.js';
 
 /** courseId = الدورة المحددة تلقائيًا للمعلمة الجديدة */
@@ -53,8 +53,9 @@ export const newPeriodHref = (teacherId, courseId) => `#/teacher/${teacherId}?co
 
 export async function render(el) {
   invalidate('courses');
-  let linked = new Map();
+  let linked = new Map(), icons, combined;
   const load = async () => {
+    [icons, combined] = await Promise.all([loadCourseIcons(), loadCombined()]);
     if (isAdmin()) linked = new Map((await run(sb.from('profiles').select('teacher_id, email, is_active').not('teacher_id', 'is', null)).catch(() => [])).map(p => [p.teacher_id, p]));
     return (await run(sb.from('teachers').select('*, teacher_periods(id, name, time_text, sort_order, course_id, period_students(count))'))).sort((a, b) => arCompare(a.full_name, b.full_name));
   };
@@ -65,7 +66,7 @@ export async function render(el) {
     const ps = periodsIn(t, course), href = `#/teacher/${t.id}${course ? '?course=' + course.id : ''}`;
     const account = !isAdmin() ? '' : linked.has(t.id) ? '<span class="badge ok" title="حساب المعلمة مربوط">🔗 مربوط بحسابها</span>' : t.email ? '<span class="badge warn" title="لم تسجّل بهذا الإيميل بعد">⏳ لم تسجّل بعد</span>' : '<span class="badge grey">بدون إيميل</span>';
     return `<div class="bc-card ${t.is_active ? '' : 'off'}" data-id="${t.id}">
-      <div class="bc-top">${avatarHtml(t.avatar, t.full_name, 38)}<div><b>${esc(t.full_name)}</b>${course ? `<small>${studentsText(sum(ps))} في هذه الدورة</small>` : ''}</div>
+      <div class="bc-top">${courseIconHtml(icons, { kind: 'teacher', ref: t.id, course, name: t.full_name, avatar: t.avatar }, 38)}<div><b>${esc(t.full_name)}</b>${course ? `<small>${studentsText(sum(ps))} في هذه الدورة</small>` : ''}</div>
         ${canEdit() ? `<button class="btn sm ghost" data-edit title="تعديل" aria-label="تعديل ${esc(t.full_name)}">${icon('edit')}</button>` : ''}</div>
       ${account || !t.is_active ? `<div>${account}${t.is_active ? '' : ' <span class="badge grey">موقوفة</span>'}</div>` : ''}
       ${t.phone || (isAdmin() && t.email) ? `<div class="bc-meta">${[t.phone, isAdmin() && t.email].filter(Boolean).map(x => `<bdi dir="ltr">${esc(x)}</bdi>`).join(' · ')}</div>` : ''}
@@ -78,7 +79,7 @@ export async function render(el) {
   };
   const draw = () => {
     // دورات المعلمة: كل دورة لها فيها فترات، ودورتها المختارة. والدورات غير المنتهية تظهر حتى لو كانت فارغة
-    const groups = groupByCourse(courses, list, t => [...(t.teacher_periods || []).map(p => p.course_id), t.course_id].filter(Boolean), c => canEdit() && c.status !== 'finished');
+    const groups = groupByCourse(courses, list, t => [...(t.teacher_periods || []).map(p => p.course_id), t.course_id].filter(Boolean), c => (canEdit() && c.status !== 'finished') || combined.list.some(cp => cp.course_id === c.id));
     el.innerHTML = `
       <div class="page-head"><div><h1>المعلمات</h1><div class="sub">معلمات كل دورة وفتراتهن، الدورة الأحدث أولًا</div></div></div>
       <div id="by-course">${groups.length ? coursesHtml('teachers', groups, {
@@ -86,12 +87,14 @@ export async function render(el) {
           return !g.items.length ? 'لا توجد معلمات بعد' : teachersText(g.items.length) + (g.course ? ` · ${periodsText(n)} · ${studentsText(s)}` : ''); },
         body: g => `${g.course ? `<div class="bc-bar"><span class="muted">معلمات هذه الدورة وفتراتهن</span>${canEdit() ? `<button class="btn" data-add="${g.course.id}">${icon('plus')} إضافة معلمة أو فترة لهذه الدورة</button>` : ''}</div>`
           : '<div class="muted" style="margin-bottom:.8rem">اختاري لهن الدورة من زر التعديل.</div>'}
-          ${g.items.length ? `<div class="bc-grid">${g.items.map(t => cardHtml(t, g.course)).join('')}</div>` : '<div class="bc-none">ما أضفتِ معلمات لهذه الدورة بعد</div>'}`,
+          ${g.items.length ? `<div class="bc-grid">${g.items.map(t => cardHtml(t, g.course)).join('')}</div>` : '<div class="bc-none">ما أضفتِ معلمات لهذه الدورة بعد</div>'}
+          ${g.course && (g.items.some(t => periodsIn(t, g.course).length) || combined.list.some(cp => cp.course_id === g.course.id)) ? combinedHtml(combined, g.course.id) : ''}`,
       }) : `<div class="card">${emptyState(courses.length ? 'لا توجد معلمات بعد. أضيفيهن من صفحة الدورة.' : 'أنشئي دورة أولًا، ثم أضيفي معلماتها.', 'user')}</div>`}</div>
-      ${isAdmin() ? '<div id="combined-box"></div>' : ''}`;
-    if (isAdmin()) mountCombinedList(el.querySelector('#combined-box'));
+      ${combined.warn ? `<div class="alert warn">${combined.warn}</div>` : ''}`;
     const box = el.querySelector('#by-course');
     bindCourses(box, 'teachers');
+    bindCombined(box);
+    bindCourseIcons(box, () => icons, refresh);
     box.addEventListener('click', async e => {
       const add = e.target.closest('[data-add]');
       const t = list.find(x => x.id === e.target.closest('[data-id]')?.dataset.id);

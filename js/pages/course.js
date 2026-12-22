@@ -9,28 +9,34 @@ import { exportXlsx } from '../xlsx.js';
 import { prevReachedMap, prevReachedHtml } from '../reached.js';
 import { avatarHtml } from '../imagepick.js';
 import { openAddToCourse } from './teachers.js';
-import { loadGroups, openGroupForm } from './supervision.js';
+import { loadGroups, openGroupForm, loadMembers, membersHtml } from './supervision.js';
+import { loadCombined, combinedHtml, bindCombined } from './combined.js';
+import { loadCourseIcons, courseIconHtml, bindCourseIcons } from '../courseicons.js';
 import { periodCount, periodOrder, studentsText } from '../bycourse.js';
 
 /** معلمات الدورة ومجموعات مشرفاتها داخل صفحة الدورة (تحديث 037) */
 function mountStaff(box, course) {
-  const row = (av, name, small, href, label, off) => `<div class="bc-row" ${off ? 'style="opacity:.6"' : ''}>${av}<div><b>${esc(name)}</b><small>${esc(small)}</small></div><a class="btn sm ghost" href="${href}">${label}</a></div>`;
+  const row = (av, name, small, href, label, off, extra = '') => `<div class="bc-row" ${off ? 'style="opacity:.6"' : ''}>${av}<div><b>${esc(name)}</b><small>${esc(small)}</small>${extra}</div><a class="btn sm ghost" href="${href}">${label}</a></div>`;
   const cardHtml = (ic, title, add, rows, none) => `<div class="card-head"><h3>${icon(ic)} ${title}</h3>${canEdit() ? `<button class="btn sm" data-add>${icon('plus')} ${add}</button>` : ''}</div>${rows.length ? rows.join('') : `<div class="bc-none">${none}</div>`}`;
   box.innerHTML = '<div class="card" id="c-teachers"><div class="loader"></div></div><div class="card" id="c-groups"><div class="loader"></div></div>';
   // فشل أحد القسمين لا يوقف صفحة الدورة
   const part = (sel, load) => { const c = box.querySelector(sel);
+    bindCourseIcons(c, () => c.icons, () => draw());
     const draw = async () => { try { await load(c, draw); } catch (err) { c.innerHTML = `<div class="alert err" style="margin:0">${esc(err.message)}</div>`; } };
     draw(); };
+  bindCombined(box.querySelector('#c-teachers'));
   part('#c-teachers', async (c, draw) => {
-    const all = await run(sb.from('teachers').select('*, teacher_periods(id, name, sort_order, course_id, period_students(count))'));
+    const [combined, all, icons] = await Promise.all([loadCombined(course.id), run(sb.from('teachers').select('*, teacher_periods(id, name, sort_order, course_id, period_students(count))')), loadCourseIcons({ course_id: course.id })]);
+    c.icons = icons;
     const list = all.map(t => ({ ...t, ps: t.teacher_periods.filter(p => p.course_id === course.id).sort(periodOrder) })).filter(t => t.ps.length || t.course_id === course.id).sort((a, b) => arCompare(a.full_name, b.full_name));
-    c.innerHTML = cardHtml('user', 'المعلمات', 'إضافة معلمة أو فترة', list.map(t => row(avatarHtml(t.avatar, t.full_name, 34), t.full_name, t.ps.map(p => `${p.name} (${periodCount(p)})`).join('، ') || 'لا توجد فترات بعد', `#/teacher/${t.id}?course=${course.id}`, 'صفحتها', !t.is_active)), 'ما أضفتِ معلمات لهذه الدورة بعد');
+    c.innerHTML = cardHtml('user', 'المعلمات', 'إضافة معلمة أو فترة', list.map(t => row(courseIconHtml(icons, { kind: 'teacher', ref: t.id, course, name: t.full_name, avatar: t.avatar }, 34), t.full_name, t.ps.map(p => `${p.name} (${periodCount(p)})`).join('، ') || 'لا توجد فترات بعد', `#/teacher/${t.id}?course=${course.id}`, 'صفحتها', !t.is_active)), 'ما أضفتِ معلمات لهذه الدورة بعد') + (list.some(t => t.ps.length) || combined.list.length ? combinedHtml(combined, course.id) : '');
     c.querySelector('[data-add]')?.addEventListener('click', () => openAddToCourse(course, draw).catch(toastError));
   });
   part('#c-groups', async (c, draw) => {
-    const groups = await loadGroups(), abs = g => g.kind === 'absence';
+    const [groups, icons, members] = await Promise.all([loadGroups(), loadCourseIcons({ course_id: course.id }), loadMembers()]), abs = g => g.kind === 'absence';
+    c.icons = icons;
     const list = groups.filter(g => g.course_id === course.id).sort((a, b) => abs(a) - abs(b));
-    c.innerHTML = cardHtml('flower', 'مجموعات المشرفات', 'إضافة مجموعة', list.map(g => row(avatarHtml(g.icon || (abs(g) ? '🗂️' : '🌸'), g.name, 34), g.name, (abs(g) ? 'يتجمّع تلقائيًا' : studentsText(g.students_count)) + (g.is_active ? '' : ' · مؤرشفة'), `#/sgroup/${g.id}`, abs(g) ? 'فتح الحصر' : 'فتح المتابعة', !g.is_active)), 'ما أضفتِ مجموعات لهذه الدورة بعد');
+    c.innerHTML = cardHtml('flower', 'مجموعات المشرفات', 'إضافة مجموعة', list.map(g => row(avatarHtml(g.icon || (abs(g) ? '🗂️' : '🌸'), g.name, 34), g.name, (abs(g) ? 'يتجمّع تلقائيًا' : studentsText(g.students_count)) + (g.is_active ? '' : ' · مؤرشفة'), `#/sgroup/${g.id}`, abs(g) ? 'فتح الحصر' : 'فتح المتابعة', !g.is_active, membersHtml(g, members, icons, course))), 'ما أضفتِ مجموعات لهذه الدورة بعد');
     c.querySelector('[data-add]')?.addEventListener('click', () => openGroupForm(null, groups, draw, course.id).catch(toastError));
   });
 }

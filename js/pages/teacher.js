@@ -9,6 +9,7 @@ import { normalizeName, parseNameList, matchEntries, plainName } from '../normal
 import { exportXlsx } from '../xlsx.js';
 import { openTeacherForm } from './teachers.js';
 import { avatarHtml, iconPicker } from '../imagepick.js';
+import { loadCourseIcons, courseIconHtml, bindCourseIcons } from '../courseicons.js';
 import { groupByCourse, coursesHtml, bindCourses, periodCount, periodOrder, studentsText, periodsText } from '../bycourse.js';
 
 /** مستويات علامة النسخ: من الإعدادات، وإن لم تُحدَّد فالمستوى الذي في اسمه «الثاني» */
@@ -41,13 +42,14 @@ async function homeCourse(teacher, courses) {
 
 /** حساب المعلمة: دوراتها وتحت كل دورة فتراتها، والفترة تفتح جدول طالباتها (تحديث 037) */
 async function renderMyCourses(el, id) {
-  const [tRows, courses, periods] = await Promise.all([run(sb.from('teachers').select('*').eq('id', id)), getCourses(),
+  const [icons, tRows, courses, periods] = await Promise.all([loadCourseIcons({ teacher_id: id }), run(sb.from('teachers').select('*').eq('id', id)), getCourses(),
     run(sb.from('teacher_periods').select('id, name, time_text, sort_order, course_id, period_students(count)').eq('teacher_id', id))]);
   const teacher = tRows[0];
   if (!teacher) { el.innerHTML = '<div class="alert err">المعلمة غير موجودة</div>'; return; }
   const groups = groupByCourse(courses, [...periods].sort(periodOrder), p => [p.course_id]);
   el.innerHTML = `<div class="page-head"><div><h1>${avatarHtml(teacher.avatar, teacher.full_name, 44)} ${esc(teacher.full_name)}</h1><div class="sub">دوراتي — اختاري الفترة لفتح طالباتك</div></div></div>
     <div id="by-course">${groups.length ? coursesHtml('mine', groups, {
+      mark: g => { const ic = g.course && icons.get('teacher', g.course.id, id); return ic ? `<span class="ci-course">${avatarHtml(ic, teacher.full_name, 28)}</span>` : ''; },
       sub: g => `${periodsText(g.items.length)} · ${studentsText(g.items.reduce((a, p) => a + periodCount(p), 0))}`,
       body: g => `<div class="bc-grid">${g.items.map(p => `<a class="bc-card" href="#/teacher/${id}?course=${p.course_id}&period=${p.id}"><div class="bc-top">${avatarHtml('🕊️', p.name, 36)}<div><b>${esc(p.name)}</b><small>${p.time_text ? esc(p.time_text) + ' · ' : ''}${studentsText(periodCount(p))}</small></div><span class="btn sm secondary">فتح</span></div></a>`).join('')}</div>`,
     }) : `<div class="card">${emptyState('لم تُضَف لك فترات بعد. تواصلي مع المديرة.', 'user')}</div>`}</div>`;
@@ -173,7 +175,7 @@ export async function render(el, { id, query }) {
   const refresh = async () => { await load(); drawPeriods(); drawTable(); };
 
   el.innerHTML = `
-    <div class="page-head"><div><h1>${canEdit() ? `<button class="av-btn" id="t-av" title="تغيير صورة المعلمة" style="background:none;border:0;padding:0;cursor:pointer">${avatarHtml(teacher.avatar, teacher.full_name, 44)}</button>` : avatarHtml(teacher.avatar, teacher.full_name, 44)} ${esc(teacher.full_name)} ${teacher.is_active ? '' : '<span class="badge grey">موقوفة</span>'}</h1>
+    <div class="page-head"><div><h1>${canEdit() ? `<button class="av-btn" id="t-av" title="تغيير صورة المعلمة" style="background:none;border:0;padding:0;cursor:pointer">${avatarHtml(teacher.avatar, teacher.full_name, 44)}</button>` : avatarHtml(teacher.avatar, teacher.full_name, 44)} ${esc(teacher.full_name)} ${teacher.is_active ? '' : '<span class="badge grey">موقوفة</span>'}<span class="ci-course" id="t-ci"></span></h1>
       <div class="sub">صفحة المعلمة — اختاري الدورة ثم الفترة لعرض طالباتها</div></div>
       <div class="actions">${isTeacher() ? `<a class="btn ghost" href="#/teacher/${id}">${icon('arrowRight')} دوراتي</a>` : ''}<select id="course" style="width:auto">${options([...courses].reverse(), course.id)}</select>
         ${ro ? '' : `<button class="btn" id="add-p">${icon('plus')} إضافة فترة</button><button class="btn ghost" id="edit-t">${icon('edit')} بيانات المعلمة</button>`}
@@ -191,6 +193,16 @@ export async function render(el, { id, query }) {
       <div id="table"></div>
     </div>`;
   drawPeriods(); drawTable();
+  // أيقونة المعلمة في هذه الدورة، بجانب الاسم ومنفصلة عن صورتها الشخصية (تحديث 038)
+  let icons;
+  const ciBox = el.querySelector('#t-ci');
+  const drawIcon = async () => {
+    icons = await loadCourseIcons({ teacher_id: id, course_id: course.id });
+    const has = icons.get('teacher', course.id, id), show = has || (icons.on && isAdmin());
+    ciBox.innerHTML = show ? courseIconHtml(icons, { kind: 'teacher', ref: id, course, name: teacher.full_name, avatar: has ? null : '➕' }, 32) : '';
+  };
+  bindCourseIcons(ciBox, () => icons, drawIcon);
+  drawIcon().catch(() => {});
 
   // نهاية الدورة: قائمة الطالبات وبجانب كل اسم أين وصلت (تحديث 015)
   el.querySelector('#reached')?.addEventListener('click', () => {

@@ -602,7 +602,6 @@ button.badge { border: 0; font: inherit; }
 @media print { .tp-copy:not(.on) { display: none; } }
 
 /* الصفحات المجمّعة (تحديث 031) */
-#combined-box:not(:empty) { margin-bottom: 1rem; }
 .cb-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: .7rem; }
 .cb-item { display: flex; flex-direction: column; gap: .15rem; padding: .7rem .9rem; border: 1.5px solid var(--rose-200); border-radius: 12px; background: #fff; color: inherit; text-decoration: none; }
 .cb-item:hover { background: #fff5f8; }
@@ -703,3 +702,18 @@ a.bc-per:hover { background: var(--rose-100); text-decoration: none; }
 @media (max-width: 800px) { .bc-two { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 600px) { .bc > summary { padding: .8rem; } .bc-in { padding: .8rem .7rem; } .bc-bar .btn { width: 100%; } }
 @media print { .bc-per { border: 1px solid var(--grey-pink-light); } }
+
+/* أيقونة المعلمة والمشرفة في الدورة (تحديث 038) */
+.ci-btn { position: relative; display: inline-flex; padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; border-radius: 999px; }
+.ci-btn::after { content: "✎"; position: absolute; bottom: -3px; inset-inline-start: -3px; width: 16px; height: 16px; border-radius: 50%; background: var(--rose-600); color: #fff; font-size: 10px; line-height: 16px; text-align: center; }
+.ci-btn:focus-visible { outline: 3px solid var(--rose-200); outline-offset: 2px; }
+.ci-list { display: flex; flex-wrap: wrap; gap: .4rem; }
+.ci-who { display: inline-flex; align-items: center; gap: .4rem; padding: .15rem .3rem .15rem .7rem; border: 1px solid var(--rose-200); border-radius: 999px; background: #fff; font-size: .85rem; font-weight: 600; color: var(--rose-700); }
+button.ci-who:hover { background: var(--rose-50); }
+.ci-course { display: inline-flex; vertical-align: middle; margin-inline-start: .4rem; }
+.bc-cb { margin-top: 1.1rem; padding-top: 1rem; border-top: 1px dashed var(--rose-200); }
+.bc-cb .bc-bar { margin-bottom: .6rem; }
+.bc-cb .bc-bar b { color: var(--rose-800); }
+.bc-img { display: inline-grid; place-items: center; width: 46px; height: 26px; margin-inline-end: .5rem; border-radius: 7px; overflow: hidden; background: var(--rose-100); font-size: .95rem; line-height: 1; vertical-align: middle; }
+.bc-img img { width: 100%; height: 100%; object-fit: cover; display: block; }
+@media print { .ci-btn::after { display: none; } }

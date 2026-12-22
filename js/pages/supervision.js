@@ -1,9 +1,10 @@
 // قسم المشرفات: قائمة المجموعات، وإنشاؤها وربطها بالدورة والمشرفات
-import { sb, run, rpc, canEdit, isAdmin, isSupervisor, getCourses, invalidate } from '../db.js';
+import { sb, run, rpc, canEdit, isAdmin, isSupervisor, getCourses, invalidate, session } from '../db.js';
 import { esc, emptyState, formModal, toast, toastError, confirmDialog, options } from '../ui.js';
 import { icon } from '../icons.js';
 import { avatarHtml } from '../imagepick.js';
 import { announcementsHtml, loadAnnouncements } from './dashboard.js';
+import { loadCourseIcons, courseIconHtml, bindCourseIcons } from '../courseicons.js';
 import { groupByCourse, coursesHtml, bindCourses, studentsText, groupsText, countText } from '../bycourse.js';
 
 async function supervisorsList() {
@@ -18,6 +19,18 @@ export async function loadGroups() {
   const k = new Map(kinds.map(r => [r.id, r.kind])), ic = new Map(icons.map(r => [r.id, r.icon]));
   return list.map(x => ({ ...x, kind: k.get(x.id) || 'normal', icon: ic.get(x.id) || null }));
 }
+
+/** مشرفات كل مجموعة: group_id ← [{ id, name, avatar }]. من لا ترى الحسابات يبقى لها نص الأسماء */
+export async function loadMembers() {
+  const map = new Map();
+  const rows = await run(sb.from('sup_members').select('group_id, user_id, profiles(full_name, email, avatar)')).catch(() => []);
+  for (const r of rows) if (r.profiles) { if (!map.has(r.group_id)) map.set(r.group_id, []); map.get(r.group_id).push({ id: r.user_id, name: r.profiles.full_name || r.profiles.email, avatar: r.profiles.avatar }); }
+  for (const l of map.values()) l.sort((a, b) => a.name.localeCompare(b.name, 'ar'));
+  return map;
+}
+/** المشرفات بأيقوناتهن في دورة المجموعة، أو نص الأسماء */
+export const membersHtml = (g, members, icons, course) => { const l = members.get(g.id) || [];
+  return l.length ? `<div class="ci-list">${l.map(u => courseIconHtml(icons, { kind: 'user', ref: u.id, course, name: u.name, avatar: u.avatar }, 26, u.name)).join('')}</div>` : `<small class="muted">${g.members ? 'المشرفات: ' + esc(g.members) : 'لم تُحدَّد مشرفة بعد'}</small>`; };
 
 /** courseId = الدورة المحددة تلقائيًا للمجموعة الجديدة */
 export async function openGroupForm(g, groups, onSaved, courseId = '') {
@@ -69,7 +82,7 @@ export async function openGroupForm(g, groups, onSaved, courseId = '') {
 export async function render(el) {
   invalidate('courses');
   const mine = isSupervisor();
-  let [courses, groups] = await Promise.all([getCourses(), loadGroups()]);
+  let [courses, groups, icons, members] = await Promise.all([getCourses(), loadGroups(), loadCourseIcons(mine ? { user_id: session.user.id } : {}), mine ? new Map() : loadMembers()]);
   const anns = mine ? await loadAnnouncements() : [];
   const isAbs = g => g.kind === 'absence';
   const sub = ({ items }) => { const normal = items.filter(g => !isAbs(g));
@@ -80,8 +93,9 @@ export async function render(el) {
   const myCard = g => `<a class="bc-card ${isAbs(g) ? 'abs' : ''}" href="#/sgroup/${g.id}"><div class="bc-top">${avatar(g)}<div><b>${esc(g.name)}</b><small>${isAbs(g) ? '🗂️ حصر متكررات الغياب' : studentsText(g.students_count)}</small></div></div>
     <div class="bc-foot"><span class="btn sm secondary">${isAbs(g) ? 'فتح الحصر' : 'فتح المتابعة'}</span></div></a>`;
   const card = g => `<div class="bc-card ${isAbs(g) ? 'abs' : ''} ${g.is_active ? '' : 'off'}" data-id="${g.id}">
-    <div class="bc-top">${avatar(g)}<div><b>${esc(g.name)}</b><small>${g.members ? 'المشرفات: ' + esc(g.members) : 'لم تُحدَّد مشرفة بعد'}</small></div>
+    <div class="bc-top">${avatar(g)}<div><b>${esc(g.name)}</b></div>
       ${canEdit() ? `<button class="btn sm ghost" data-edit title="تعديل" aria-label="تعديل ${esc(g.name)}">${icon('edit')}</button>` : ''}</div>
+    ${membersHtml(g, members, icons, courses.find(c => c.id === g.course_id))}
     ${isAbs(g) || !g.is_active ? `<div>${isAbs(g) ? '<span class="badge info">🗂️ حصر الغياب</span>' : ''}${g.is_active ? '' : ' <span class="badge grey">مؤرشفة</span>'}</div>` : ''}
     ${isAbs(g) ? '<div class="bc-meta">يتجمّع تلقائيًا من كل الدورة</div>' : `<div class="bc-per">${icon('users')}<span>${studentsText(g.students_count)}</span><small style="margin-inline-start:auto">${countText(g.total_weeks, 'أسبوع واحد', 'أسبوعان', 'أسابيع', 'أسبوعًا')} × ${countText(g.sessions_per_week, 'لقاء واحد', 'لقاءان', 'لقاءات', 'لقاء')}</small></div>`}
     <div class="bc-foot"><a class="btn sm secondary" href="#/sgroup/${g.id}">${isAbs(g) ? 'فتح الحصر' : 'فتح المتابعة'}</a>
@@ -92,7 +106,7 @@ export async function render(el) {
       const list = byCourse(groups.filter(g => g.is_active));
       el.innerHTML = `<div class="page-head"><div><h1>مجموعاتي</h1><div class="sub">اختاري المجموعة لفتح المتابعة</div></div></div>
         ${announcementsHtml(anns)}
-        <div id="by-course">${list.length ? coursesHtml('mygroups', list, { sub, body: g => `<div class="bc-grid">${g.items.map(myCard).join('')}</div>` })
+        <div id="by-course">${list.length ? coursesHtml('mygroups', list, { sub, mark: g => { const ic = g.course && icons.get('user', g.course.id, session.user.id); return ic ? `<span class="ci-course">${avatarHtml(ic, '', 28)}</span>` : ''; }, body: g => `<div class="bc-grid">${g.items.map(myCard).join('')}</div>` })
           : emptyState('لم تُضَف لأي مجموعة بعد. تواصلي مع المديرة لإضافتك.', 'flower')}</div>`;
       bindCourses(el.querySelector('#by-course'), 'mygroups');
       return;
@@ -108,7 +122,8 @@ export async function render(el) {
       <div class="alert" style="margin-top:1rem"><b>إضافة مشرفة:</b> أنشئي حسابها من Supabase (Authentication ← Users ← Add user)، ثم من <a href="#/settings?tab=account">الإعدادات ← الحساب والصلاحيات</a> فعّلي الحساب واختاري الصلاحية «مشرفة»، ثم أضيفيها للمجموعة من زر التعديل.</div>`;
     const box = el.querySelector('#by-course');
     bindCourses(box, 'groups');
-    const refresh = async () => { try { groups = await loadGroups(); draw(); } catch (err) { toastError(err); } };
+    const refresh = async () => { try { [groups, icons, members] = await Promise.all([loadGroups(), loadCourseIcons(), loadMembers()]); draw(); } catch (err) { toastError(err); } };
+    bindCourseIcons(box, () => icons, refresh);
     box.addEventListener('click', async e => {
       const add = e.target.closest('[data-add]');
       const g = groups.find(x => x.id === e.target.closest('[data-id]')?.dataset.id);
