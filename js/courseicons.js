@@ -31,7 +31,7 @@ export function bindCourseIcons(box, getIcons, onSaved) {
   box.addEventListener('click', e => {
     const b = e.target.closest('[data-ci]'); if (!b) return;
     const { ci: kind, ref, course, t, name } = b.dataset;
-    iconPicker({ title: t, name, current: getIcons().get(kind, course, ref), max: 128, onSave: async v => {
+    iconPicker({ title: t, name, current: getIcons().get(kind, course, ref), max: 192, onSave: async v => {
       const col = kind === 'teacher' ? 'teacher_id' : 'user_id';
       if (v) await run(sb.from('course_icons').upsert({ course_id: course, [col]: ref, icon: v, updated_at: new Date().toISOString() }, { onConflict: `course_id,${col}` }));
       else await run(sb.from('course_icons').delete().eq('course_id', course).eq(col, ref));

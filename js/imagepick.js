@@ -11,6 +11,19 @@ export function avatarHtml(value, name = '', size = 32, cls = '') {
   return `<span class="av ${value ? 'emo' : ''} ${cls}" style="${st}">${esc(t)}</span>`;
 }
 
+/**
+ * رسم جزء من الصورة بمقاس أصغر مع الحفاظ على وضوحه: التصغير على مراحل (النصف كل مرة)،
+ * لأن التصغير الكبير دفعة واحدة يطلع صورة خشنة (تحديث 039)
+ */
+export function scaleImage(img, w, h, crop = { x: 0, y: 0, w: img.width, h: img.height }) {
+  const layer = (src, sx, sy, sw, sh, cw, ch) => { const c = document.createElement('canvas'); c.width = cw; c.height = ch;
+    const g = c.getContext('2d'); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(src, sx, sy, sw, sh, 0, 0, cw, ch); return c; };
+  let cw = Math.max(w, Math.round(crop.w)), ch = Math.max(h, Math.round(crop.h));
+  let cur = layer(img, crop.x, crop.y, crop.w, crop.h, cw, ch);
+  while (cw > w * 2 || ch > h * 2) { const nw = Math.max(w, Math.ceil(cw / 2)), nh = Math.max(h, Math.ceil(ch / 2)); cur = layer(cur, 0, 0, cw, ch, nw, nh); cw = nw; ch = nh; }
+  return cw === w && ch === h ? cur : layer(cur, 0, 0, cw, ch, w, h);
+}
+
 /** قراءة ملف صورة وتصغيره (أكبر ضلع = max) وإرجاعه كنص data URL */
 export function shrinkImage(file, max = 256, quality = 0.85) {
   return new Promise((resolve, reject) => {
@@ -22,8 +35,7 @@ export function shrinkImage(file, max = 256, quality = 0.85) {
       img.onerror = () => reject(new Error('تعذّر فتح الصورة'));
       img.onload = () => {
         const r = Math.min(1, max / Math.max(img.width, img.height));
-        const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(img.width * r)); c.height = Math.max(1, Math.round(img.height * r));
-        const g = c.getContext('2d'); g.drawImage(img, 0, 0, c.width, c.height);
+        const c = scaleImage(img, Math.max(1, Math.round(img.width * r)), Math.max(1, Math.round(img.height * r)));
         // PNG للصور الصغيرة (تحافظ على الشفافية)، وJPEG للصور الكبيرة
         resolve(max <= 512 ? c.toDataURL('image/png') : c.toDataURL('image/jpeg', quality));
       };
