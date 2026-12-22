@@ -1,20 +1,27 @@
-import { sb, run, canEdit, isAdmin } from '../db.js';
-import { esc, emptyState, formModal, toast, toastError, confirmDialog, arCompare } from '../ui.js';
+import { sb, run, canEdit, isAdmin, getCourses, invalidate } from '../db.js';
+import { esc, options, emptyState, formModal, toast, toastError, confirmDialog, arCompare } from '../ui.js';
 import { icon } from '../icons.js';
 import { avatarHtml } from '../imagepick.js';
 import { mountCombinedList } from './combined.js';
+import { groupByCourse, coursesHtml, bindCourses, periodCount, periodOrder, studentsText, periodsText, teachersText } from '../bycourse.js';
 
-export function openTeacherForm(t, onSaved) {
-  const v = t || {};
+/** courseId = الدورة المحددة تلقائيًا للمعلمة الجديدة */
+export async function openTeacherForm(t, onSaved, courseId = '') {
+  const v = t || { course_id: courseId };
+  // خانة الدورة تظهر بعد تنفيذ تحديث 036 في قاعدة البيانات
+  const [courses, hasCourse] = await Promise.all([getCourses().catch(() => []), sb.from('teachers').select('course_id').limit(1).then(r => !r.error, () => false)]);
   formModal({
     title: t ? `تعديل: ${v.full_name}` : 'إضافة معلمة',
     fields: `<div class="field"><label>اسم المعلمة *</label><input name="full_name" required minlength="2" maxlength="120" value="${esc(v.full_name)}"></div>
+      ${hasCourse ? `<div class="field"><label>الدورة</label><select name="course_id">${options([...courses].reverse(), v.course_id, { empty: '— اختاري الدورة —' })}</select>
+        <small class="muted">صفحة المعلمة تفتح على هذه الدورة. ولو أضفتِ لها فترة في دورة أحدث انتقلت إليها تلقائيًا.</small></div>` : ''}
       <div class="field"><label>إيميل المعلمة (لربط حسابها في الموقع)</label><input name="email" type="email" dir="ltr" maxlength="200" value="${esc(v.email)}" placeholder="name@gmail.com">
         <small class="muted">اكتبي الإيميل الذي سجّلت (أو ستسجّل) به المعلمة في الموقع. يُربط حسابها تلقائيًا، فتدخل وترى صفحتها فقط.</small></div>
       <div class="field"><label>رقم التواصل (اختياري)</label><input name="phone" dir="ltr" inputmode="tel" maxlength="20" value="${esc(v.phone)}"></div>
       <div class="field"><label>ملاحظات</label><textarea name="notes" maxlength="1000">${esc(v.notes)}</textarea></div>`,
     onSubmit: async d => {
       const payload = { full_name: d.full_name.trim().replace(/\s+/g, ' '), phone: d.phone.trim() || null, notes: d.notes.trim() || null };
+      if ('course_id' in d) payload.course_id = d.course_id || null;
       if ('email' in d) payload.email = d.email.trim().toLowerCase() || null;
       const row = t ? await run(sb.from('teachers').update(payload).eq('id', t.id).select().single()) : await run(sb.from('teachers').insert(payload).select().single());
       let msg = t ? 'تم حفظ بيانات المعلمة' : 'تمت إضافة المعلمة';
@@ -26,38 +33,71 @@ export function openTeacherForm(t, onSaved) {
   });
 }
 
+/** إضافة من داخل الدورة: معلمة موجودة ← فترة جديدة لها في هذه الدورة، أو معلمة جديدة (تحديث 037) */
+export async function openAddToCourse(course, onSaved) {
+  const list = (await run(sb.from('teachers').select('id, full_name, teacher_periods(course_id)').eq('is_active', true))).sort((a, b) => arCompare(a.full_name, b.full_name));
+  if (!list.length) return openTeacherForm(null, onSaved, course.id);
+  const here = t => t.teacher_periods.some(p => p.course_id === course.id);
+  formModal({
+    title: `إضافة إلى ${course.name}`, submitText: 'متابعة',
+    fields: `<div class="field"><label>مين المعلمة؟</label><select name="teacher"><option value="">➕ معلمة جديدة</option>
+        <optgroup label="معلمة موجودة (إضافة فترة لها)">${list.map(t => `<option value="${t.id}">${esc(t.full_name)}${here(t) ? ' — لها فترات في هذه الدورة' : ''}</option>`).join('')}</optgroup></select>
+      <small class="muted">المعلمة الموجودة تضيفين لها فترة في هذه الدورة، وفتراتها في الدورات الثانية تبقى كما هي.</small></div>`,
+    onSubmit: d => {
+      if (d.teacher) location.hash = newPeriodHref(d.teacher, course.id);
+      else setTimeout(() => openTeacherForm(null, onSaved, course.id), 0); // بعد إقفال هذه النافذة
+    },
+  });
+}
+export const newPeriodHref = (teacherId, courseId) => `#/teacher/${teacherId}?course=${courseId}&new=1`;
+
 export async function render(el) {
+  invalidate('courses');
   let linked = new Map();
   const load = async () => {
     if (isAdmin()) linked = new Map((await run(sb.from('profiles').select('teacher_id, email, is_active').not('teacher_id', 'is', null)).catch(() => [])).map(p => [p.teacher_id, p]));
-    return (await run(sb.from('teachers').select('*, teacher_periods(id, course_id, period_students(count))'))).sort((a, b) => arCompare(a.full_name, b.full_name));
+    return (await run(sb.from('teachers').select('*, teacher_periods(id, name, time_text, sort_order, course_id, period_students(count))'))).sort((a, b) => arCompare(a.full_name, b.full_name));
   };
-  let list = await load();
+  let [courses, list] = await Promise.all([getCourses(), load()]);
+  const periodsIn = (t, course) => (t.teacher_periods || []).filter(p => p.course_id === course?.id).sort(periodOrder);
+  const sum = ps => ps.reduce((a, p) => a + periodCount(p), 0);
+  const cardHtml = (t, course) => {
+    const ps = periodsIn(t, course), href = `#/teacher/${t.id}${course ? '?course=' + course.id : ''}`;
+    const account = !isAdmin() ? '' : linked.has(t.id) ? '<span class="badge ok" title="حساب المعلمة مربوط">🔗 مربوط بحسابها</span>' : t.email ? '<span class="badge warn" title="لم تسجّل بهذا الإيميل بعد">⏳ لم تسجّل بعد</span>' : '<span class="badge grey">بدون إيميل</span>';
+    return `<div class="bc-card ${t.is_active ? '' : 'off'}" data-id="${t.id}">
+      <div class="bc-top">${avatarHtml(t.avatar, t.full_name, 38)}<div><b>${esc(t.full_name)}</b>${course ? `<small>${studentsText(sum(ps))} في هذه الدورة</small>` : ''}</div>
+        ${canEdit() ? `<button class="btn sm ghost" data-edit title="تعديل" aria-label="تعديل ${esc(t.full_name)}">${icon('edit')}</button>` : ''}</div>
+      ${account || !t.is_active ? `<div>${account}${t.is_active ? '' : ' <span class="badge grey">موقوفة</span>'}</div>` : ''}
+      ${t.phone || (isAdmin() && t.email) ? `<div class="bc-meta">${[t.phone, isAdmin() && t.email].filter(Boolean).map(x => `<bdi dir="ltr">${esc(x)}</bdi>`).join(' · ')}</div>` : ''}
+      ${t.notes ? `<div class="bc-meta">${esc(t.notes)}</div>` : ''}
+      ${ps.map(p => `<a class="bc-per" href="${href}&period=${p.id}">${icon('clock')}<span>${esc(p.name)}${p.time_text ? ` <small>${esc(p.time_text)}</small>` : ''}</span><span class="badge">${studentsText(periodCount(p))}</span></a>`).join('')}
+      ${ps.length ? '' : `<div class="bc-meta">${course ? 'لا توجد فترات لها في هذه الدورة بعد' : 'لم تُحدَّد لها دورة ولا فترات بعد'}</div>`}
+      <div class="bc-foot"><a class="btn sm secondary" href="${href}">صفحة المعلمة</a>
+        ${canEdit() ? `${course ? `<a class="btn sm ghost" href="${newPeriodHref(t.id, course.id)}">${icon('plus')} فترة</a>` : ''}<button class="btn sm ghost" data-toggle>${t.is_active ? 'إيقاف' : 'تفعيل'}</button>` : ''}
+        ${isAdmin() && !t.teacher_periods?.length ? `<button class="btn sm danger" data-del title="حذف" aria-label="حذف ${esc(t.full_name)}">${icon('trash')}</button>` : ''}</div></div>`;
+  };
   const draw = () => {
+    // دورات المعلمة: كل دورة لها فيها فترات، ودورتها المختارة. والدورات غير المنتهية تظهر حتى لو كانت فارغة
+    const groups = groupByCourse(courses, list, t => [...(t.teacher_periods || []).map(p => p.course_id), t.course_id].filter(Boolean), c => canEdit() && c.status !== 'finished');
     el.innerHTML = `
-      <div class="page-head"><div><h1>المعلمات</h1><div class="sub">لكل معلمة صفحة خاصة فيها فتراتها وطالبات كل فترة في كل دورة</div></div>
-        <div class="actions">${canEdit() ? `<button class="btn" id="add">${icon('plus')} إضافة معلمة</button>` : ''}</div></div>
-      ${isAdmin() ? '<div id="combined-box"></div>' : ''}
-      <div class="card"><div class="table-wrap"><table>
-        <thead><tr><th>المعلمة</th><th>رقم التواصل</th><th class="num">الفترات</th><th class="num">الطالبات (كل الدورات)</th><th>الحالة</th><th></th></tr></thead>
-        <tbody>${list.length ? list.map(t => {
-          const periods = t.teacher_periods || [];
-          const studs = periods.reduce((a, p) => a + (p.period_students?.[0]?.count || 0), 0);
-          return `<tr data-id="${t.id}" ${t.is_active ? '' : 'style="opacity:.6"'}>
-            <td>${avatarHtml(t.avatar, t.full_name, 30)} <a href="#/teacher/${t.id}"><b>${esc(t.full_name)}</b></a>${t.notes ? `<br><small>${esc(t.notes)}</small>` : ''}${isAdmin() ? `<br><small dir="ltr">${esc(t.email || '')}</small> ${linked.has(t.id) ? '<span class="badge ok" title="حساب المعلمة مربوط">🔗 مربوط بحسابها</span>' : t.email ? '<span class="badge warn" title="لم تسجّل بهذا الإيميل بعد">⏳ لم تسجّل بعد</span>' : '<span class="badge grey">بدون إيميل</span>'}` : ''}</td>
-            <td dir="ltr" style="text-align:end">${esc(t.phone || '—')}</td><td class="num">${periods.length}</td><td class="num">${studs}</td>
-            <td>${t.is_active ? '<span class="badge ok">نشطة</span>' : '<span class="badge grey">موقوفة</span>'}</td>
-            <td style="white-space:nowrap"><a class="btn sm secondary" href="#/teacher/${t.id}">صفحة المعلمة</a>
-              ${canEdit() ? `<button class="btn sm ghost" data-edit title="تعديل">${icon('edit')}</button><button class="btn sm ghost" data-toggle>${t.is_active ? 'إيقاف' : 'تفعيل'}</button>` : ''}
-              ${isAdmin() && !periods.length ? `<button class="btn sm danger" data-del title="حذف">${icon('trash')}</button>` : ''}</td></tr>`;
-        }).join('') : `<tr><td colspan="6">${emptyState('لا توجد معلمات بعد. أضيفي المعلمة الأولى.', 'user')}</td></tr>`}</tbody>
-      </table></div></div>`;
+      <div class="page-head"><div><h1>المعلمات</h1><div class="sub">معلمات كل دورة وفتراتهن، الدورة الأحدث أولًا</div></div></div>
+      <div id="by-course">${groups.length ? coursesHtml('teachers', groups, {
+        sub: g => { const n = g.items.reduce((a, t) => a + periodsIn(t, g.course).length, 0), s = g.items.reduce((a, t) => a + sum(periodsIn(t, g.course)), 0);
+          return !g.items.length ? 'لا توجد معلمات بعد' : teachersText(g.items.length) + (g.course ? ` · ${periodsText(n)} · ${studentsText(s)}` : ''); },
+        body: g => `${g.course ? `<div class="bc-bar"><span class="muted">معلمات هذه الدورة وفتراتهن</span>${canEdit() ? `<button class="btn" data-add="${g.course.id}">${icon('plus')} إضافة معلمة أو فترة لهذه الدورة</button>` : ''}</div>`
+          : '<div class="muted" style="margin-bottom:.8rem">اختاري لهن الدورة من زر التعديل.</div>'}
+          ${g.items.length ? `<div class="bc-grid">${g.items.map(t => cardHtml(t, g.course)).join('')}</div>` : '<div class="bc-none">ما أضفتِ معلمات لهذه الدورة بعد</div>'}`,
+      }) : `<div class="card">${emptyState(courses.length ? 'لا توجد معلمات بعد. أضيفيهن من صفحة الدورة.' : 'أنشئي دورة أولًا، ثم أضيفي معلماتها.', 'user')}</div>`}</div>
+      ${isAdmin() ? '<div id="combined-box"></div>' : ''}`;
     if (isAdmin()) mountCombinedList(el.querySelector('#combined-box'));
-    el.querySelector('#add')?.addEventListener('click', () => openTeacherForm(null, refresh));
-    el.querySelector('tbody').addEventListener('click', async e => {
-      const tr = e.target.closest('tr[data-id]'); if (!tr) return;
-      const t = list.find(x => x.id === tr.dataset.id);
+    const box = el.querySelector('#by-course');
+    bindCourses(box, 'teachers');
+    box.addEventListener('click', async e => {
+      const add = e.target.closest('[data-add]');
+      const t = list.find(x => x.id === e.target.closest('[data-id]')?.dataset.id);
       try {
+        if (add) return await openAddToCourse(courses.find(c => c.id === add.dataset.add), refresh);
+        if (!t) return;
         if (e.target.closest('[data-edit]')) openTeacherForm(t, refresh);
         if (e.target.closest('[data-toggle]')) { await run(sb.from('teachers').update({ is_active: !t.is_active }).eq('id', t.id)); toast('تم التحديث'); refresh(); }
         if (e.target.closest('[data-del]')) {
@@ -67,6 +107,6 @@ export async function render(el) {
       } catch (err) { toastError(err); }
     });
   };
-  const refresh = async () => { list = await load(); draw(); };
+  const refresh = async () => { try { list = await load(); draw(); } catch (err) { toastError(err); } };
   draw();
 }

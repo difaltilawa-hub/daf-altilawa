@@ -1,7 +1,7 @@
 import { juzChips, juzDoneModal } from '../juzpick.js';
 import { save } from '../savequeue.js';
 import { prevReachedMap, prevReachedHtml } from '../reached.js';
-import { sb, run, fetchAll, getCourses, getFieldOptions, getSettings, getLevels, currentCourseOf, canEdit, isAdmin, isSupervisor, isTeacher, invalidate } from '../db.js';
+import { sb, run, fetchAll, getCourses, getFieldOptions, getSettings, getCourseSetups, settingsWith, optionsForCourse, getLevels, currentCourseOf, canEdit, isAdmin, isSupervisor, isTeacher, invalidate } from '../db.js';
 import { openLevelChange } from '../components.js';
 import { esc, options, emptyState, formModal, modal, toast, toastError, confirmDialog, arCompare, debounce, participationBadge } from '../ui.js';
 import { icon } from '../icons.js';
@@ -9,6 +9,7 @@ import { normalizeName, parseNameList, matchEntries, plainName } from '../normal
 import { exportXlsx } from '../xlsx.js';
 import { openTeacherForm } from './teachers.js';
 import { avatarHtml, iconPicker } from '../imagepick.js';
+import { groupByCourse, coursesHtml, bindCourses, periodCount, periodOrder, studentsText, periodsText } from '../bycourse.js';
 
 /** مستويات علامة النسخ: من الإعدادات، وإن لم تُحدَّد فالمستوى الذي في اسمه «الثاني» */
 export function copyLevelIds(settings, levels) {
@@ -27,16 +28,45 @@ export function colorSelect(opts, selected, attrs = '', disabled = false) {
 }
 export const optionChip = o => o ? `<span class="badge" style="background:${o.color}22;color:${o.color};border:1px solid ${o.color}55">${esc(o.label)}</span>` : '—';
 
+/** أسماء ملصوقة لفترة أُنشئت في دورة أخرى، تُراجع بعد الانتقال إلى صفحتها */
+let pendingNames = null;
+
+/** الدورة التي تفتح عليها صفحة المعلمة: دورتها المختارة، وإلا أحدث دورة لها فيها فترات، وإلا الدورة الحالية (تحديث 036) */
+async function homeCourse(teacher, courses) {
+  const own = courses.find(c => c.id === teacher.course_id);
+  if (own) return own;
+  const has = new Set((await run(sb.from('teacher_periods').select('course_id').eq('teacher_id', teacher.id))).map(p => p.course_id));
+  return courses.filter(c => has.has(c.id)).sort((a, b) => b.course_no - a.course_no)[0] || currentCourseOf(courses);
+}
+
+/** حساب المعلمة: دوراتها وتحت كل دورة فتراتها، والفترة تفتح جدول طالباتها (تحديث 037) */
+async function renderMyCourses(el, id) {
+  const [tRows, courses, periods] = await Promise.all([run(sb.from('teachers').select('*').eq('id', id)), getCourses(),
+    run(sb.from('teacher_periods').select('id, name, time_text, sort_order, course_id, period_students(count)').eq('teacher_id', id))]);
+  const teacher = tRows[0];
+  if (!teacher) { el.innerHTML = '<div class="alert err">المعلمة غير موجودة</div>'; return; }
+  const groups = groupByCourse(courses, [...periods].sort(periodOrder), p => [p.course_id]);
+  el.innerHTML = `<div class="page-head"><div><h1>${avatarHtml(teacher.avatar, teacher.full_name, 44)} ${esc(teacher.full_name)}</h1><div class="sub">دوراتي — اختاري الفترة لفتح طالباتك</div></div></div>
+    <div id="by-course">${groups.length ? coursesHtml('mine', groups, {
+      sub: g => `${periodsText(g.items.length)} · ${studentsText(g.items.reduce((a, p) => a + periodCount(p), 0))}`,
+      body: g => `<div class="bc-grid">${g.items.map(p => `<a class="bc-card" href="#/teacher/${id}?course=${p.course_id}&period=${p.id}"><div class="bc-top">${avatarHtml('🕊️', p.name, 36)}<div><b>${esc(p.name)}</b><small>${p.time_text ? esc(p.time_text) + ' · ' : ''}${studentsText(periodCount(p))}</small></div><span class="btn sm secondary">فتح</span></div></a>`).join('')}</div>`,
+    }) : `<div class="card">${emptyState('لم تُضَف لك فترات بعد. تواصلي مع المديرة.', 'user')}</div>`}</div>`;
+  bindCourses(el.querySelector('#by-course'), 'mine');
+}
+
 export async function render(el, { id, query }) {
   invalidate('courses'); // تاريخ بداية الدورة يحدد الأسبوع الحالي
-  const [tRows, courses, allOpts, settings, levels] = await Promise.all([run(sb.from('teachers').select('*').eq('id', id)), getCourses(), getFieldOptions(), getSettings(), getLevels()]);
+  if (isTeacher() && !query.course && !query.period) return renderMyCourses(el, id);
+  const [tRows, courses, allOpts, settings0, levels, setups] = await Promise.all([run(sb.from('teachers').select('*').eq('id', id)), getCourses(), getFieldOptions(), getSettings(), getLevels(), getCourseSetups()]);
   const teacher = tRows[0];
   if (!teacher) { el.innerHTML = '<div class="alert err">المعلمة غير موجودة</div>'; return; }
   if (!courses.length) { el.innerHTML = `<div class="alert">لا توجد دورات بعد. <a href="#/courses">أنشئي دورة</a> أولًا.</div>`; return; }
-  const course = courses.find(c => c.id === query.course) || currentCourseOf(courses);
+  const course = courses.find(c => c.id === query.course) || await homeCourse(teacher, courses);
+  // القوائم وأسماؤها حسب إعدادات الدورة (تحديث 034)
+  const settings = settingsWith(settings0, setups, course.id), courseOpts = optionsForCourse(allOpts, setups, course.id);
   const f1 = settings.teacher_field1_name || 'القائمة 1', f2 = settings.teacher_field2_name || 'القائمة 2';
   const M = [['m1', 'اللقاء الأول'], ['m2', 'اللقاء الثاني']];
-  const opts1 = allOpts.filter(o => o.field_no === 1), opts2 = allOpts.filter(o => o.field_no === 2);
+  const opts1 = courseOpts.filter(o => o.field_no === 1), opts2 = courseOpts.filter(o => o.field_no === 2);
   // علامة النسخ: لطالبات المستويات المحددة في الإعدادات (الافتراضي: المستوى الثاني) — تحديث 030
   const copyLv = copyLevelIds(settings, levels);
   const ro = !canEdit();
@@ -115,7 +145,7 @@ export async function render(el, { id, query }) {
       </div>
       <div class="sg-weeks tp-weeks"><span class="muted">الأسبوع</span>${Array.from({ length: WEEKS }, (_, i) => `<button class="sg-chip ${i + 1 === state.week ? 'active' : ''}" data-week="${i + 1}">${i + 1}</button>`).join('')}<small class="muted">— لكل أسبوع لقاءان</small></div>
       ${!all && p.notes ? `<div class="alert">${esc(p.notes)}</div>` : ''}
-      ${!opts1.length && !opts2.length ? `<div class="alert warn">لم تُحدَّد خيارات الخانتين المنسدلتين بعد. ${isAdmin() ? 'أضيفيها من <a href="#/settings?tab=teacherFields">إعدادات الإدارة ← قوائم المعلمات</a>.' : ''}</div>` : ''}
+      ${!opts1.length && !opts2.length ? `<div class="alert warn">لم تُحدَّد خيارات الخانتين المنسدلتين بعد. ${isAdmin() ? `أضيفيها من <a href="#/settings?tab=teacherFields${setups.some(x => x.course_id === course.id) ? '&course=' + course.id : ''}">الإعدادات ← دورات جديدة ← قوائم المعلمات</a>.` : ''}</div>` : ''}
       <div class="table-wrap"><table class="tp-table">
         <thead><tr><th class="num" rowspan="2">#</th><th rowspan="2">الطالبة</th>${all ? '<th rowspan="2">الفترة</th>' : ''}<th rowspan="2">المستوى</th>
           ${M.map(([, l]) => `<th colspan="3" style="text-align:center;border-inline-start:2px solid var(--rose-200)">${l} <small class="muted">— الأسبوع ${state.week}</small></th>`).join('')}${ro ? '' : '<th rowspan="2"></th>'}</tr>
@@ -145,7 +175,7 @@ export async function render(el, { id, query }) {
   el.innerHTML = `
     <div class="page-head"><div><h1>${canEdit() ? `<button class="av-btn" id="t-av" title="تغيير صورة المعلمة" style="background:none;border:0;padding:0;cursor:pointer">${avatarHtml(teacher.avatar, teacher.full_name, 44)}</button>` : avatarHtml(teacher.avatar, teacher.full_name, 44)} ${esc(teacher.full_name)} ${teacher.is_active ? '' : '<span class="badge grey">موقوفة</span>'}</h1>
       <div class="sub">صفحة المعلمة — اختاري الدورة ثم الفترة لعرض طالباتها</div></div>
-      <div class="actions"><select id="course" style="width:auto">${options([...courses].reverse(), course.id)}</select>
+      <div class="actions">${isTeacher() ? `<a class="btn ghost" href="#/teacher/${id}">${icon('arrowRight')} دوراتي</a>` : ''}<select id="course" style="width:auto">${options([...courses].reverse(), course.id)}</select>
         ${ro ? '' : `<button class="btn" id="add-p">${icon('plus')} إضافة فترة</button><button class="btn ghost" id="edit-t">${icon('edit')} بيانات المعلمة</button>`}
         ${canEval ? `<button class="btn" id="juz-done">📖 إنجاز جزء</button><button class="btn secondary" id="reached">🏁 أين وصلت الطالبات</button>` : ''}
         <button class="btn ghost" id="exp">${icon('download')} تصدير</button><button class="btn ghost" onclick="window.print()">${icon('printer')} طباعة</button></div></div>
@@ -204,7 +234,10 @@ export async function render(el, { id, query }) {
   el.querySelector('#t-av')?.addEventListener('click', () => iconPicker({ title: 'صورة / أيقونة المعلمة', current: teacher.avatar, name: teacher.full_name, onSave: async v => {
     await run(sb.from('teachers').update({ avatar: v }).eq('id', teacher.id)); teacher.avatar = v; el.querySelector('#t-av').innerHTML = avatarHtml(v, teacher.full_name, 44); toast('تم الحفظ');
   } }));
-  el.querySelector('#edit-t')?.addEventListener('click', () => openTeacherForm(teacher, () => render(el, { id, query })));
+  el.querySelector('#edit-t')?.addEventListener('click', () => openTeacherForm(teacher, row => {
+    if (row.course_id && row.course_id !== teacher.course_id && row.course_id !== course.id) location.hash = `#/teacher/${id}?course=${row.course_id}`; // تغيّرت دورتها: ننتقل إليها
+    else render(el, { id, query: { ...query, course: course.id, period: state.period === 'all' ? '' : state.period } });
+  }));
 
   // حفظ فوري للخانات
   const table = el.querySelector('#table');
@@ -258,20 +291,96 @@ export async function render(el, { id, query }) {
     <textarea name="names" rows="7" placeholder="أسماء الجناحي&#10;سارة محمد"></textarea>
     <div class="help">تُطابق الأسماء مع الطالبات المسجلات في «${esc(course.name)}»، وتُعرض عليك قبل الحفظ مع تنبيه إن كانت الطالبة في فترة أخرى أو عند معلمة أخرى.</div></div>`;
 
-  function periodForm(p) {
-    formModal({
-      title: p ? `تعديل الفترة: ${p.name}` : `فترة جديدة — ${course.name}`, wide: !p,
-      fields: `<div class="form-grid"><div class="field"><label>اسم الفترة *</label><input name="name" required maxlength="80" value="${esc(p?.name)}" placeholder="مثال: الفترة الصباحية"></div>
+  /** قائمة طالبات الدورة مع خانات اختيار — مشتركة بين «فترة جديدة» و«إضافة طالبات للفترة» (تحديث 035) */
+  const pickerHtml = (cands, where, courseName) => cands.length ? `<div class="filters"><div class="grow"><label>بحث</label><input type="search" id="s-q"></div>
+      <div style="flex:0;align-self:flex-end"><label class="check" style="white-space:nowrap"><input type="checkbox" id="s-free"> غير الموزعات فقط</label></div></div>
+    <div class="muted" style="margin-bottom:.4rem">الطالبات المسجلات في «${esc(courseName)}» — المحددات: <b id="s-n">0</b> من ${cands.length}. لإضافة طالبة غير مسجلة سجّليها في الدورة أولًا.</div>
+    <div class="table-wrap" style="max-height:45vh"><table><thead><tr><th><input type="checkbox" id="s-all" aria-label="تحديد الكل" title="تحديد كل الظاهرات (ما عدا المنسحبات)"></th><th>الطالبة</th><th>المستوى</th><th>المشاركة</th><th>موزعة حاليًا على</th></tr></thead><tbody>
+    ${cands.map(e => { const w = where(e.student_id); return `<tr data-sid="${e.student_id}" data-name="${esc(normalizeName(e.full_name))}" data-free="${w.length ? 0 : 1}" data-out="${e.participation_status === 'withdrawn' ? 1 : 0}"><td><input type="checkbox" data-pick aria-label="${esc(e.full_name)}"></td>
+      <td>${esc(e.full_name)} <small class="muted">${e.student_no}</small></td><td>${esc(e.current_level_name || '—')}</td><td>${participationBadge(e.participation_status)}</td><td>${w.length ? `<span class="badge warn">⚠ ${esc(w.join('، '))}</span>` : '—'}</td></tr>`; }).join('')}
+    </tbody></table></div>` : emptyState('لا توجد طالبات مسجلات في هذه الدورة، أو كلهن موجودات في هذه الفترة');
+  function bindPicker(box) {
+    const trs = [...box.querySelectorAll('tr[data-sid]')], q = box.querySelector('#s-q'), free = box.querySelector('#s-free'), all = box.querySelector('#s-all');
+    if (!trs.length) return;
+    const count = () => { box.querySelector('#s-n').textContent = trs.filter(tr => tr.querySelector('[data-pick]').checked).length; };
+    const filt = () => { const t = normalizeName(q.value); trs.forEach(tr => { tr.hidden = (t && !tr.dataset.name.includes(t)) || (free.checked && tr.dataset.free === '0'); }); all.checked = false; };
+    q.addEventListener('input', filt); free.addEventListener('change', filt);
+    q.addEventListener('keydown', e => { if (e.key === 'Enter') e.preventDefault(); }); // البحث لا يحفظ النموذج
+    all.addEventListener('change', () => { trs.filter(tr => !tr.hidden && tr.dataset.out === '0').forEach(tr => { tr.querySelector('[data-pick]').checked = all.checked; }); count(); });
+    trs.forEach(tr => tr.querySelector('[data-pick]').addEventListener('change', count));
+  }
+  const pickedIds = box => [...box.querySelectorAll('tr[data-sid]')].filter(tr => tr.querySelector('[data-pick]').checked).map(tr => tr.dataset.sid);
+  const byName = (a, b) => arCompare(a.full_name, b.full_name);
+  const conflictText = (list, periodName) => `تنبيه: ${list.length} من الطالبات المحددات موجودات في فترة أخرى في نفس الدورة:\n${list.map(c => `• ${c.name}: ${c.where.join('، ')}`).join('\n')}\n\nهل تريدين إضافتهن إلى «${periodName}» أيضًا؟`;
+
+  const periodFields = p => `<div class="form-grid"><div class="field"><label>اسم الفترة *</label><input name="name" required maxlength="80" value="${esc(p?.name)}" placeholder="مثال: الفترة الصباحية"></div>
         <div class="field"><label>الوقت (اختياري)</label><input name="time_text" maxlength="80" value="${esc(p?.time_text)}" placeholder="مثال: 4 - 6 مساءً"></div>
-        <div class="field"><label>الترتيب</label><input type="number" name="sort_order" value="${p?.sort_order ?? periods.length + 1}"></div></div>
-        ${p ? '' : NAMES_FIELD}
-        <div class="field"><label>ملاحظات</label><textarea name="notes" maxlength="1000" style="min-height:60px">${esc(p?.notes)}</textarea></div>`,
+        <div class="field"><label>الترتيب</label><input type="number" name="sort_order" value="${p?.sort_order ?? periods.length + 1}"></div></div>`;
+  const notesField = p => `<div class="field"><label>ملاحظات</label><textarea name="notes" maxlength="1000" style="min-height:60px">${esc(p?.notes)}</textarea></div>`;
+  const periodPayload = d => ({ name: d.name.trim(), time_text: d.time_text.trim() || null, notes: d.notes.trim() || null, sort_order: +d.sort_order || 0 });
+
+  function periodForm(p) {
+    if (!p) return newPeriodForm();
+    formModal({
+      title: `تعديل الفترة: ${p.name}`, fields: periodFields(p) + notesField(p),
       onSubmit: async d => {
-        const payload = { name: d.name.trim(), time_text: d.time_text.trim() || null, notes: d.notes.trim() || null, sort_order: +d.sort_order || 0 };
-        const row = p ? await run(sb.from('teacher_periods').update(payload).eq('id', p.id).select().single())
-          : await run(sb.from('teacher_periods').insert({ ...payload, teacher_id: id, course_id: course.id }).select().single());
-        toast('تم حفظ الفترة'); state.period = row.id; await refresh();
-        if (!p && d.names && d.names.trim()) reviewNames(row, d.names);
+        await run(sb.from('teacher_periods').update(periodPayload(d)).eq('id', p.id).select().single());
+        toast('تم حفظ الفترة'); state.period = p.id; await refresh();
+      },
+    });
+  }
+
+  /** فترة جديدة: الأسماء من طالبات الدورة المختارة أو باللصق (تحديث 035) */
+  function newPeriodForm() {
+    let mode = 'list', cid = course.id, roster = null, seq = 0, saved = null;
+    formModal({
+      title: 'فترة جديدة', wide: true,
+      fields: `${periodFields(null)}
+        <div class="field"><label>الدورة</label><select id="np-course">${options([...courses].reverse(), cid)}</select></div>
+        <div class="field"><label>أسماء الطالبات (اختياري)</label>
+          <div class="tabs" style="margin-bottom:.6rem"><button type="button" class="active" data-t="list">جلب الأسماء من الدورة</button><button type="button" data-t="paste">كتابة / لصق الأسماء</button></div>
+          <div data-pane="list" id="np-list"></div>
+          <div data-pane="paste" class="hidden"><textarea name="names" rows="7" aria-label="أسماء الطالبات" placeholder="أسماء الجناحي&#10;سارة محمد"></textarea>
+            <div class="help">اسم في كل سطر، ويمكن اللصق من Excel أو Word. تُطابق الأسماء مع طالبات الدورة المختارة وتُعرض عليك للمراجعة قبل إضافتها.</div></div></div>
+        ${notesField(null)}`,
+      onOpen: form => {
+        const box = form.querySelector('#np-list'), sel = form.querySelector('#np-course');
+        const loadRoster = async () => {
+          const my = ++seq; roster = null; cid = sel.value; box.innerHTML = '<div class="loader"></div>';
+          try {
+            const [list, assign] = await Promise.all([
+              fetchAll(() => sb.from('v_enrollments').select('student_id, full_name, student_no, participation_status, current_level_name').eq('course_id', cid).order('student_id')),
+              fetchAll(() => sb.from('period_students').select('id, student_id, period_id, teacher_periods(name, teacher_id, teachers(full_name))').eq('course_id', cid).order('id'))]);
+            if (my !== seq) return; // تغيّرت الدورة أثناء التحميل
+            const where = sid => assign.filter(a => a.student_id === sid).map(label);
+            roster = { list: list.map(e => ({ ...e, full_name: plainName(e.full_name) })).sort(byName), where };
+            box.innerHTML = pickerHtml(roster.list, where, courses.find(c => c.id === cid).name); bindPicker(box);
+          } catch (err) { if (my === seq) { box.innerHTML = '<div class="alert err">تعذّر جلب أسماء الدورة. اختاري الدورة مرة أخرى للمحاولة.</div>'; toastError(err); } }
+        };
+        sel.addEventListener('change', loadRoster);
+        form.querySelectorAll('[data-t]').forEach(b => b.addEventListener('click', () => { mode = b.dataset.t;
+          form.querySelectorAll('[data-t]').forEach(x => x.classList.toggle('active', x === b)); form.querySelectorAll('[data-pane]').forEach(x => x.classList.toggle('hidden', x.dataset.pane !== mode)); }));
+        loadRoster();
+      },
+      onSubmit: async (d, form) => {
+        if (mode === 'list' && !roster) { toast('انتظري اكتمال تحميل أسماء الدورة', 'warn'); return false; }
+        const target = cid, ids = mode === 'list' ? pickedIds(form.querySelector('#np-list')) : [], names = mode === 'paste' ? d.names.trim() : '';
+        if (names && !parseNameList(names).length) { toast('لم يتم العثور على أسماء صالحة', 'warn'); return false; }
+        // التنبيه قبل إنشاء الفترة: التراجع لا يترك فترة فارغة
+        const conflicts = ids.map(sid => ({ name: roster.list.find(e => e.student_id === sid).full_name, where: roster.where(sid) })).filter(c => c.where.length);
+        if (conflicts.length && !(await confirmDialog(conflictText(conflicts, d.name.trim()), { title: 'طالبات مكررات', confirmText: 'نعم، أضيفيهن' }))) return false;
+        // إن فشلت إضافة الطالبات بعد إنشاء الفترة فإعادة الحفظ تكمل على نفس الفترة ولا تكررها
+        const payload = { ...periodPayload(d), course_id: target };
+        saved = saved ? await run(sb.from('teacher_periods').update(payload).eq('id', saved.id).select().single())
+          : await run(sb.from('teacher_periods').insert({ ...payload, teacher_id: id }).select().single());
+        if (ids.length) await run(sb.from('period_students').insert(ids.map(sid => ({ period_id: saved.id, student_id: sid, course_id: target }))));
+        toast(ids.length ? `تم حفظ الفترة وإضافة ${ids.length} طالبة` : 'تم حفظ الفترة');
+        if (target !== course.id) { // الفترة في دورة أخرى: ننتقل إليها، ومراجعة الأسماء الملصوقة تُفتح هناك
+          pendingNames = names ? { period: saved.id, names } : null;
+          location.hash = `#/teacher/${id}?course=${target}&period=${saved.id}`; return;
+        }
+        state.period = saved.id; await refresh();
+        if (names) reviewNames(saved, names);
       },
     });
   }
@@ -320,8 +429,8 @@ export async function render(el, { id, query }) {
   /** إضافة طالبات لفترة مع تأكيد عند وجودهن في فترة أخرى أو عند معلمة أخرى */
   async function insertStudents(p, ids) {
     if (!ids.length) { toast('لم تحددي أي طالبة', 'warn'); return false; }
-    const conflicts = ids.map(sid => ({ sid, o: otherPlaces(sid, p.id) })).filter(x => x.o.length);
-    if (conflicts.length && !(await confirmDialog(`تنبيه: ${conflicts.length} من الطالبات المحددات موجودات في فترة أخرى في نفس الدورة:\n${conflicts.map(c => `• ${enrOf(c.sid).full_name}: ${c.o.map(label).join('، ')}`).join('\n')}\n\nهل تريدين إضافتهن إلى «${p.name}» أيضًا؟`, { title: 'طالبات مكررات', confirmText: 'نعم، أضيفيهن' }))) return false;
+    const conflicts = ids.map(sid => ({ name: enrOf(sid).full_name, where: otherPlaces(sid, p.id).map(label) })).filter(c => c.where.length);
+    if (conflicts.length && !(await confirmDialog(conflictText(conflicts, p.name), { title: 'طالبات مكررات', confirmText: 'نعم، أضيفيهن' }))) return false;
     try {
       await run(sb.from('period_students').insert(ids.map(sid => ({ period_id: p.id, student_id: sid, course_id: course.id }))));
       toast(`تمت إضافة ${ids.length} طالبة إلى ${p.name}`); await refresh(); return true;
@@ -331,31 +440,21 @@ export async function render(el, { id, query }) {
   async function openAddStudents(p) {
     const inThis = new Set(rows.filter(r => r.period_id === p.id).map(r => r.student_id));
     const where = sid => otherPlaces(sid, p.id).map(label);
-    const cands = enr.filter(e => !inThis.has(e.student_id)).sort((a, b) => arCompare(a.full_name, b.full_name));
+    const cands = enr.filter(e => !inThis.has(e.student_id)).sort(byName);
     const m = modal({
       title: `إضافة طالبات إلى ${p.name}`, wide: true,
-      body: `<div class="tabs"><button class="active" data-t="list">اختيار من القائمة</button><button data-t="paste">كتابة / لصق الأسماء</button></div>
-        <div data-pane="list">${cands.length ? `<div class="filters"><div class="grow"><label>بحث</label><input type="search" id="s-q"></div>
-          <div style="flex:0;align-self:flex-end"><label class="check"><input type="checkbox" id="s-free"> غير الموزعات فقط</label></div></div>
-        <div class="muted" style="margin-bottom:.4rem">الطالبات المسجلات في «${esc(course.name)}». لإضافة طالبة غير مسجلة سجّليها في الدورة أولًا.</div>
-        <div class="table-wrap" style="max-height:50vh"><table><thead><tr><th><input type="checkbox" id="s-all" aria-label="تحديد الكل"></th><th>الطالبة</th><th>المشاركة</th><th>موزعة حاليًا على</th></tr></thead><tbody>
-        ${cands.map(e => { const w = where(e.student_id); return `<tr data-sid="${e.student_id}" data-name="${esc(normalizeName(e.full_name))}" data-free="${w.length ? 0 : 1}"><td><input type="checkbox" data-pick></td>
-          <td>${esc(e.full_name)} <small class="muted">${e.student_no}</small></td><td>${participationBadge(e.participation_status)}</td><td>${w.length ? `<span class="badge warn">⚠ ${esc(w.join('، '))}</span>` : '—'}</td></tr>`; }).join('')}
-        </tbody></table></div>` : emptyState('كل الطالبات المسجلات في الدورة موجودات في هذه الفترة، أو لا توجد طالبات مسجلات')}</div>
+      body: `<div class="tabs"><button class="active" data-t="list">جلب الأسماء من الدورة</button><button data-t="paste">كتابة / لصق الأسماء</button></div>
+        <div data-pane="list">${pickerHtml(cands, where, course.name)}</div>
         <div data-pane="paste" class="hidden">${NAMES_FIELD}</div>`,
       foot: `<button class="btn" id="s-go">${icon('check')} متابعة</button><button class="btn ghost" data-close>إلغاء</button>`,
     });
+    bindPicker(m.el.querySelector('[data-pane=list]'));
     let tab = 'list';
     m.el.querySelectorAll('[data-t]').forEach(b => b.addEventListener('click', () => { tab = b.dataset.t;
       m.el.querySelectorAll('[data-t]').forEach(x => x.classList.toggle('active', x === b)); m.el.querySelectorAll('[data-pane]').forEach(x => x.classList.toggle('hidden', x.dataset.pane !== tab)); }));
-    const filt = () => { const q = normalizeName(m.el.querySelector('#s-q')?.value || ''); const free = m.el.querySelector('#s-free')?.checked;
-      m.el.querySelectorAll('tr[data-sid]').forEach(tr => { tr.hidden = (q && !tr.dataset.name.includes(q)) || (free && tr.dataset.free === '0'); }); };
-    m.el.querySelector('#s-q')?.addEventListener('input', filt);
-    m.el.querySelector('#s-free')?.addEventListener('change', filt);
-    m.el.querySelector('#s-all')?.addEventListener('change', e => m.el.querySelectorAll('tr[data-sid]:not([hidden]) [data-pick]').forEach(cb => { cb.checked = e.target.checked; }));
     m.el.querySelector('#s-go').addEventListener('click', async ev => {
       if (tab === 'paste') { const t = m.el.querySelector('[name=names]').value; if (!t.trim()) return toast('اكتبي الأسماء أولًا', 'warn'); m.close(); reviewNames(p, t); return; }
-      const ids = [...m.el.querySelectorAll('tr[data-sid]')].filter(tr => tr.querySelector('[data-pick]').checked).map(tr => tr.dataset.sid);
+      const ids = pickedIds(m.el);
       ev.target.disabled = true;
       if (await insertStudents(p, ids)) m.close(); else ev.target.disabled = false;
     });
@@ -371,4 +470,8 @@ export async function render(el, { id, query }) {
           ...M.flatMap(([mm]) => [optLabel(v[mm + '_opt1_id']), optLabel(v[mm + '_opt2_id']), v[mm + '_note'] || ''])]; }))],
       `${teacher.full_name} - ${course.name}`, teacher.full_name);
   });
+
+  if (pendingNames) { const { period, names } = pendingNames, p = periods.find(x => x.id === period); pendingNames = null; if (p) reviewNames(p, names); }
+  // رابط «+ فترة» من خانة المعلمات أو صفحة الدورة يفتح نموذج الفترة مباشرة، وتحديث الصفحة لا يعيده
+  if (query.new && !ro) { history.replaceState(null, '', `#/teacher/${id}?course=${course.id}`); newPeriodForm(); }
 }

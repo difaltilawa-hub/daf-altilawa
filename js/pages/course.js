@@ -7,6 +7,33 @@ import { openEnrollForm, openLevelChange, openStatusChange, tagButtons, bindTagE
 import { openCourseForm } from './courses.js';
 import { exportXlsx } from '../xlsx.js';
 import { prevReachedMap, prevReachedHtml } from '../reached.js';
+import { avatarHtml } from '../imagepick.js';
+import { openAddToCourse } from './teachers.js';
+import { loadGroups, openGroupForm } from './supervision.js';
+import { periodCount, periodOrder, studentsText } from '../bycourse.js';
+
+/** معلمات الدورة ومجموعات مشرفاتها داخل صفحة الدورة (تحديث 037) */
+function mountStaff(box, course) {
+  const row = (av, name, small, href, label, off) => `<div class="bc-row" ${off ? 'style="opacity:.6"' : ''}>${av}<div><b>${esc(name)}</b><small>${esc(small)}</small></div><a class="btn sm ghost" href="${href}">${label}</a></div>`;
+  const cardHtml = (ic, title, add, rows, none) => `<div class="card-head"><h3>${icon(ic)} ${title}</h3>${canEdit() ? `<button class="btn sm" data-add>${icon('plus')} ${add}</button>` : ''}</div>${rows.length ? rows.join('') : `<div class="bc-none">${none}</div>`}`;
+  box.innerHTML = '<div class="card" id="c-teachers"><div class="loader"></div></div><div class="card" id="c-groups"><div class="loader"></div></div>';
+  // فشل أحد القسمين لا يوقف صفحة الدورة
+  const part = (sel, load) => { const c = box.querySelector(sel);
+    const draw = async () => { try { await load(c, draw); } catch (err) { c.innerHTML = `<div class="alert err" style="margin:0">${esc(err.message)}</div>`; } };
+    draw(); };
+  part('#c-teachers', async (c, draw) => {
+    const all = await run(sb.from('teachers').select('*, teacher_periods(id, name, sort_order, course_id, period_students(count))'));
+    const list = all.map(t => ({ ...t, ps: t.teacher_periods.filter(p => p.course_id === course.id).sort(periodOrder) })).filter(t => t.ps.length || t.course_id === course.id).sort((a, b) => arCompare(a.full_name, b.full_name));
+    c.innerHTML = cardHtml('user', 'المعلمات', 'إضافة معلمة أو فترة', list.map(t => row(avatarHtml(t.avatar, t.full_name, 34), t.full_name, t.ps.map(p => `${p.name} (${periodCount(p)})`).join('، ') || 'لا توجد فترات بعد', `#/teacher/${t.id}?course=${course.id}`, 'صفحتها', !t.is_active)), 'ما أضفتِ معلمات لهذه الدورة بعد');
+    c.querySelector('[data-add]')?.addEventListener('click', () => openAddToCourse(course, draw).catch(toastError));
+  });
+  part('#c-groups', async (c, draw) => {
+    const groups = await loadGroups(), abs = g => g.kind === 'absence';
+    const list = groups.filter(g => g.course_id === course.id).sort((a, b) => abs(a) - abs(b));
+    c.innerHTML = cardHtml('flower', 'مجموعات المشرفات', 'إضافة مجموعة', list.map(g => row(avatarHtml(g.icon || (abs(g) ? '🗂️' : '🌸'), g.name, 34), g.name, (abs(g) ? 'يتجمّع تلقائيًا' : studentsText(g.students_count)) + (g.is_active ? '' : ' · مؤرشفة'), `#/sgroup/${g.id}`, abs(g) ? 'فتح الحصر' : 'فتح المتابعة', !g.is_active)), 'ما أضفتِ مجموعات لهذه الدورة بعد');
+    c.querySelector('[data-add]')?.addEventListener('click', () => openGroupForm(null, groups, draw, course.id).catch(toastError));
+  });
+}
 
 export async function render(el, { id }) {
   const [courseRows, levels, allTags, noteTypes] = await Promise.all([
@@ -101,7 +128,9 @@ export async function render(el, { id }) {
     </div>
     ${course.notes ? `<div class="alert">${esc(course.notes)}</div>` : ''}
     <div class="stats" id="stats"></div>
+    <div class="bc-two no-print" id="staff"></div>
     <div class="card">
+      <div class="card-head"><h3>${icon('users')} طالبات الدورة</h3></div>
       <div class="filters">
         <div class="grow"><label>بحث</label><input type="search" id="q" placeholder="الاسم أو الرقم التعريفي"></div>
         <div><label>المستوى الحالي</label><select id="f-level">${options(levels, '', { empty: 'الكل' })}</select></div>
@@ -115,6 +144,7 @@ export async function render(el, { id }) {
       </table></div>
     </div>`;
   drawTable();
+  mountStaff(el.querySelector('#staff'), course);
 
   el.querySelector('#q').addEventListener('input', debounce(e => { state.q = e.target.value; drawTable(); }, 200));
   el.querySelector('#f-level').addEventListener('change', e => { state.level = e.target.value; drawTable(); });
