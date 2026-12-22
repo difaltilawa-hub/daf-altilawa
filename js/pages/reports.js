@@ -1,5 +1,5 @@
 import { lapsedChecker } from '../lapsed.js';
-import { sb, run, rpc, fetchAll, getCourses, getLevels, getTags, getFieldOptions, getSettings, currentCourseOf } from '../db.js';
+import { sb, run, rpc, fetchAll, getCourses, getLevels, getTags, getFieldOptions, getSettings, getSettingsFor, currentCourseOf } from '../db.js';
 import { esc, options, mapOptions, emptyState, fmtDate, toast, toastError, arCompare, today } from '../ui.js';
 import { icon } from '../icons.js';
 import { PARTICIPATION, GENERAL_STATUS, TEST_RESULTS, ACTION_TYPES, juzLabel } from '../constants.js';
@@ -195,7 +195,7 @@ export async function render(el, { query }) {
         columns: ['الرقم', 'اسم الطالبة', 'عدد الأجزاء المنجزة', 'الأجزاء', 'اجتازت اختبار'], rows: list.map(x => [x.s.student_no, x.s.full_name, x.juz.size, [...x.juz].sort((a, b) => a - b).join('، '), [...x.passed].sort((a, b) => a - b).join('، ')]) };
     }
     if (t === 'teachers') {
-      const [fo, st] = await Promise.all([getFieldOptions(), getSettings()]);
+      const [fo, st] = await Promise.all([getFieldOptions(), getSettingsFor(f.course)]);
       const lbl = oid => fo.find(o => o.id === oid)?.label || '';
       const rows = await fetchAll(() => { let q = sb.from('period_students').select('*, teacher_periods!inner(name, time_text, teacher_id, teachers(full_name))'); if (f.course) q = q.eq('course_id', f.course); if (f.teacher) q = q.eq('teacher_periods.teacher_id', f.teacher); return q; });
       const em = await enrMap(f.course);
