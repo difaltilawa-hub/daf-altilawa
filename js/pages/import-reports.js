@@ -54,6 +54,11 @@ export async function render(el, { query }) {
   const st = { course: query.course || '', group: query.group || '', week: 1, text: '', parsed: null };
   // X = كل مجموعات الدورة، وCX = المجموعات التي يُدرج فيها الآن (واحدة، أو كلها). لكل مجموعة: { G, syms, supSt, layout }
   let X = [], CX = [], roster = [], picks = new Map(), gpicks = new Map();
+  // ما اختارته بيدها في المعاينة: سطر ← { 'lqa1': رمز المجموعة، أو '' = فارغة } (تحديث 047)
+  let edits = new Map();
+  // المحفوظ في المتابعة لهذا الأسبوع: يظهر باهتًا في الخانة التي ليس لها رمز في التقرير، ولا يمسحه الحفظ
+  let saved = { key: '', map: new Map() };
+  const savedKey = () => `${st.course}|${st.group}|${st.week}`;
   const all = () => st.group === ALL;
 
   el.innerHTML = `
@@ -79,7 +84,7 @@ export async function render(el, { query }) {
   let turn = 0;
   async function loadGroup() {
     const mine = ++turn, gs = courseGroups();
-    picks = new Map(); gpicks = new Map(); X = []; CX = [];
+    picks = new Map(); gpicks = new Map(); edits = new Map(); X = []; CX = [];
     if (!gs.length) { $('#ir-week').innerHTML = ''; $('#ir-setup').innerHTML = st.course ? `<div class="alert warn" style="margin-top:.8rem">لا توجد مجموعة متابعة لهذه الدورة. ${canEdit('groups') ? `أنشئيها أولًا من <a href="#/supervision?all=1">المشرفات والمتابعة</a> (اختاري الدورة نفسها وعدد الأسابيع)، ثم ارجعي هنا.` : 'اطلبي من المديرة إضافتها أولًا، ثم ارجعي هنا.'}</div>` : ''; $('#ir-work').innerHTML = ''; return; }
     const [r, list] = await Promise.all([
       fetchAll(() => sb.from('v_enrollments').select('student_id, full_name, student_no').eq('course_id', st.course)),
@@ -158,14 +163,63 @@ export async function render(el, { query }) {
   // آخر لقاء في الدورة بدون بطاقة: تُحذف خانة بطاقة آخر يوم في آخر أسبوع
   const activeSlots = ({ G, layout }) => st.week === (G.total_weeks || 0) ? layout.slots.filter(x => !(x.k === 'btq' && x.d === (G.sessions_per_week || 2))) : layout.slots;
   const assign = (c, tokens) => {
-    const out = []; let i = 0; const extra = []; const SL = activeSlots(c);
+    const out = [], dropped = []; let i = 0; const extra = []; const SL = activeSlots(c);
     for (const t of tokens) {
-      const pre = resolve(c, t, null); if (pre.type === 'ignore') continue;
+      const pre = resolve(c, t, null); if (pre.type === 'ignore') { dropped.push(tokKey(t)); continue; }
       const slot = SL[i]; if (!slot) { extra.push(t); continue; }
       out.push({ slot, tok: t, r: resolve(c, t, slot) }); i++;
     }
-    return { cells: out, extra };
+    return { cells: out, extra, dropped: out.length < SL.length ? dropped : [] }; // dropped: رموز «تُتجاهل» وبقيت بعدها خانات فارغة
   };
+
+  async function loadSaved() {
+    const key = savedKey(), rows = await fetchAll(() => sb.from('sup_marks').select('id, sup_student_id, day_no, kind, symbol_id, source').in('group_id', CX.map(c => c.G.id)).eq('week_no', st.week).order('id'));
+    if (key === savedKey()) saved = { key, map: new Map(rows.map(m => [`${m.sup_student_id}|${m.kind}${m.day_no}`, m])) };
+  }
+  /** رمز محفوظ من قبل سيبقى بعد هذا الحفظ */
+  function savedSym(r, slot, x) {
+    if (saved.key !== savedKey() || (x && x.r.type !== 'skip')) return null;
+    const sid = picks.get(r.i), e = roster.find(y => y.student_id === sid); if (!e) return null;
+    const ss = r.c.supSt.find(y => y.student_id === sid) || r.c.supSt.find(y => !y.student_id && y.norm_name === matchKey(plainName(e.full_name)));
+    const m = ss && saved.map.get(`${ss.id}|${slot.k}${slot.d}`);
+    return m && !(x && m.source === 'import') ? r.c.syms.find(y => y.id === m.symbol_id) || null : null;
+  }
+  /** يضع اختياراتها اليدوية فوق ما قُرئ من التقرير */
+  function applyEdits(r) {
+    const e = edits.get(r.i); if (!e || !r.c) return r;
+    activeSlots(r.c).forEach((slot, si) => {
+      const v = e[slot.k + slot.d]; if (v === undefined) return;
+      const sym = v && r.c.syms.find(x => x.id === v); if (v && !sym) return;
+      r.cells[si] = { slot, tok: r.cells[si]?.tok, edited: true, r: sym ? { type: 'sym', sym } : { type: 'empty' } };
+    });
+    return r;
+  }
+  /** خانة في المعاينة: زر يفتح قائمة رموز المجموعة */
+  function cellHtml(r, si) {
+    const slot = activeSlots(r.c)[si], c = r.cells[si], t = c?.r.type, old = savedSym(r, slot, c);
+    const face = old ? `<span style="opacity:.5">${esc(old.emoji)}</span>` : !c ? '—' : t === 'sym' ? esc(c.r.sym.emoji) : t === 'skip' ? `⏳ ${esc(c.tok)}` : t === 'empty' ? '▫' : `${esc(c.tok)} ?`;
+    const name = old ? `${old.label} (محفوظ من قبل ويبقى)` : !c ? 'فارغة' : t === 'sym' ? c.r.sym.label : t === 'skip' ? 'تُترك فارغة للتعبئة لاحقًا' : t === 'empty' ? 'خانة فارغة' : 'رمز غير معروف';
+    const look = t === 'sym' || old ? `border:1px ${c?.edited ? 'solid var(--rose-600)' : 'solid transparent'};background:none` : t === 'unknown' ? 'border:1px dashed var(--rose-600);background:var(--err-bg)' : t === 'skip' ? 'border:1px dashed var(--rose-200);background:var(--warn-bg)' : 'border:1px dashed var(--rose-200);background:#fff;color:var(--rose-700)';
+    return `<button type="button" data-cell="${slot.k + slot.d}" style="min-width:44px;min-height:36px;border-radius:10px;padding:.15rem .45rem;font:inherit;cursor:pointer;${look}" title="${esc(name)}${c?.edited ? ' (اختيارك)' : ''} — اضغطي للاختيار" aria-label="${esc(`${r.name}، ${slotLabel(slot)}: ${name}`)}">${face}</button>`;
+  }
+  /** قائمة اختيار رمز الخانة مكان الزر */
+  function openCell(btn, r) {
+    const key = btn.dataset.cell, si = activeSlots(r.c).findIndex(x => x.k + x.d === key), kind = KIND_SYM[key.slice(0, 3)], cur = r.cells[si], list = liveSyms(r.c).filter(x => x.kind === kind);
+    if (cur?.r.type === 'sym' && !list.includes(cur.r.sym)) list.push(cur.r.sym);
+    const sel = document.createElement('select'); sel.dataset.cellPick = key; sel.style.minWidth = '130px'; sel.setAttribute('aria-label', btn.getAttribute('aria-label'));
+    sel.innerHTML = `<option value="" disabled ${cur?.r.type === 'sym' ? '' : 'selected'}>اختاري…</option>${list.map(x => `<option value="${x.id}" ${cur?.r.sym === x ? 'selected' : ''}>${esc(x.emoji)} ${esc(x.label)}</option>`).join('')}<option value="blank">▫ خانة فارغة</option>${cur?.edited ? '<option value="undo">↺ كما في التقرير</option>' : ''}`;
+    let done = false; const close = () => { if (done) return; done = true; if (sel.isConnected) sel.replaceWith(btn); };
+    sel.addEventListener('change', () => {
+      done = true; const e = { ...edits.get(r.i) };
+      if (sel.value === 'undo') delete e[key]; else e[key] = sel.value === 'blank' ? '' : sel.value;
+      Object.keys(e).length ? edits.set(r.i, e) : edits.delete(r.i);
+      drawResult(); $(`.ir-prev tr[data-i="${r.i}"] [data-cell="${key}"]`)?.focus({ preventScroll: true });
+    });
+    sel.addEventListener('blur', close);
+    sel.addEventListener('keydown', e => { if (e.key === 'Escape') { close(); btn.focus(); } });
+    btn.replaceWith(sel); sel.focus({ preventScroll: true });
+    try { sel.showPicker(); } catch { /* متصفح قديم: تفتح بضغطة ثانية */ }
+  }
 
   function drawWork() {
     if (!CX.length) return;
@@ -175,12 +229,15 @@ export async function render(el, { query }) {
       <button class="btn" id="ir-parse">قراءة التقرير</button>${p?.week ? ` <span class="muted">قرأت من العنوان: الأسبوع ${p.week}</span>` : ''}
       <div id="ir-res"></div></div>`;
     $('#ir-text').addEventListener('input', e => { st.text = e.target.value; });
-    $('#ir-parse').onclick = () => { st.text = $('#ir-text').value; st.parsed = parseReport(st.text); if (st.parsed.week && st.parsed.week <= $('#ir-week').options.length) { st.week = st.parsed.week; $('#ir-week').value = st.week; } picks = new Map(); gpicks = new Map(); drawWork(); };
+    $('#ir-parse').onclick = () => { st.text = $('#ir-text').value; st.parsed = parseReport(st.text); if (st.parsed.week && st.parsed.week <= $('#ir-week').options.length) { st.week = st.parsed.week; $('#ir-week').value = st.week; } picks = new Map(); gpicks = new Map(); edits = new Map(); drawWork(); };
     if (p) drawResult();
   }
 
   function drawResult() {
     const p = st.parsed; const box = $('#ir-res');
+    if (saved.key !== savedKey()) { const k = savedKey(); loadSaved().then(() => { if (k === savedKey() && saved.key === k && st.parsed === p && $('#ir-res')) drawResult(); }).catch(toastError); }
+    // ما اختارته لمعاني الرموز ولم تعتمده بعد يبقى عند إعادة الرسم
+    const keep = new Map([...box.querySelectorAll('.ir-unk tr[data-unk]')].map(tr => [tr.dataset.unk, ['[data-act]', '[data-label]', '[data-meaning]'].map(q => [q, tr.querySelector(q)?.value])]));
     if (!p.rows.length) { box.innerHTML = '<div class="alert warn" style="margin-top:.8rem">لم أجد أسطرًا فيها اسم ورموز.</div>'; return; }
     if (p.weeks.length > 1) { box.innerHTML = `<div class="alert warn" id="ir-weeks" style="margin-top:.8rem">في النص تقارير لأكثر من أسبوع (${p.weeks.join('، ')}). الصقي كل أسبوع لوحده حتى لا تختلط الرموز.</div>`; return; }
     const pool = roster.map(r => ({ id: r.student_id, full_name: cleanName(r.full_name), raw: r.full_name }));
@@ -193,7 +250,7 @@ export async function render(el, { query }) {
       if (!picks.has(i)) picks.set(i, elsewhere ? '' : guess);
       const sid = picks.get(i), its = all() ? groupsOf(sid) : [];
       const c = !all() ? CX[0] : !sid ? null : CX.find(x => x.G.id === gpicks.get(i)) || (its.length === 1 ? its[0] : null);
-      return { ...r, ...(c ? assign(c, r.tokens) : { cells: [], extra: [] }), mm, i, c, its, elsewhere };
+      return applyEdits({ ...r, ...(c ? assign(c, r.tokens) : { cells: [], extra: [], dropped: [] }), mm, i, c, its, elsewhere });
     });
     // الرموز غير المعروفة (مرة لكل رمز ونوع، ومعها المجموعات التي لا تعرفه)
     const unk = new Map(), add = (k, u, c) => { if (!unk.has(k)) unk.set(k, { ...u, n: 0, cs: new Set() }); const x = unk.get(k); x.n++; x.cs.add(c); };
@@ -210,13 +267,17 @@ export async function render(el, { query }) {
           <td><select data-pick><option value="">— تجاهل هذا السطر —</option>${roster.map(x => `<option value="${x.student_id}" ${x.student_id === sel ? 'selected' : ''}>${esc(x.full_name)}</option>`).join('')}</select>
             ${r.elsewhere ? `<br><span class="badge warn">في مجموعة ${esc(r.elsewhere.map(c => c.G.name).join('، '))}</span>` : ''}${r.mm.kind === 'review' ? '<br><span class="badge warn">تأكدي من الاسم</span>' : r.mm.kind === 'new' ? '<br><span class="badge err">غير موجودة في الدورة</span>' : r.mm.kind === 'dup' ? '<br><span class="badge err">مكررة في التقرير</span>' : ''}</td>
           ${all() ? `<td>${sel ? `<select data-grp>${r.c ? '' : '<option value="">— اختاري المجموعة —</option>'}${CX.map(c => `<option value="${c.G.id}" ${c === r.c ? 'selected' : ''}>${esc(c.G.name)}</option>`).join('')}</select>${r.its.length > 1 ? `<br><span class="badge warn">في أكثر من مجموعة: ${esc(r.its.map(c => c.G.name).join('، '))}</span>` : !r.its.length ? '<br><span class="badge warn">ليست في أي مجموعة</span>' : ''}` : ''}</td>` : ''}
-          ${r.c ? SL.map((s, si) => { const c = r.cells[si]; if (!c) return '<td class="muted">—</td>';
-            return `<td>${c.r.type === 'sym' ? `<span title="${esc(c.r.sym.label)}">${esc(c.r.sym.emoji)}</span>` : c.r.type === 'skip' ? `<span class="badge warn" title="تُترك فارغة للتعبئة لاحقًا">⏳ ${esc(c.tok)}</span>` : c.r.type === 'empty' ? '<span class="muted" title="خانة فارغة">▫</span>' : `<span class="badge err" title="رمز غير معروف">${esc(c.tok)} ?</span>`}</td>`; }).join('') : `<td>${esc(r.tokens.join(' '))}</td>`}
+          ${r.c ? SL.map((_, si) => `<td>${cellHtml(r, si)}</td>`).join('') : `<td>${esc(r.tokens.join(' '))}</td>`}
           <td>${r.extra.length ? `<span class="badge warn" title="رموز زائدة عن الخانات">زائد: ${esc(r.extra.join(''))}</span>` : ''}</td></tr>`; };
     const table = (c, list) => `<div class="table-wrap"><table class="ir-prev" ${c ? `data-prev="${c.G.id}"` : 'data-prev="none"'}><thead><tr><th class="num">#</th><th>الاسم في التقرير</th><th>الطالبة في الدورة</th>${all() ? '<th>المجموعة</th>' : ''}${c ? activeSlots(c).map(s => `<th>${slotLabel(s)}</th>`).join('') : '<th>الرموز</th>'}<th></th></tr></thead><tbody>${list.map(rowHtml).join('')}</tbody></table></div>`;
+    // رمز محفوظ بمعنى «يُتجاهل» وترك خانات فارغة أو أزاح ما بعده
+    const lost = new Map(); for (const r of rows) if (picks.get(r.i)) for (const k of new Set(r.dropped)) { if (!lost.has(k)) lost.set(k, { names: [], cs: new Set() }); lost.get(k).names.push(r.name); lost.get(k).cs.add(r.c); }
     const last = CX.some(c => activeSlots(c).length < c.layout.slots.length);
     box.innerHTML = `
       ${away.length ? `<div class="alert warn" id="ir-away" style="margin-top:.8rem">${studentsText(away.length)} في هذا النص من مجموعات أخرى، فتجاهلت أسطرهن حتى لا يُضفن إلى «${esc(CX[0].G.name)}». <button class="btn sm" id="ir-split">توزيع الأسماء على مجموعاتها</button></div>` : ''}
+      ${lost.size ? `<div class="alert warn" id="ir-lost" style="margin-top:.8rem"><b>رموز محفوظة بمعنى «يُتجاهل» وبقيت بسببها خانات فارغة:</b>
+        ${[...lost].map(([k, x]) => `<div style="margin-top:.4rem"><span style="font-size:1.2rem">${esc(k)}</span> عند ${studentsText(x.names.length)}: ${esc(x.names.slice(0, 5).join('، '))}${x.names.length > 5 ? '…' : ''} <button class="btn sm" data-unlose="${esc(k)}">إلغاء التجاهل</button></div>`).join('')}
+        <small>إذا كان الرمز تقييمًا أو غيابًا فألغي تجاهله. وإذا كان علامة زائدة فاتركيه.</small></div>` : ''}
       ${unk.size ? `<div class="alert warn" style="margin-top:.8rem"><b>رموز لم أتعرّف عليها (${unk.size})</b> — حدّدي معنى كل رمز مرة واحدة، ويُحفظ ${all() ? 'لكل مجموعة ورد فيها' : 'لهذه المجموعة'}:</div>
         <div class="table-wrap"><table class="ir-unk"><thead><tr><th>الرمز</th><th>في خانة</th><th>تكرر</th><th>معناه</th>${admin ? '<th>اسم الرمز الجديد</th><th>نوعه</th>' : ''}</tr></thead><tbody>
         ${[...unk.values()].map(u => `<tr data-unk="${esc(u.kind + '|' + u.key)}"><td style="font-size:1.4rem">${esc(u.tok)}</td><td>${u.kind === 'extra' ? 'زائد بعد آخر خانة' : KIND_LABEL[u.kind]}${all() ? `<br><small class="muted">${esc([...u.cs].map(c => c.G.name).join('، '))}</small>` : ''}</td><td class="num">${u.n}</td>
@@ -227,13 +288,20 @@ export async function render(el, { query }) {
         ${!admin ? '<div class="muted" style="font-size:.82rem">إذا كان الرمز ليس مثل أي رمز في القائمة، اختاري «اتركي خاناته فارغة»، أو اطلبي من المديرة إضافته قبل الحفظ.</div>' : CX.every(c => c.G.own_symbols) ? '' : `<div class="muted" style="font-size:.82rem">لإضافة رموز الدورة القديمة كرموز جديدة، اضغطي أولًا «جعل رموز هذه الدورة خاصة بها» ${all() ? 'داخل كل مجموعة ' : ''}بالأعلى.</div>`}
         <button class="btn secondary" id="ir-apply-unk">اعتماد معاني الرموز</button>` : ''}
       <h3 style="margin:1rem 0 .4rem">المعاينة — الأسبوع ${st.week} — ${okRows} من ${rows.length} طالبة ${all() ? 'موزّعة على مجموعتها' : 'مطابقة'}</h3>
+      <div class="muted" style="margin-bottom:.5rem">اضغطي أي خانة لتختاري تقييمها أو تغيّريه قبل الحفظ. والرمز الباهت محفوظ من قبل.</div>
       ${all() ? `${wait.length ? `<h4 style="margin:.8rem 0 .3rem">⚠️ تحتاج مراجعتك (${wait.length}) <small class="muted">لن تُحفظ حتى تحددي الطالبة ومجموعتها</small></h4>${table(null, wait)}` : ''}
         ${CX.map(c => [c, rows.filter(r => r.c === c)]).filter(([, l]) => l.length).map(([c, l]) => `<h4 style="margin:.8rem 0 .3rem">${esc(c.G.name)} — ${studentsText(l.length)}</h4>${table(c, l)}`).join('')}` : table(CX[0], rows)}
       <div style="margin-top:.8rem;display:flex;gap:.5rem;align-items:center;flex-wrap:wrap">${last ? '<div class="muted" style="width:100%">🏁 هذا آخر أسبوع: اللقاء الأخير تلاوة فقط، فلا توجد خانة بطاقة له.</div>' : ''}<button class="btn" id="ir-save" ${unk.size ? 'disabled title="حدّدي معاني الرموز غير المعروفة أولًا"' : ''}>💾 حفظ الأسبوع ${st.week}${all() ? ' لكل المجموعات' : ''}</button>
         <span class="muted" style="font-size:.85rem">يستبدل خانات هذا الأسبوع للطالبات المطابقات فقط. الطالبة غير الموجودة في الدورة: ${canEdit('courses') ? 'استورديها أولًا من «<a href="#/import">استيراد القوائم</a>».' : 'اطلبي من المديرة تسجيلها فيها أولًا.'}</span></div>`;
 
-    box.querySelectorAll('[data-pick]').forEach(s => s.addEventListener('change', () => { const tr = s.closest('tr'), i = +tr.dataset.i; picks.set(i, s.value); if (all()) { gpicks.delete(i); drawResult(); } else tr.classList.toggle('ir-skip', !s.value); }));
-    box.querySelectorAll('[data-grp]').forEach(s => s.addEventListener('change', () => { gpicks.set(+s.closest('tr').dataset.i, s.value); drawResult(); }));
+    for (const tr of box.querySelectorAll('.ir-unk tr[data-unk]')) for (const [q, v] of keep.get(tr.dataset.unk) || []) { const x = tr.querySelector(q); if (x && v != null && (x.tagName !== 'SELECT' || [...x.options].some(o => o.value === v))) x.value = v; }
+    box.querySelectorAll('[data-cell]').forEach(b => b.addEventListener('click', () => openCell(b, rows.find(r => r.i === +b.closest('tr').dataset.i))));
+    box.querySelectorAll('[data-unlose]').forEach(b => b.addEventListener('click', async () => {
+      const k = b.dataset.unlose; b.disabled = true;
+      try { for (const c of lost.get(k).cs) { delete c.layout.rules[k]; await saveLayout(c); } drawSetup(); drawResult(); } catch (err) { b.disabled = false; toastError(err); }
+    }));
+    box.querySelectorAll('[data-pick]').forEach(s => s.addEventListener('change', () => { const tr = s.closest('tr'), i = +tr.dataset.i; picks.set(i, s.value); if (all()) { gpicks.delete(i); edits.delete(i); drawResult(); } else tr.classList.toggle('ir-skip', !s.value); }));
+    box.querySelectorAll('[data-grp]').forEach(s => s.addEventListener('change', () => { const i = +s.closest('tr').dataset.i; gpicks.set(i, s.value); edits.delete(i); drawResult(); }));
     $('#ir-split')?.addEventListener('click', () => { st.group = ALL; drawGroups(); loadGroup().catch(toastError); });
     box.querySelectorAll('.ir-unk [data-act]').forEach(s => s.addEventListener('change', () => { if (!admin) return; const tr = s.closest('tr'); const nw = s.value === 'new'; tr.querySelector('[data-label]').disabled = !nw; tr.querySelector('[data-meaning]').disabled = !nw; }));
     $('#ir-apply-unk')?.addEventListener('click', async e => {
@@ -284,6 +352,7 @@ export async function render(el, { query }) {
     try {
       for (const p of parts) done.push({ ...p, ...(await saveOne(p.c, p.chosen, W)) });
       const cells = done.reduce((a, p) => a + p.n, 0), pend = done.flatMap(p => p.pend);
+      await loadSaved().catch(e => console.warn('saved', e)); if (st.parsed && st.week === W) drawResult();
       toast(`تم حفظ الأسبوع ${W}: ${chosen.length} طالبة، ${cells} خانة ✅`, 'success', 5000);
       $('#ir-res').insertAdjacentHTML('beforeend', `<div class="alert ok" style="margin-top:.6rem">تم الحفظ. ${canOpen('sgroup') ? `افتحي ${done.map(p => `<a href="#/sgroup/${p.c.G.id}?tab=track&week=${W}">${all() ? `${esc(p.c.G.name)} (${p.chosen.length})` : 'متابعة المجموعة'}</a>`).join('، ')} للتأكد، أو الصقي` : 'الصقي'} تقرير الأسبوع التالي.${pend.length ? `<br>⏳ ${studentsText(new Set(pend.map(p => p.s)).size)} تُركت لهن خانات فارغة. تظهر أسماؤهن في الأسبوع ${W} داخل المتابعة، وفي ${canOpen('missing') ? `<a href="#/missing?course=${st.course}">بيانات ناقصة</a>` : 'بيانات ناقصة'}، إلى أن تُعبّأ.` : ''}</div>`);
     } catch (err) { toastError(done.length ? new Error(`حُفظت ${done.map(p => '«' + p.c.G.name + '»').join('، ')} فقط، ثم توقف الحفظ: ${err.message}. اضغطي حفظ مرة أخرى.`) : err); }
@@ -305,9 +374,9 @@ export async function render(el, { query }) {
       const ss = bySid.get(picks.get(r.i));
       activeSlots(c).forEach((slot, si) => {
         const x = r.cells[si];
-        if (x?.r.type === 'sym') ups.push({ group_id: G.id, sup_student_id: ss.id, week_no: W, day_no: slot.d, kind: slot.k, symbol_id: x.r.sym.id, source: 'import' });
+        if (x?.r.type === 'sym') ups.push({ group_id: G.id, sup_student_id: ss.id, week_no: W, day_no: slot.d, kind: slot.k, symbol_id: x.r.sym.id, source: x.edited && admin ? 'manual' : 'import' }); // صلاحية غير الإدارة: مصدر «إدراج» فقط
         else if (x?.r.type === 'skip') { dels.push({ ss: ss.id, d: slot.d, k: slot.k, imported: true }); if (fillable(G, slot)) pend.push({ w: W, s: ss.id, d: slot.d, k: slot.k, t: x.tok }); } // ما عبّته بيدها لا يُمسح
-        else dels.push({ ss: ss.id, d: slot.d, k: slot.k });
+        else if (x) dels.push({ ss: ss.id, d: slot.d, k: slot.k }); // ما ليس له رمز في التقرير لا يُمسح المحفوظ فيه
       });
     }
     for (let i = 0; i < ups.length; i += 200) await run(sb.from('sup_marks').upsert(ups.slice(i, i + 200), { onConflict: 'sup_student_id,week_no,day_no,kind' }));
