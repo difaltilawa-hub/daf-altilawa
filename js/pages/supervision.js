@@ -108,10 +108,11 @@ export async function render(el, { query = {} } = {}) {
     <div class="bc-foot"><a class="btn sm secondary" href="#/sgroup/${g.id}">${isAbs(g) ? 'فتح الحصر' : 'فتح المتابعة'}</a>
       ${canEdit('groups') ? `<button class="btn sm ghost" data-toggle>${g.is_active ? 'أرشفة' : 'تنشيط'}</button>` : ''}
       ${isAdmin() ? `<button class="btn sm danger" data-del title="حذف" aria-label="حذف ${esc(g.name)}">${icon('trash')}</button>` : ''}</div></div>`;
+  const oldBtn = canEdit('old_reports') ? '<div class="actions"><a class="btn secondary" href="#/import-reports">📥 إدراج تقارير قديمة</a></div>' : '';
   const draw = () => {
     if (mine) {
       const list = byCourse(groups.filter(g => g.is_active));
-      el.innerHTML = `<div class="page-head"><div><h1>مجموعاتي</h1><div class="sub">اختاري المجموعة لفتح المتابعة</div></div></div>
+      el.innerHTML = `<div class="page-head"><div><h1>مجموعاتي</h1><div class="sub">اختاري المجموعة لفتح المتابعة</div></div>${oldBtn}</div>
         ${announcementsHtml(anns)}
         <div id="by-course">${list.length ? coursesHtml('mygroups', list, { sub, mark: g => { const ic = g.course && icons.get('user', g.course.id, session.user.id); return ic ? `<span class="ci-course">${avatarHtml(ic, '', 28)}</span>` : ''; }, body: g => `<div class="bc-grid">${g.items.map(myCard).join('')}</div>` })
           : emptyState('لم تُضَف لأي مجموعة بعد. تواصلي مع المديرة لإضافتك.', 'flower')}</div>`;

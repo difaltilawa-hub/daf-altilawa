@@ -39,6 +39,7 @@ const NAV = [
   ['teachers', 'user', 'المعلمات'],
   ['supervision', 'flower', 'المشرفات والمتابعة'],
   ['missing', 'clock', 'بيانات ناقصة', 'admin'],
+  ['import-reports', 'upload', 'إدراج تقارير قديمة', 'old_reports'], // للمديرة زرها في الإعدادات (تحديث 046)
   ['attendance', 'checklist', 'الحضور والإنجاز'],
   ['evaluations', 'star', 'التقييم والمناهج'],
   ['juz', 'book', 'إنجاز الأجزاء'],
@@ -53,11 +54,11 @@ const ALL_GROUPS = 'supervision?all=1';
 /** عناصر القائمة حسب صلاحيات الحساب. النص وحده عنوان فوق مجموعة عناصر (تحديث 045) */
 function navItems() {
   const sup = isSupervisor(), te = isTeacher();
-  if (!sup && !te && seesAll()) return NAV.filter(n => !n || n[3] !== 'admin' || isAdmin());
+  if (!sup && !te && seesAll()) return NAV.filter(n => !n || !n[3] || (n[3] === 'admin' ? isAdmin() : !isAdmin() && canEdit(n[3])));
   if (!isStaff() && !te) return SUP_NAV;
   if (!isStaff() && !sup) return [NAV[0], ['messages', 'inbox', 'الرسائل'], MY_PAGE(), ['account', 'settings', 'حسابي']];
   // أكثر من صلاحية، أو إدخال أقسام محددة
-  const staff = NAV.filter(n => n && n[0] && n[3] !== 'admin' && n[0] !== 'settings' && (seesAll() || (n[0] === 'supervision' ? canEdit('groups') : n[0] === 'teachers' ? canEdit('teachers') || canEdit('teacher_evals') : canOpen(n[0]))) && isStaff())
+  const staff = NAV.filter(n => n && n[0] && n[3] !== 'admin' && n[0] !== 'settings' && (n[3] ? canEdit(n[3]) : seesAll() || (n[0] === 'supervision' ? canEdit('groups') : n[0] === 'teachers' ? canEdit('teachers') || canEdit('teacher_evals') : canOpen(n[0]))) && isStaff())
     .map(n => sup && n[0] === 'supervision' ? [ALL_GROUPS, n[1], 'كل المجموعات'] : n);
   return [NAV[0], ...(sup || te ? [['messages', 'inbox', 'الرسائل']] : []),
     ...(sup ? ['🌸 عملي كمشرفة', ...SUP_NAV.filter(n => ['supervision', 'missing'].includes(n[0]) || (n[0] === 'teachers' && !staff.some(s => s[0] === 'teachers')))] : []),

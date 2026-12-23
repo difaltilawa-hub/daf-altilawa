@@ -1,9 +1,9 @@
 // إدراج تقارير الدورات القديمة كنصوص: يقرأ الأسماء والرموز ويملأ خانات المتابعة لأسبوع محدد
-import { sb, run, fetchAll, getCourses, isAdmin } from '../db.js';
+import { sb, run, rpc, fetchAll, getCourses, isAdmin, canEdit, canOpen } from '../db.js';
 import { esc, options, toast, toastError, confirmDialog, arCompare } from '../ui.js';
 import { matchKey, plainName, matchEntries } from '../normalize.js';
 import { studentsText } from '../bycourse.js';
-import { changeSkip, resetMissing } from '../missing.js';
+import { unhideMissing, resetMissing } from '../missing.js';
 
 const ORD = ['الأول', 'الثاني', 'الثالث', 'الرابع', 'الخامس', 'السادس', 'السابع', 'الثامن', 'التاسع', 'العاشر', 'الحادي عشر', 'الثاني عشر'];
 const KIND_SYM = { lqa: 'tilawa', btq: 'bataqa', chl: 'challenge' };
@@ -47,7 +47,8 @@ export function parseReport(text) {
 const ALL = '*'; // كل مجموعات الدورة: الموقع يوزّع الأسماء على مجموعاتها (تحديث 045)
 
 export async function render(el, { query }) {
-  if (!isAdmin()) { el.innerHTML = '<div class="alert err">هذه الصفحة للمديرة والمشرفة العامة فقط.</div>'; return; }
+  if (!canEdit('old_reports')) { el.innerHTML = '<div class="alert err">إدراج التقارير القديمة ليس ضمن صلاحيات حسابك.</div>'; return; }
+  const admin = isAdmin(); // الرموز نفسها تعدّلها الإدارة فقط (تحديث 046)
   const courses = await getCourses();
   const groups = (await run(sb.from('sup_groups').select('*').order('created_at'))).filter(g => g.kind !== 'absence');
   const st = { course: query.course || '', group: query.group || '', week: 1, text: '', parsed: null };
@@ -57,7 +58,7 @@ export async function render(el, { query }) {
 
   el.innerHTML = `
     <div class="page-head"><div><h1>📥 إدراج تقارير الدورات القديمة</h1><div class="sub">الصقي نص التقرير الأسبوعي كما هو، فيقرأ الموقع الأسماء والرموز ويملأ خانات المتابعة لذلك الأسبوع</div></div>
-      <div class="actions"><a class="btn ghost" href="#/settings?tab=courseSetup">⚙️ الإعدادات</a></div></div>
+      ${admin ? '<div class="actions"><a class="btn ghost" href="#/settings?tab=courseSetup">⚙️ الإعدادات</a></div>' : ''}</div>
     <div class="card">
       <div class="filters">
         <div><label>الدورة</label><select id="ir-course">${options([...courses].reverse(), st.course, { empty: '— اختاري الدورة —' })}</select></div>
@@ -79,7 +80,7 @@ export async function render(el, { query }) {
   async function loadGroup() {
     const mine = ++turn, gs = courseGroups();
     picks = new Map(); gpicks = new Map(); X = []; CX = [];
-    if (!gs.length) { $('#ir-week').innerHTML = ''; $('#ir-setup').innerHTML = st.course ? `<div class="alert warn" style="margin-top:.8rem">لا توجد مجموعة متابعة لهذه الدورة. أنشئيها أولًا من <a href="#/supervision">المشرفات والمتابعة</a> (اختاري الدورة نفسها وعدد الأسابيع)، ثم ارجعي هنا.</div>` : ''; $('#ir-work').innerHTML = ''; return; }
+    if (!gs.length) { $('#ir-week').innerHTML = ''; $('#ir-setup').innerHTML = st.course ? `<div class="alert warn" style="margin-top:.8rem">لا توجد مجموعة متابعة لهذه الدورة. ${canEdit('groups') ? `أنشئيها أولًا من <a href="#/supervision?all=1">المشرفات والمتابعة</a> (اختاري الدورة نفسها وعدد الأسابيع)، ثم ارجعي هنا.` : 'اطلبي من المديرة إضافتها أولًا، ثم ارجعي هنا.'}</div>` : ''; $('#ir-work').innerHTML = ''; return; }
     const [r, list] = await Promise.all([
       fetchAll(() => sb.from('v_enrollments').select('student_id, full_name, student_no').eq('course_id', st.course)),
       Promise.all(gs.map(async G => {
@@ -120,7 +121,7 @@ export async function render(el, { query }) {
     const id = x => all() ? `data-b="${x}"` : `data-b="${x}" id="${x}"`;
     box.innerHTML = `
       <div class="ir-box">
-        <div><b>رموز هذه المجموعة:</b> ${G.own_symbols ? `<span class="badge ok">رموز خاصة بهذه الدورة</span> لا تتأثر برموز الإدارة ولا تؤثر على الدورات الأخرى. <a class="btn sm ghost" href="#/settings?tab=symbols&group=${G.id}">✏️ تعديل رموزها</a>` : `<span class="badge info">${G.symbols_course_id ? 'رموز الدورة' : 'الرموز العامة'}</span> <button class="btn sm secondary" ${id('ir-own')}>جعل رموز هذه الدورة خاصة بها</button> <button class="btn sm ghost" ${id('ir-own-empty')}>خاصة وتبدأ فاضية</button> <small class="muted">(للدورات القديمة التي كانت لها رموز مختلفة)</small>`}</div>
+        <div><b>رموز هذه المجموعة:</b> ${G.own_symbols ? `<span class="badge ok">رموز خاصة بهذه الدورة</span> لا تتأثر برموز الإدارة ولا تؤثر على الدورات الأخرى.${admin ? ` <a class="btn sm ghost" href="#/settings?tab=symbols&group=${G.id}">✏️ تعديل رموزها</a>` : ''}` : `<span class="badge info">${G.symbols_course_id ? 'رموز الدورة' : 'الرموز العامة'}</span>${!admin ? '' : ` <button class="btn sm secondary" ${id('ir-own')}>جعل رموز هذه الدورة خاصة بها</button> <button class="btn sm ghost" ${id('ir-own-empty')}>خاصة وتبدأ فاضية</button> <small class="muted">(للدورات القديمة التي كانت لها رموز مختلفة)</small>`}`}</div>
         <div class="ir-legend">${liveSyms(c).filter(s => s.kind !== 'activity').map(s => `<span class="badge grey" title="${esc(s.label)}">${esc(s.emoji)} ${esc(s.label)} <small>(${s.kind === 'tilawa' ? 'تلاوة' : s.kind === 'bataqa' ? 'بطاقة' : 'تحدي'})</small></span>`).join(' ')}</div>
       </div>
       <div class="ir-box"><b>ترتيب الخانات في سطر التقرير</b> <small class="muted">(من اليمين بعد الاسم)</small>
@@ -202,7 +203,7 @@ export async function render(el, { query }) {
     // الرمز المقابل في كل مجموعة يُعرف بنوعه وشكله واسمه، فلا يُعرض إلا ما هو موجود في كل المجموعات المعنية
     const same = (c, s) => liveSyms(c).find(x => x.kind === s.kind && x.emoji === s.emoji && x.label === s.label);
     const symOpts = u => { const [c0, ...more] = u.cs; return liveSyms(c0).filter(s => s.kind === KIND_SYM[u.kind] && more.every(c => same(c, s))).map(s => `<option value="sym:${s.id}">${esc(s.emoji)} ${esc(s.label)}</option>`).join(''); };
-    const own = u => u.kind !== 'extra' && [...u.cs].every(c => c.G.own_symbols);
+    const own = u => admin && u.kind !== 'extra' && [...u.cs].every(c => c.G.own_symbols);
     const okRows = rows.filter(r => picks.get(r.i) && r.c).length, wait = all() ? rows.filter(r => !r.c) : [];
     const rowHtml = r => { const sel = picks.get(r.i), SL = r.c ? activeSlots(r.c) : [];
       return `<tr data-i="${r.i}" class="${sel ? '' : 'ir-skip'}"><td class="num muted">${r.i + 1}</td><td>${esc(r.name)}</td>
@@ -217,28 +218,28 @@ export async function render(el, { query }) {
     box.innerHTML = `
       ${away.length ? `<div class="alert warn" id="ir-away" style="margin-top:.8rem">${studentsText(away.length)} في هذا النص من مجموعات أخرى، فتجاهلت أسطرهن حتى لا يُضفن إلى «${esc(CX[0].G.name)}». <button class="btn sm" id="ir-split">توزيع الأسماء على مجموعاتها</button></div>` : ''}
       ${unk.size ? `<div class="alert warn" style="margin-top:.8rem"><b>رموز لم أتعرّف عليها (${unk.size})</b> — حدّدي معنى كل رمز مرة واحدة، ويُحفظ ${all() ? 'لكل مجموعة ورد فيها' : 'لهذه المجموعة'}:</div>
-        <div class="table-wrap"><table class="ir-unk"><thead><tr><th>الرمز</th><th>في خانة</th><th>تكرر</th><th>معناه</th><th>اسم الرمز الجديد</th><th>نوعه</th></tr></thead><tbody>
+        <div class="table-wrap"><table class="ir-unk"><thead><tr><th>الرمز</th><th>في خانة</th><th>تكرر</th><th>معناه</th>${admin ? '<th>اسم الرمز الجديد</th><th>نوعه</th>' : ''}</tr></thead><tbody>
         ${[...unk.values()].map(u => `<tr data-unk="${esc(u.kind + '|' + u.key)}"><td style="font-size:1.4rem">${esc(u.tok)}</td><td>${u.kind === 'extra' ? 'زائد بعد آخر خانة' : KIND_LABEL[u.kind]}${all() ? `<br><small class="muted">${esc([...u.cs].map(c => c.G.name).join('، '))}</small>` : ''}</td><td class="num">${u.n}</td>
-          <td><select data-act>${u.kind === 'extra' ? '<option value="ignore">يُتجاهل (مثل علامة التميز)</option><option value="empty">خانة فارغة</option>' : `${own(u) ? '<option value="new">➕ رمز جديد لهذه الدورة</option>' : ''}<optgroup label="يُعتبر نفس">${symOpts(u)}</optgroup><option value="skip">⏳ اتركي خاناته فارغة وأعبّيها لاحقًا (مع تنبيه)</option><option value="empty">خانة فارغة بدون تنبيه (مثل غياب تابع)</option><option value="ignore">يُتجاهل (لا يأخذ خانة، مثل علامة التميز)</option>`}</select></td>
-          <td><input data-label maxlength="60" placeholder="مثال: أنجزت" ${own(u) ? '' : 'disabled'}></td>
-          <td><select data-meaning ${own(u) ? '' : 'disabled'}>${Object.entries(MEANINGS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></td></tr>`).join('')}
+          <td><select data-act>${u.kind === 'extra' ? '<option value="ignore">يُتجاهل (مثل علامة التميز)</option><option value="empty">خانة فارغة</option>' : `${own(u) ? '<option value="new">➕ رمز جديد لهذه الدورة</option>' : ''}<optgroup label="يُعتبر نفس">${symOpts(u)}</optgroup><option value="skip" ${admin ? '' : 'selected'}>⏳ اتركي خاناته فارغة وأعبّيها لاحقًا (مع تنبيه)</option><option value="empty">خانة فارغة بدون تنبيه (مثل غياب تابع)</option><option value="ignore">يُتجاهل (لا يأخذ خانة، مثل علامة التميز)</option>`}</select></td>
+          ${admin ? `<td><input data-label maxlength="60" placeholder="مثال: أنجزت" ${own(u) ? '' : 'disabled'}></td>
+          <td><select data-meaning ${own(u) ? '' : 'disabled'}>${Object.entries(MEANINGS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></td>` : ''}</tr>`).join('')}
         </tbody></table></div>
-        ${CX.every(c => c.G.own_symbols) ? '' : `<div class="muted" style="font-size:.82rem">لإضافة رموز الدورة القديمة كرموز جديدة، اضغطي أولًا «جعل رموز هذه الدورة خاصة بها» ${all() ? 'داخل كل مجموعة ' : ''}بالأعلى.</div>`}
+        ${!admin ? '<div class="muted" style="font-size:.82rem">إذا كان الرمز ليس مثل أي رمز في القائمة، اختاري «اتركي خاناته فارغة»، أو اطلبي من المديرة إضافته قبل الحفظ.</div>' : CX.every(c => c.G.own_symbols) ? '' : `<div class="muted" style="font-size:.82rem">لإضافة رموز الدورة القديمة كرموز جديدة، اضغطي أولًا «جعل رموز هذه الدورة خاصة بها» ${all() ? 'داخل كل مجموعة ' : ''}بالأعلى.</div>`}
         <button class="btn secondary" id="ir-apply-unk">اعتماد معاني الرموز</button>` : ''}
       <h3 style="margin:1rem 0 .4rem">المعاينة — الأسبوع ${st.week} — ${okRows} من ${rows.length} طالبة ${all() ? 'موزّعة على مجموعتها' : 'مطابقة'}</h3>
       ${all() ? `${wait.length ? `<h4 style="margin:.8rem 0 .3rem">⚠️ تحتاج مراجعتك (${wait.length}) <small class="muted">لن تُحفظ حتى تحددي الطالبة ومجموعتها</small></h4>${table(null, wait)}` : ''}
         ${CX.map(c => [c, rows.filter(r => r.c === c)]).filter(([, l]) => l.length).map(([c, l]) => `<h4 style="margin:.8rem 0 .3rem">${esc(c.G.name)} — ${studentsText(l.length)}</h4>${table(c, l)}`).join('')}` : table(CX[0], rows)}
       <div style="margin-top:.8rem;display:flex;gap:.5rem;align-items:center;flex-wrap:wrap">${last ? '<div class="muted" style="width:100%">🏁 هذا آخر أسبوع: اللقاء الأخير تلاوة فقط، فلا توجد خانة بطاقة له.</div>' : ''}<button class="btn" id="ir-save" ${unk.size ? 'disabled title="حدّدي معاني الرموز غير المعروفة أولًا"' : ''}>💾 حفظ الأسبوع ${st.week}${all() ? ' لكل المجموعات' : ''}</button>
-        <span class="muted" style="font-size:.85rem">يستبدل خانات هذا الأسبوع للطالبات المطابقات فقط. الطالبة غير الموجودة في الدورة: استورديها أولًا من «استيراد القوائم».</span></div>`;
+        <span class="muted" style="font-size:.85rem">يستبدل خانات هذا الأسبوع للطالبات المطابقات فقط. الطالبة غير الموجودة في الدورة: ${canEdit('courses') ? 'استورديها أولًا من «<a href="#/import">استيراد القوائم</a>».' : 'اطلبي من المديرة تسجيلها فيها أولًا.'}</span></div>`;
 
     box.querySelectorAll('[data-pick]').forEach(s => s.addEventListener('change', () => { const tr = s.closest('tr'), i = +tr.dataset.i; picks.set(i, s.value); if (all()) { gpicks.delete(i); drawResult(); } else tr.classList.toggle('ir-skip', !s.value); }));
     box.querySelectorAll('[data-grp]').forEach(s => s.addEventListener('change', () => { gpicks.set(+s.closest('tr').dataset.i, s.value); drawResult(); }));
     $('#ir-split')?.addEventListener('click', () => { st.group = ALL; drawGroups(); loadGroup().catch(toastError); });
-    box.querySelectorAll('.ir-unk [data-act]').forEach(s => s.addEventListener('change', () => { const tr = s.closest('tr'); const nw = s.value === 'new'; tr.querySelector('[data-label]').disabled = !nw; tr.querySelector('[data-meaning]').disabled = !nw; }));
+    box.querySelectorAll('.ir-unk [data-act]').forEach(s => s.addEventListener('change', () => { if (!admin) return; const tr = s.closest('tr'); const nw = s.value === 'new'; tr.querySelector('[data-label]').disabled = !nw; tr.querySelector('[data-meaning]').disabled = !nw; }));
     $('#ir-apply-unk')?.addEventListener('click', async e => {
       e.target.disabled = true;
       try {
-        const todo = [...box.querySelectorAll('.ir-unk tr[data-unk]')].map(tr => ({ u: unk.get(tr.dataset.unk), act: tr.querySelector('[data-act]').value, label: tr.querySelector('[data-label]').value.trim(), meaning: tr.querySelector('[data-meaning]').value }));
+        const todo = [...box.querySelectorAll('.ir-unk tr[data-unk]')].map(tr => ({ u: unk.get(tr.dataset.unk), act: tr.querySelector('[data-act]').value, label: tr.querySelector('[data-label]')?.value.trim(), meaning: tr.querySelector('[data-meaning]')?.value }));
         const noName = todo.find(t => t.act === 'new' && !t.label); if (noName) throw new Error(`اكتبي اسمًا للرمز ${noName.u.tok}`);
         const touched = new Set();
         for (const { u, act, label, meaning } of todo) {
@@ -263,7 +264,7 @@ export async function render(el, { query }) {
 
   async function saveLayout({ G, layout }) {
     const v = { slots: layout.slots, rules: layout.rules, alias: layout.alias, pending: layout.pending };
-    await run(sb.from('sup_groups').update({ import_layout: v }).eq('id', G.id)); G.import_layout = v;
+    await (admin ? run(sb.from('sup_groups').update({ import_layout: v }).eq('id', G.id)) : rpc('sup_save_import_layout', { p_group: G.id, p_layout: v })); G.import_layout = v;
   }
 
   async function save(rows, btn) {
@@ -284,7 +285,7 @@ export async function render(el, { query }) {
       for (const p of parts) done.push({ ...p, ...(await saveOne(p.c, p.chosen, W)) });
       const cells = done.reduce((a, p) => a + p.n, 0), pend = done.flatMap(p => p.pend);
       toast(`تم حفظ الأسبوع ${W}: ${chosen.length} طالبة، ${cells} خانة ✅`, 'success', 5000);
-      $('#ir-res').insertAdjacentHTML('beforeend', `<div class="alert ok" style="margin-top:.6rem">تم الحفظ. افتحي ${done.map(p => `<a href="#/sgroup/${p.c.G.id}?tab=track&week=${W}">${all() ? `${esc(p.c.G.name)} (${p.chosen.length})` : 'متابعة المجموعة'}</a>`).join('، ')} للتأكد، أو الصقي تقرير الأسبوع التالي.${pend.length ? `<br>⏳ ${studentsText(new Set(pend.map(p => p.s)).size)} تُركت لهن خانات فارغة. تظهر أسماؤهن في الأسبوع ${W} داخل المتابعة، وفي <a href="#/missing?course=${st.course}">بيانات ناقصة</a>، إلى أن تُعبّأ.` : ''}</div>`);
+      $('#ir-res').insertAdjacentHTML('beforeend', `<div class="alert ok" style="margin-top:.6rem">تم الحفظ. ${canOpen('sgroup') ? `افتحي ${done.map(p => `<a href="#/sgroup/${p.c.G.id}?tab=track&week=${W}">${all() ? `${esc(p.c.G.name)} (${p.chosen.length})` : 'متابعة المجموعة'}</a>`).join('، ')} للتأكد، أو الصقي` : 'الصقي'} تقرير الأسبوع التالي.${pend.length ? `<br>⏳ ${studentsText(new Set(pend.map(p => p.s)).size)} تُركت لهن خانات فارغة. تظهر أسماؤهن في الأسبوع ${W} داخل المتابعة، وفي ${canOpen('missing') ? `<a href="#/missing?course=${st.course}">بيانات ناقصة</a>` : 'بيانات ناقصة'}، إلى أن تُعبّأ.` : ''}</div>`);
     } catch (err) { toastError(done.length ? new Error(`حُفظت ${done.map(p => '«' + p.c.G.name + '»').join('، ')} فقط، ثم توقف الحفظ: ${err.message}. اضغطي حفظ مرة أخرى.`) : err); }
     btn.disabled = false;
   }
@@ -314,7 +315,7 @@ export async function render(el, { query }) {
     const did = new Set(ids.map(i => bySid.get(i).id));
     layout.pending = [...layout.pending.filter(p => p.w !== W || !did.has(p.s)), ...pend];
     await saveLayout(c); resetMissing();
-    if (pend.length) await changeSkip(s => { for (const k of [...s]) if (k === `${G.id}|${W}` || pend.some(p => k === `${G.id}|${W}|${p.s}`)) s.delete(k); }); // أسبوع أُخفي تنبيهه ثم أُدرج من جديد
+    if (pend.length) await unhideMissing([`${G.id}|${W}`, ...pend.map(p => `${G.id}|${W}|${p.s}`)]); // أسبوع أُخفي تنبيهه ثم أُدرج من جديد
     return { n: ups.length, pend };
   }
 

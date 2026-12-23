@@ -242,7 +242,8 @@ function openPerms(u, teachers, onSaved) {
     const { roles, sections, everySection } = read(); e.target.disabled = true;
     try {
       if (roles.includes('admin') && !has('admin') && !(await confirmDialog(`جعل «${name}» مديرة يعطيها كل الصلاحيات، ومنها الحذف وتغيير صلاحيات غيرها. متأكدة؟`, { confirmText: 'نعم، مديرة' }))) { e.target.disabled = false; return; }
-      await run(sb.from('profiles').update({ roles, entry_sections: roles.includes('editor') && !everySection ? sections : null, teacher_id: roles.includes('teacher') ? $('#pr-teacher').value || null : null }).eq('id', u.id).select().single());
+      const row = await run(sb.from('profiles').update({ roles, entry_sections: roles.includes('editor') && !everySection ? sections : null, teacher_id: roles.includes('teacher') ? $('#pr-teacher').value || null : null }).eq('id', u.id).select().single());
+      if (roles.includes('editor') && !everySection && sections.some(s => !row.entry_sections?.includes(s))) toast('قسم «إدراج التقارير القديمة» يحتاج تنفيذ ملف 046_old_reports_entry.sql في Supabase أولًا.', 'warn', 7000);
       toast(u.is_active ? 'تم حفظ الصلاحيات. تظهر لها عند فتح الموقع من جديد' : 'تم حفظ الصلاحيات. فعّلي الحساب حتى تدخل'); m.close(); onSaved();
     } catch (err) { toastError(err); e.target.disabled = false; }
   });

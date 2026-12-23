@@ -3,7 +3,7 @@
 // (sup_groups.import_layout.pending: [{ w: الأسبوع, s: طالبة المجموعة, d: اللقاء, k: lqa|btq|chl, t: رمزها في التقرير }]).
 // لا تُحسب: الأسابيع التي لم تنتهِ، والمنسحبات، والمجموعات المؤرشفة، وأول لقاء بلا رمز، والغياب التابع، وبطاقة آخر لقاء، وما أخفته الإدارة.
 // المديرة ترى كل المجموعات، والمشرفة مجموعاتها فقط (صلاحيات قاعدة البيانات)، ويزول التنبيه وحده عند التعبئة.
-import { sb, run, fetchAll, getCourses, isAdmin, isSupervisor, isStaff, myGroupIds, session } from './db.js';
+import { sb, run, rpc, fetchAll, getCourses, isAdmin, isSupervisor, isStaff, myGroupIds, session } from './db.js';
 import { esc, arCompare } from './ui.js';
 import { studentsText, countText } from './bycourse.js';
 import { withdrawnMap } from './withdrawn.js';
@@ -54,6 +54,12 @@ export const loadSkip = async () => { const v = (await run(sb.from('app_settings
 export async function changeSkip(edit) {
   const set = await loadSkip(); edit(set);
   await run(sb.from('app_settings').upsert({ key: SKIP, value: [...set], description: 'بيانات ناقصة أُخفي تنبيهها' })); resetMissing();
+}
+
+/** يُرجع تنبيه ما أُخفي، من شاشة إدراج التقارير. غير الإدارة لا تكتب في الإعدادات مباشرة (تحديث 046) */
+export async function unhideMissing(keys) {
+  if (isAdmin()) return changeSkip(s => keys.forEach(k => s.delete(k)));
+  await rpc('sup_missing_unhide', { p_keys: keys }); resetMissing();
 }
 
 // ------------------------------------------------ كل المجموعات، مع حفظ النتيجة دقيقة
