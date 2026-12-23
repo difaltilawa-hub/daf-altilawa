@@ -1,8 +1,8 @@
-import { lapsedChecker } from '../lapsed.js';
+import { generalChecker, isAbsentStatus, GENERAL_ALL } from '../lapsed.js';
 import { sb, run, rpc, fetchAll, getCourses, getLevels, levelsForCourse, getTags, getFieldOptions, getSettings, getSettingsFor, currentCourseOf } from '../db.js';
 import { esc, options, mapOptions, emptyState, fmtDate, toast, toastError, arCompare, today } from '../ui.js';
 import { icon } from '../icons.js';
-import { PARTICIPATION, GENERAL_STATUS, TEST_RESULTS, ACTION_TYPES, juzLabel } from '../constants.js';
+import { PARTICIPATION, TEST_RESULTS, ACTION_TYPES, juzLabel } from '../constants.js';
 import { normalizeName } from '../normalize.js';
 import { exportCSV, exportXlsx } from '../xlsx.js';
 import { juzOptions } from '../components.js';
@@ -55,7 +55,7 @@ export async function render(el, { query }) {
       course: () => `<div><label>الدورة</label><select data-f="course">${options(coursesDesc, f.course)}</select></div>`,
       courseAll: () => `<div><label>الدورة</label><select data-f="course">${options(coursesDesc, f.course, { empty: 'كل الدورات' })}</select></div>`,
       status: () => `<div><label>حالة المشاركة</label><select data-f="status">${mapOptions(PARTICIPATION, f.status, 'الكل')}</select></div>`,
-      gstatus: () => `<div><label>الحالة العامة</label><select data-f="gstatus">${mapOptions(GENERAL_STATUS, f.gstatus, 'الكل')}<option value="lapsed" ${f.gstatus === 'lapsed' ? 'selected' : ''}>منقطعة</option></select></div>`,
+      gstatus: () => `<div><label>الحالة العامة</label><select data-f="gstatus">${mapOptions(GENERAL_ALL, f.gstatus, 'الكل')}</select></div>`,
       level: () => `<div><label>المستوى الحالي</label><select data-f="level">${options(levels, f.level, { empty: 'الكل' })}</select></div>`,
       tag: () => `<div><label>العلامة</label><select data-f="tag">${options(tags.filter(t => t.value_type !== 'text' || true), f.tag, { empty: 'الكل' })}</select></div>`,
       tagReq: () => `<div><label>العلامة *</label><select data-f="tag">${options(tags, f.tag || tags[0]?.id)}</select></div>`,
@@ -103,10 +103,10 @@ export async function render(el, { query }) {
     const t = f.type;
     if (t === 'students') {
       const rows = await fetchAll(() => sb.from('students').select('student_no, full_name, phone, registered_on, general_status, enrollments(course_id)').order('student_no'));
-      const isL = lapsedChecker(await getCourses()); const lp = r => isL((r.enrollments || []).map(e => e.course_id), r.general_status);
+      const check = await generalChecker(), stOf = r => check((r.enrollments || []).map(e => e.course_id), r.general_status).key;
       return { columns: ['الرقم', 'اسم الطالبة', 'رقم التواصل', 'تاريخ التسجيل', 'الحالة العامة', 'عدد الدورات'],
-        rows: rows.filter(r => (!f.gstatus || (f.gstatus === 'lapsed' ? lp(r) : r.general_status === f.gstatus)) && qMatch(r.full_name)).sort((a, b) => arCompare(a.full_name, b.full_name))
-          .map(r => [r.student_no, r.full_name, r.phone || '', r.registered_on, GENERAL_STATUS[r.general_status]?.label + (lp(r) ? ' — منقطعة' : ''), (r.enrollments || []).length]) };
+        rows: rows.filter(r => (!f.gstatus || stOf(r) === f.gstatus) && qMatch(r.full_name)).sort((a, b) => arCompare(a.full_name, b.full_name))
+          .map(r => [r.student_no, r.full_name, r.phone || '', r.registered_on, GENERAL_ALL[stOf(r)].label, (r.enrollments || []).length]) };
     }
     if (t === 'enrollments') {
       needCourse();
@@ -216,9 +216,11 @@ export async function render(el, { query }) {
         fetchAll(() => sb.from('enrollments').select('course_id, current_level_id, participation_status')), fetchAll(() => sb.from('juz_progress').select('course_id, student_id, juz_no').eq('completed', true)),
         fetchAll(() => sb.from('juz_tests').select('course_id, student_id').eq('result', 'passed')), fetchAll(() => sb.from('certificates').select('course_id').eq('issued', true))]);
       const transitions = await fetchAll(() => sb.from('v_level_transitions').select('course_id, direction'));
+      // المتوقفات: المسجّلات متوقفات في الدورة + من كانت معنا وما سجلت فيها (تحديث 050)
+      const away = new Map(await Promise.all(stats.map(async s => [s.id, (await rpc('course_absent', { p_course: s.id }).catch(() => [])).filter(r => isAbsentStatus(r.missed) === 'paused').length])));
       return { columns: ['الدورة', 'المشاركات', 'جديدات', 'مستمرات', 'متوقفات', 'عائدات', 'منسحبات', ...levels.map(l => l.name), 'انتقالات للأعلى', 'انتقالات للأدنى', 'نسبة الحضور %', 'بطاقات منجزة', 'أجزاء منجزة', 'اجتياز اختبارات', 'شهادات'],
         rows: stats.map(s => { const a = att.filter(x => x.course_id === s.id); const p = a.reduce((m, x) => m + x.present, 0), r = a.reduce((m, x) => m + x.present + x.absent_excused + x.absent_unexcused, 0);
-          return [s.name, s.total_enrolled, s.new_count, s.continuing_count, s.paused_count, s.returned_count, s.withdrawn_count,
+          return [s.name, s.total_enrolled, s.new_count, s.continuing_count, s.paused_count + away.get(s.id), s.returned_count, s.withdrawn_count,
             // مستوى ليس من مستويات الدورة ولا طالبات فيه: «—» وليس صفرًا (تحديث 049)
             ...levels.map(l => lv.filter(x => x.course_id === s.id && x.current_level_id === l.id && x.participation_status !== 'withdrawn').length
               || (levelsForCourse(levels, courses.find(c => c.id === s.id)).includes(l) ? 0 : '—')),

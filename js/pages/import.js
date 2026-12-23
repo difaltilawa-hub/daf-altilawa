@@ -1,3 +1,4 @@
+import { joinStatus } from '../lapsed.js';
 import { sb, run, rpc, fetchAll, getCourses, getLevels, levelsForCourse, lastLevels, currentCourseOf, canEdit } from '../db.js';
 import { esc, options, emptyState, toast, toastError, confirmDialog, participationBadge } from '../ui.js';
 import { icon } from '../icons.js';
@@ -95,7 +96,9 @@ export async function render(el, { query }) {
         fetchAll(() => sb.from('student_aliases').select('student_id, alias')),
         fetchAll(() => sb.from('enrollments').select('student_id').eq('course_id', courseId)),
       ]);
-      const prevEnrolled = new Set((await fetchAll(() => sb.from('enrollments').select('student_id'))).map(r => r.student_id));
+      const coursesOf = new Map(); // دورات كل طالبة، لحالتها التلقائية (تحديث 050)
+      for (const r of await fetchAll(() => sb.from('enrollments').select('id, student_id, course_id').order('id'))) coursesOf.set(r.student_id, [...(coursesOf.get(r.student_id) || []), r.course_id]);
+      const statusFor = await joinStatus(courses.find(c => c.id === courseId));
       const enrolledIds = new Set(enrolled.map(r => r.student_id));
       defLevel = el.querySelector('#def-level').value;
       last = await lastLevels(courses.find(c => c.id === courseId));
@@ -104,7 +107,7 @@ export async function render(el, { query }) {
         status: '',
         decision: r.kind === 'match' ? (r.alreadyEnrolled ? 'skip' : 'existing') : r.kind === 'new' ? 'new' : r.kind === 'dup' ? 'skip' : null,
         studentId: r.student?.id || null,
-        hadPrev: s => prevEnrolled.has(s),
+        autoStatus: s => PARTICIPATION[statusFor(coursesOf.get(s) || [])].label,
       }));
       results.forEach(r => autoLevel(r, courseId));
       results.enrolledIds = enrolledIds;
@@ -162,7 +165,7 @@ export async function render(el, { query }) {
             <td><span class="badge ${KIND[r.alreadyEnrolled ? 'enrolled' : r.kind].cls}">${KIND[r.alreadyEnrolled ? 'enrolled' : r.kind].label}</span></td>
             <td>${rowDecisionHtml(r)}</td>
             <td>${r.decision && r.decision !== 'skip' ? `<select class="inline-input" data-level>${options(levelsOf(courseId), r.level_id)}</select>` : '—'}</td>
-            <td>${r.decision && r.decision !== 'skip' ? `<select class="inline-input" data-status><option value="">تلقائي (${r.decision === 'existing' && r.hadPrev(r.studentId) ? 'مستمرة' : 'جديدة'})</option>${Object.entries(PARTICIPATION).filter(([k]) => k !== 'withdrawn').map(([k, v]) => `<option value="${k}" ${r.status === k ? 'selected' : ''}>${v.label}</option>`).join('')}</select>` : '—'}</td>
+            <td>${r.decision && r.decision !== 'skip' ? `<select class="inline-input" data-status><option value="">تلقائي (${r.decision === 'existing' ? r.autoStatus(r.studentId) : 'جديدة'})</option>${Object.entries(PARTICIPATION).filter(([k]) => k !== 'withdrawn').map(([k, v]) => `<option value="${k}" ${r.status === k ? 'selected' : ''}>${v.label}</option>`).join('')}</select>` : '—'}</td>
           </tr>`).join('')}</tbody>
         </table></div>
         <div class="actions" style="margin-top:1rem">

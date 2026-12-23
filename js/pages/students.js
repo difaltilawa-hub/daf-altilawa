@@ -1,17 +1,16 @@
-import { sb, run, rpc, fetchAll, canEdit, isAdmin, getCourses } from '../db.js';
-import { lapsedChecker, LAPSED_BADGE, LAPSED_LABEL } from '../lapsed.js';
-import { esc, mapOptions, generalBadge, fmtDate, emptyState, arCompare, debounce, confirmDialog, toast, toastError, formModal } from '../ui.js';
+import { sb, run, rpc, fetchAll, canEdit, isAdmin } from '../db.js';
+import { generalChecker, stateBadge, GENERAL_ALL } from '../lapsed.js';
+import { esc, mapOptions, fmtDate, emptyState, arCompare, debounce, confirmDialog, toast, toastError, formModal } from '../ui.js';
 import { icon } from '../icons.js';
-import { GENERAL_STATUS } from '../constants.js';
 import { normalizeName } from '../normalize.js';
 import { openStudentForm } from '../components.js';
 import { exportCSV, exportXlsx } from '../xlsx.js';
 
 export async function render(el, { query }) {
   let students = await fetchAll(() => sb.from('students').select('id, student_no, full_name, phone, registered_on, general_status, enrollments(course_id)').order('student_no'));
-  const isLapsed = lapsedChecker(await getCourses());
+  let check = await generalChecker();
   const cntOf = s => (s.enrollments || []).length;
-  const lapsed = s => isLapsed((s.enrollments || []).map(e => e.course_id), s.general_status);
+  const stateOf = s => check((s.enrollments || []).map(e => e.course_id), s.general_status);
   const state = { q: query.q || '', status: query.status || '', sort: 'name' };
 
   el.innerHTML = `
@@ -27,7 +26,7 @@ export async function render(el, { query }) {
     <div class="card">
       <div class="filters">
         <div class="grow"><label>بحث بالاسم أو الرقم التعريفي</label><input id="q" type="search" value="${esc(state.q)}" placeholder="مثال: أسماء أو 1005"></div>
-        <div><label>الحالة العامة</label><select id="status">${mapOptions(GENERAL_STATUS, state.status, 'الكل')}<option value="lapsed" ${state.status === 'lapsed' ? 'selected' : ''}>⏸️ منقطعة (لم تسجّل في آخر دورتين)</option></select></div>
+        <div><label>الحالة العامة</label><select id="status">${mapOptions(GENERAL_ALL, state.status, 'الكل')}</select></div>
         <div><label>الترتيب</label><select id="sort"><option value="name">أبجديًا</option><option value="no">الرقم التعريفي</option><option value="reg">الأحدث تسجيلًا</option><option value="courses">عدد الدورات</option></select></div>
       </div>
       <div id="count" class="muted" style="margin-bottom:.5rem"></div>
@@ -39,7 +38,7 @@ export async function render(el, { query }) {
 
   const filtered = () => {
     const q = normalizeName(state.q);
-    let list = students.filter(s => (!state.status || (state.status === 'lapsed' ? lapsed(s) : s.general_status === state.status))
+    let list = students.filter(s => (!state.status || stateOf(s).key === state.status)
       && (!q || normalizeName(s.full_name).includes(q) || String(s.student_no).includes(q)));
     const cnt = cntOf;
     list.sort(state.sort === 'no' ? (a, b) => a.student_no - b.student_no
@@ -55,7 +54,7 @@ export async function render(el, { query }) {
       <td><a href="#/student/${s.id}">${esc(s.full_name)}</a></td>
       <td dir="ltr" style="text-align:end">${esc(s.phone || '—')}</td>
       <td>${fmtDate(s.registered_on)}</td>
-      <td>${generalBadge(s.general_status)}${lapsed(s) ? ' ' + LAPSED_BADGE : ''}</td>
+      <td>${stateBadge(stateOf(s))}</td>
       <td class="num">${cntOf(s)}</td>
       <td style="white-space:nowrap"><a class="btn sm secondary" href="#/student/${s.id}">الملف</a>
         ${canEdit('students') ? `<button class="btn sm ghost" data-edit>${icon('edit')}</button>` : ''}
@@ -80,7 +79,7 @@ export async function render(el, { query }) {
   });
   el.querySelector('#exp').addEventListener('click', () => {
     const rows = [['الرقم التعريفي', 'اسم الطالبة', 'رقم التواصل', 'تاريخ التسجيل', 'الحالة العامة', 'عدد الدورات'],
-      ...filtered().map(s => [s.student_no, s.full_name, s.phone || '', s.registered_on, GENERAL_STATUS[s.general_status]?.label + (lapsed(s) ? ' — ' + LAPSED_LABEL : ''), cntOf(s)])];
+      ...filtered().map(s => [s.student_no, s.full_name, s.phone || '', s.registered_on, GENERAL_ALL[stateOf(s).key].label, cntOf(s)])];
     exportXlsx(rows, 'الطالبات', 'الطالبات');
   });
   el.querySelector('#rows').addEventListener('click', async e => {

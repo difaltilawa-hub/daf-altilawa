@@ -3,6 +3,7 @@ import { esc, options, mapOptions, courseBadge, participationBadge, fmtDate, emp
 import { icon } from '../icons.js';
 import { PARTICIPATION, REQ_KINDS } from '../constants.js';
 import { normalizeName } from '../normalize.js';
+import { isAbsentStatus } from '../lapsed.js';
 import { openEnrollForm, openLevelChange, openStatusChange, tagButtons, bindTagEvents, notesBlock, bindNoteEvents, openStudentForm } from '../components.js';
 import { openCourseForm } from './courses.js';
 import { exportXlsx } from '../xlsx.js';
@@ -70,6 +71,7 @@ export async function render(el, { id }) {
     for (const r of n) notes.get(r.student_id)?.push(r);
   }
   await load();
+  let absentN = 0; // المتوقفات عن الدورة: كانت معنا وليس اسمها هنا
 
   const isActiveTag = (sid, t) => { const v = tagVals.get(sid)?.get(t.id); return !!(v && (v.value_bool || v.value_text)); };
   const filtered = () => {
@@ -85,7 +87,7 @@ export async function render(el, { id }) {
     const s = (l, v, c = '') => `<div class="stat ${c}"><div class="label">${esc(l)}</div><div class="value">${v}</div></div>`;
     return s('إجمالي المشاركات', enr.length, 'accent')
       + lvUsed(enr.filter(e => e.participation_status !== 'withdrawn')).map(l => s(l.name, cnt(e => e.current_level_id === l.id && e.participation_status !== 'withdrawn'))).join('')
-      + Object.entries(PARTICIPATION).map(([k, v]) => s(v.label, cnt(e => e.participation_status === k), k === 'withdrawn' ? 'err' : k === 'paused' ? 'warn' : '')).join('')
+      + Object.entries(PARTICIPATION).map(([k, v]) => s(v.label, cnt(e => e.participation_status === k) + (k === 'paused' ? absentN : 0), k === 'withdrawn' ? 'err' : k === 'paused' ? 'warn' : '')).join('')
       + tags.filter(t => t.value_type !== 'text').map(t => s(t.name, cnt(e => isActiveTag(e.student_id, t)))).join('');
   }
 
@@ -117,7 +119,16 @@ export async function render(el, { id }) {
     if (tr && e) { const i = [...tr.parentNode.children].indexOf(tr); tr.outerHTML = rowHtml(e, i); }
     el.querySelector('#stats').innerHTML = statsHtml();
   };
-  const reloadAll = async () => { await load(); drawTable(); };
+  // من كانت معنا وليس اسمها في هذه الدورة (تحديث 050)
+  async function drawAbsent() {
+    const list = await rpc('course_absent', { p_course: id }).catch(() => []), box = el.querySelector('#absent'); if (!box) return;
+    const part = (key, title, hint) => { const l = list.filter(r => isAbsentStatus(r.missed) === key).sort((a, b) => a.missed - b.missed || arCompare(a.full_name, b.full_name));
+      return l.length ? `<details class="card" data-absent="${key}"><summary style="cursor:pointer"><b>${title} (${l.length})</b> <small class="muted">${hint}</small></summary>
+        <div style="display:flex;flex-wrap:wrap;gap:.4rem .6rem;margin-top:.8rem">${l.map(r => `<a class="badge ${key === 'lapsed' ? 'err' : 'warn'}" href="#/student/${r.student_id}">${esc(r.full_name)}</a>`).join('')}</div></details>` : ''; };
+    box.innerHTML = part('paused', '⏸️ المتوقفات عن هذه الدورة', 'كانت معنا وما سجلت من دورة إلى 3 دورات') + part('lapsed', '🔕 المنقطعات', 'ما سجلت 4 دورات أو أكثر');
+    absentN = list.filter(r => isAbsentStatus(r.missed) === 'paused').length; el.querySelector('#stats').innerHTML = statsHtml();
+  }
+  const reloadAll = async () => { await load(); drawTable(); drawAbsent(); };
 
   el.innerHTML = `
     <div class="page-head">
@@ -139,6 +150,7 @@ export async function render(el, { id }) {
     ${course.notes ? `<div class="alert">${esc(course.notes)}</div>` : ''}
     <div class="stats" id="stats"></div>
     <div class="bc-two no-print" id="staff"></div>
+    <div id="absent" class="no-print"></div>
     <div class="card">
       <div class="card-head"><h3>${icon('users')} طالبات الدورة</h3></div>
       <div class="filters">
@@ -155,6 +167,7 @@ export async function render(el, { id }) {
     </div>`;
   drawTable();
   mountStaff(el.querySelector('#staff'), course);
+  drawAbsent();
 
   el.querySelector('#q').addEventListener('input', debounce(e => { state.q = e.target.value; drawTable(); }, 200));
   el.querySelector('#f-level').addEventListener('change', e => { state.level = e.target.value; drawTable(); });
@@ -202,7 +215,7 @@ async function openTransfer(course, levels, currentEnr, onDone) {
   const m = modal({
     title: `نقل طالبات إلى ${course.name}`, wide: true,
     body: `<div class="filters"><div><label>الدورة المصدر</label><select id="src">${options(courses, courses.find(c => c.course_no < course.course_no)?.id || courses[0].id)}</select></div>
-      <div><label>حالة المشاركة في الدورة الجديدة</label><select id="st">${options([{ id: 'continuing', name: 'مستمرة' }, { id: 'returned', name: 'عائدة بعد التوقف' }, { id: 'new', name: 'جديدة' }], 'continuing')}</select></div></div>
+      <div><label>حالة المشاركة في الدورة الجديدة</label><select id="st">${options([{ id: '', name: 'تلقائي حسب الدورات' }, { id: 'continuing', name: 'مستمرة' }, { id: 'returned', name: 'عائدة بعد التوقف' }, { id: 'new', name: 'جديدة' }], '')}</select></div></div>
       <div class="alert">راجعي القائمة قبل الاعتماد: يمكنك إلغاء تحديد أي طالبة وتعديل مستواها في الدورة الجديدة. لا تتغير بيانات الدورة المصدر.</div>
       <div id="list">${'<div class="loader"></div>'}</div>`,
     foot: `<button class="btn" id="go">${icon('check')} اعتماد النقل</button><button class="btn ghost" data-close>إلغاء</button>`,

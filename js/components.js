@@ -17,7 +17,7 @@ export function openStudentForm(student = null, onSaved) {
       <div class="form-grid">
         <div class="field"><label>رقم التواصل (اختياري)</label><input name="phone" dir="ltr" inputmode="tel" maxlength="20" value="${esc(s.phone)}" placeholder="05xxxxxxxx"></div>
         <div class="field"><label>تاريخ التسجيل</label><input name="registered_on" type="date" required value="${esc(s.registered_on || today())}"></div>
-        <div class="field"><label>الحالة العامة</label><select name="general_status">${mapOptions(GENERAL_STATUS, s.general_status || 'active')}</select></div>
+        <div class="field"><label>الحالة العامة</label><select name="general_status">${options([{ id: 'active', name: 'تلقائي حسب الدورات' }, { id: 'withdrawn', name: GENERAL_STATUS.withdrawn.label }, { id: 'archived', name: GENERAL_STATUS.archived.label }], ['withdrawn', 'archived'].includes(s.general_status) ? s.general_status : 'active')}</select></div>
       </div>
       <div class="field"><label>ملاحظات عامة</label><textarea name="notes" maxlength="2000">${esc(s.notes)}</textarea></div>`,
     onOpen: form => {
@@ -67,7 +67,7 @@ export async function openEnrollForm({ course, student = null, onSaved }) {
         <div class="help">لإضافة طالبة غير موجودة في قاعدة البيانات استخدمي «إضافة طالبة جديدة» أو صفحة الاستيراد.</div></div>`}
       <div class="form-grid">
         <div class="field"><label>المستوى الأولي *</label><select name="level_id" required>${options(levels, levelFor(student?.id))}</select><div class="help">يبدأ بآخر مستوى لها في الدورات السابقة، وتقدرين تغيّرينه.</div></div>
-        <div class="field"><label>حالة المشاركة</label><select name="status">${options([{ id: '', name: 'تلقائي (جديدة / مستمرة)' }, ...Object.entries(PARTICIPATION).filter(([k]) => k !== 'withdrawn').map(([k, v]) => ({ id: k, name: v.label }))], '')}</select></div>
+        <div class="field"><label>حالة المشاركة</label><select name="status">${options([{ id: '', name: 'تلقائي حسب الدورات (جديدة / مستمرة / عائدة)' }, ...Object.entries(PARTICIPATION).filter(([k]) => k !== 'withdrawn').map(([k, v]) => ({ id: k, name: v.label }))], '')}</select></div>
         <div class="field"><label>تاريخ الالتحاق</label><input type="date" name="date" required value="${esc(course.start_date && (old || course.start_date > today()) ? course.start_date : today())}"></div>
       </div>
       <div class="field"><label>ملاحظة</label><input name="note" maxlength="500"></div>`,
@@ -124,7 +124,7 @@ export function openStatusChange({ enrollment, onSaved }) {
     fields: `
       <div class="alert">الحالة الحالية: <b>${esc(PARTICIPATION[enrollment.participation_status]?.label)}</b>. تُحفظ كل الحالات السابقة في سجل الإجراءات.</div>
       <div class="form-grid">
-        <div class="field"><label>الحالة الجديدة *</label><select name="status" required>${options(opts.map(([k, v]) => ({ id: k, name: v.label })))}</select></div>
+        <div class="field"><label>الحالة الجديدة *</label><select name="status" required>${options([...opts.map(([k, v]) => ({ id: k, name: v.label })), { id: 'auto', name: 'تلقائي حسب الدورات' }])}</select></div>
         <div class="field"><label>تاريخ الإجراء *</label><input type="date" name="date" required value="${today()}"></div>
       </div>
       <div class="alert warn hidden" id="wd-warn">عند الانسحاب لا تُحتسب استحقاقات الحضور والإنجاز الواقعة بعد هذا التاريخ، وتبقى كل البيانات السابقة محفوظة.</div>

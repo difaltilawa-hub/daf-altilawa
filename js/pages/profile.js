@@ -3,11 +3,11 @@
 // تبويب «🔒 خاص بالإدارة»: الملاحظات، ملاحظات المعلمة، العلامات المخصصة، «منقطعة» — لا يظهر للطالبة أبدًا
 import { sb, run, getLevels, getTags, getNoteTypes, getCourses, getFieldOptions, getSettingsFor, tagsForCourse, canEdit, canOpen } from '../db.js';
 import { optionChip } from './teacher.js';
-import { esc, fmtDate, fmtDateTime, pct, generalBadge, participationBadge, courseBadge, emptyState, badge, toast, toastError } from '../ui.js';
+import { esc, fmtDate, fmtDateTime, pct, participationBadge, courseBadge, emptyState, badge, toast, toastError } from '../ui.js';
 import { icon } from '../icons.js';
 import { TEST_RESULTS, juzLabel } from '../constants.js';
 import { juzChips, openCertFile } from '../juzpick.js';
-import { lapsedChecker, LAPSED_BADGE } from '../lapsed.js';
+import { generalChecker, stateBadge, missedText } from '../lapsed.js';
 import { openStudentForm, openEnrollForm, openLevelChange, openStatusChange, tagButtons, bindTagEvents, notesBlock, bindNoteEvents } from '../components.js';
 
 const byNewest = (a, b) => (b.start_date || b.enrolled_on || '').localeCompare(a.start_date || a.enrolled_on || '') || (b.course_no || 0) - (a.course_no || 0);
@@ -33,7 +33,7 @@ export async function render(el, { id, query = {} }) {
   const imgMap = new Map(imgs.map(r => [r.course_id, r.image]));
   enr.forEach(e => { e.image = imgMap.get(e.course_id) || null; });
   const P = { st, levels, enr, juzP, juzT, certs, att, files };
-  const isLapsedSt = lapsedChecker(courses)(enr.map(e => e.course_id), st.general_status);
+  const state = P.state = (await generalChecker())(enr.map(e => e.course_id), st.general_status);
   const notEnrolled = courses.filter(c => !enr.some(e => e.course_id === c.id));
   const tab = query.tab === 'private' ? 'private' : 'main';
 
@@ -76,7 +76,7 @@ export async function render(el, { id, query = {} }) {
       try { await run(sb.from('students').update({ login_code: code }).eq('id', id)); rerender(); } catch (e) { toastError(e); }
     });
   } else {
-    await privateTab(body, P, { isLapsedSt });
+    await privateTab(body, P, { state });
   }
   el.querySelector('#edit')?.addEventListener('click', () => openStudentForm(st, rerender));
   el.querySelector('#enroll-course')?.addEventListener('change', e => {
@@ -147,7 +147,7 @@ function profileHtml(P, { staff }) {
         ${staff && canEdit('students') && st.login_code !== undefined ? `<dt>🔑 رمز دخول الطالبة</dt><dd><b dir="ltr">${esc(st.login_code || '—')}</b> <button class="btn sm ghost" id="new-code" title="رمز جديد">🔄 تغيير</button></dd>
         <dt>🔒 دخول الطالبة</dt><dd id="portal-st" class="muted">…</dd>` : ''}
         <dt>تاريخ التسجيل</dt><dd>${fmtDate(st.registered_on)}</dd>
-        ${staff ? `<dt>الحالة العامة</dt><dd>${generalBadge(st.general_status)}</dd>` : ''}
+        ${staff ? `<dt>الحالة العامة</dt><dd>${stateBadge(P.state)}</dd>` : ''}
       </dl></div>
       <div class="card"><h2>ملخص المسيرة</h2>
         <div class="stats" style="grid-template-columns:repeat(3,1fr);margin-bottom:.8rem">
@@ -254,7 +254,7 @@ function courseHtml(P, e, C, staff) {
 }
 
 // ------------------------------------------------ 🔒 خاص بالإدارة
-async function privateTab(body, P, { isLapsedSt }) {
+async function privateTab(body, P, { state }) {
   const { st, enr } = P; const id = st.id;
   enr.sort(byNewest);
   const [allTags, noteTypes, tv, th, nt, twe, ev, jp, jt, jc] = await Promise.all([getTags(), getNoteTypes(),
@@ -271,8 +271,8 @@ async function privateTab(body, P, { isLapsedSt }) {
   body.innerHTML = `
     <div class="alert info">🔒 هذا التبويب لطاقم العمل فقط، وما يظهر للطالبة لما تدخل صفحتها.</div>
     <div class="card"><h2>بيانات خاصة</h2><dl class="kv">
-      <dt>الحالة العامة</dt><dd>${generalBadge(st.general_status)}${isLapsedSt ? ' ' + LAPSED_BADGE : ''}</dd>
-      <dt>منقطعة؟</dt><dd>${isLapsedSt ? 'نعم — لم تُسجَّل في آخر دورتين' : 'لا'}</dd>
+      <dt>الحالة العامة</dt><dd>${stateBadge(state)}</dd>
+      <dt>آخر الدورات</dt><dd>${state.missed ? missedText(state.missed) : enr.length ? 'مسجّلة في آخر دورة' : '—'}</dd>
       <dt>ملاحظات</dt><dd style="font-weight:400">${esc(st.notes || '—')}</dd>
     </dl></div>
     <div class="card"><h2>حسب الدورة <small class="muted">(الأحدث أولًا)</small></h2>
