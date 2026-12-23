@@ -773,3 +773,10 @@ body:has(.tp-save) .toasts { bottom: 5.6rem; }
 #pm-tpl { border: 1px solid var(--rose-200); border-radius: 12px; padding: .7rem .9rem; }
 #pm-tpl summary { cursor: pointer; font-weight: 600; color: var(--rose-800); }
 .pm-tags { display: flex; flex-wrap: wrap; gap: .3rem; margin-top: .4rem; }
+
+/* ---------- توزيع الطالبات على المجموعات (تحديث 053) ---------- */
+.ds-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: .8rem; margin-bottom: 1rem; }
+.ds-g { border: 1.5px solid var(--rose-200); border-radius: 14px; padding: .8rem .9rem; display: grid; gap: .5rem; align-content: start; min-width: 0; }
+.ds-h { display: flex; justify-content: space-between; align-items: center; gap: .5rem; color: var(--rose-800); }
+.ds-g select { width: 100%; min-width: 0; } .ds-g summary { cursor: pointer; color: var(--rose-700); }
+.ds-g ol { margin: .5rem 0 0; padding-inline-start: 1.8rem; max-height: 240px; overflow: auto; line-height: 1.9; }

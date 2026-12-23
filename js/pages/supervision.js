@@ -6,6 +6,7 @@ import { avatarHtml } from '../imagepick.js';
 import { announcementsHtml, loadAnnouncements } from './dashboard.js';
 import { loadCourseIcons, courseIconHtml, bindCourseIcons } from '../courseicons.js';
 import { activeGroupCounts } from '../withdrawn.js';
+import { distributeBtn, openDistribute } from '../distribute.js';
 import { fillMissing, resetMissing } from '../missing.js';
 import { groupByCourse, coursesHtml, bindCourses, studentsText, groupsText, countText } from '../bycourse.js';
 
@@ -123,7 +124,7 @@ export async function render(el, { query = {} } = {}) {
     el.innerHTML = `<div class="page-head"><div><h1>المشرفات والمتابعة</h1><div class="sub">مجموعات كل دورة ومشرفاتها، الدورة الأحدث أولًا</div></div>
         <div class="actions">${canOpen('missing') ? '<a class="btn secondary" href="#/missing">⏳ بيانات ناقصة</a>' : ''}${isAdmin() ? '<a class="btn secondary" href="#/settings?tab=courseSetup">⚙️ الإعدادات (الرموز والتقرير)</a>' : ''}</div></div>
       <div id="by-course">${list.length ? coursesHtml('groups', list, { sub,
-        body: g => `${g.course ? `<div class="bc-bar"><span class="muted">مجموعات المشرفات في هذه الدورة</span>${canEdit('groups') ? `<button class="btn" data-add="${g.course.id}">${icon('plus')} إضافة مجموعة لهذه الدورة</button>` : ''}</div>`
+        body: g => `${g.course ? `<div class="bc-bar"><span class="muted">مجموعات المشرفات في هذه الدورة</span>${distributeBtn(groups, g.course.id, 'btn secondary')}${canEdit('groups') ? `<button class="btn" data-add="${g.course.id}">${icon('plus')} إضافة مجموعة لهذه الدورة</button>` : ''}</div>`
           : '<div class="muted" style="margin-bottom:.8rem">اختاري لها الدورة من زر التعديل.</div>'}
           ${g.items.length ? `<div class="bc-grid">${g.items.map(card).join('')}</div>` : '<div class="bc-none">ما أضفتِ مجموعات لهذه الدورة بعد</div>'}`,
       }) : `<div class="card">${emptyState(courses.length ? 'لا توجد مجموعات بعد. أضيفيها من صفحة الدورة.' : 'أنشئي دورة أولًا، ثم أضيفي مجموعاتها.', 'flower')}</div>`}</div>
@@ -136,6 +137,8 @@ export async function render(el, { query = {} } = {}) {
       const add = e.target.closest('[data-add]');
       const g = groups.find(x => x.id === e.target.closest('[data-id]')?.dataset.id);
       try {
+        const ds = e.target.closest('[data-distribute]');
+        if (ds) return await openDistribute(courses.find(c => c.id === ds.dataset.distribute), groups, members, refresh);
         if (add) return await openGroupForm(null, groups, refresh, add.dataset.add);
         if (!g) return;
         if (e.target.closest('[data-edit]')) await openGroupForm(await run(sb.from('sup_groups').select('*').eq('id', g.id).single()), groups, refresh);

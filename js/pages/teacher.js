@@ -186,6 +186,7 @@ export async function render(el, { id, query }) {
       <div class="card-head" style="margin-top:1rem">
         <h3>${all ? 'كل الفترات' : esc(p.name)}${!all && p.time_text ? ` <small class="muted">${esc(p.time_text)}</small>` : ''} <small class="muted">— ${list.length} طالبة</small></h3>
         <div class="actions">${canEval && list.length ? '<button type="button" class="btn sm secondary" id="tp-msg">💌 رسالة نهاية الفترة</button>' : ''}${!all && !ro ? `<button class="btn sm" id="add-st">${icon('plus')} إضافة طالبات للفترة</button>
+          <button class="btn sm secondary" id="paste-st">📋 لصق أسماء الطالبات</button>
           <button class="btn sm ghost" id="edit-p">${icon('edit')} تعديل الفترة</button>
           <button class="btn sm danger" id="del-p">${icon('trash')} حذف الفترة</button>` : ''}</div>
       </div>
@@ -211,6 +212,7 @@ export async function render(el, { id, query }) {
     box.querySelector('.table-wrap').scrollLeft = scroll;
     drawSave();
     box.querySelector('#add-st')?.addEventListener('click', () => openAddStudents(p));
+    box.querySelector('#paste-st')?.addEventListener('click', () => openAddStudents(p, 'paste'));
     box.querySelector('#edit-p')?.addEventListener('click', () => periodForm(p));
     box.querySelector('#del-p')?.addEventListener('click', async () => {
       const n = rows.filter(r => r.period_id === p.id).length;
@@ -519,7 +521,7 @@ export async function render(el, { id, query }) {
     } catch (err) { toastError(err); return false; }
   }
 
-  async function openAddStudents(p) {
+  async function openAddStudents(p, tab = 'list') {
     const inThis = new Set(rows.filter(r => r.period_id === p.id).map(r => r.student_id));
     const where = sid => otherPlaces(sid, p.id).map(label);
     const cands = enr.filter(e => !inThis.has(e.student_id)).sort(byName);
@@ -531,9 +533,9 @@ export async function render(el, { id, query }) {
       foot: `<button class="btn" id="s-go">${icon('check')} متابعة</button><button class="btn ghost" data-close>إلغاء</button>`,
     });
     bindPicker(m.el.querySelector('[data-pane=list]'));
-    let tab = 'list';
-    m.el.querySelectorAll('[data-t]').forEach(b => b.addEventListener('click', () => { tab = b.dataset.t;
-      m.el.querySelectorAll('[data-t]').forEach(x => x.classList.toggle('active', x === b)); m.el.querySelectorAll('[data-pane]').forEach(x => x.classList.toggle('hidden', x.dataset.pane !== tab)); }));
+    const show = t => { tab = t; m.el.querySelectorAll('[data-t]').forEach(x => x.classList.toggle('active', x.dataset.t === t)); m.el.querySelectorAll('[data-pane]').forEach(x => x.classList.toggle('hidden', x.dataset.pane !== t)); };
+    m.el.querySelectorAll('[data-t]').forEach(b => b.addEventListener('click', () => show(b.dataset.t)));
+    if (tab === 'paste') { show('paste'); setTimeout(() => m.el.querySelector('[name=names]').focus(), 60); }
     m.el.querySelector('#s-go').addEventListener('click', async ev => {
       if (tab === 'paste') { const t = m.el.querySelector('[name=names]').value; if (!t.trim()) return toast('اكتبي الأسماء أولًا', 'warn'); m.close(); reviewNames(p, t); return; }
       const ids = pickedIds(m.el);
