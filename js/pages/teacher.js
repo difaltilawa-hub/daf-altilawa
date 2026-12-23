@@ -7,6 +7,7 @@ import { esc, options, emptyState, formModal, modal, toast, toastError, confirmD
 import { icon } from '../icons.js';
 import { normalizeName, parseNameList, matchEntries, plainName } from '../normalize.js';
 import { exportXlsx } from '../xlsx.js';
+import { openPeriodMessage } from '../periodmsg.js';
 import { openTeacherForm } from './teachers.js';
 import { avatarHtml, iconPicker } from '../imagepick.js';
 import { loadCourseIcons, courseIconHtml, bindCourseIcons } from '../courseicons.js';
@@ -184,7 +185,7 @@ export async function render(el, { id, query }) {
     box.innerHTML = `
       <div class="card-head" style="margin-top:1rem">
         <h3>${all ? 'كل الفترات' : esc(p.name)}${!all && p.time_text ? ` <small class="muted">${esc(p.time_text)}</small>` : ''} <small class="muted">— ${list.length} طالبة</small></h3>
-        <div class="actions">${!all && !ro ? `<button class="btn sm" id="add-st">${icon('plus')} إضافة طالبات للفترة</button>
+        <div class="actions">${canEval && list.length ? '<button type="button" class="btn sm secondary" id="tp-msg">💌 رسالة نهاية الفترة</button>' : ''}${!all && !ro ? `<button class="btn sm" id="add-st">${icon('plus')} إضافة طالبات للفترة</button>
           <button class="btn sm ghost" id="edit-p">${icon('edit')} تعديل الفترة</button>
           <button class="btn sm danger" id="del-p">${icon('trash')} حذف الفترة</button>` : ''}</div>
       </div>
@@ -327,6 +328,15 @@ export async function render(el, { id, query }) {
   const live = fn => { const h = () => table.isConnected ? fn() : ['dt-save-state', 'dt-save-discard'].forEach(n => window.removeEventListener(n, h)); return h; };
   window.addEventListener('dt-save-state', live(drawSave));
   window.addEventListener('dt-save-discard', live(() => refresh().catch(toastError))); // الخانة الملغاة ترجع لما في قاعدة البيانات
+  /** رسالة نهاية الفترة من تقييمات اللقاء المعروضة، والمنسحبات خارجها (تحديث 052) */
+  async function openMessage(btn) {
+    const opt = oid => allOpts.find(o => o.id === oid) || null;
+    btn.disabled = true;
+    try {
+      await openPeriodMessage({ teacher, course, periods, weeks: WEEKS, week: state.week, period: state.period === 'all' ? periods[0].id : state.period, canSave: own || canEdit('teachers'),
+        students: (pid, w, m) => rows.filter(r => r.period_id === pid && !isOut(r)).map(r => { const v = evals.get(`${r.id}|${w}`) || {}; return { name: enrOf(r.student_id).full_name, o1: opt(v[m + '_opt1_id']), o2: opt(v[m + '_opt2_id']) }; }) });
+    } finally { btn.disabled = false; }
+  }
   async function savePeriod(btn) {
     btn.disabled = true;
     try {
@@ -350,6 +360,7 @@ export async function render(el, { id, query }) {
     if (wb) { state.week = +wb.dataset.week; sessionStorage.setItem(WK_KEY, state.week); return drawTable(); }
     const saveBtn = e.target.closest('#tp-save-btn');
     if (saveBtn) return savePeriod(saveBtn);
+    if (e.target.closest('#tp-msg')) return openMessage(e.target.closest('#tp-msg'));
     const cb = e.target.closest('[data-copy]');
     if (cb) return saveCopy(cb);
     if (!e.target.closest('[data-remove]')) return;

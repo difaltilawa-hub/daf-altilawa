@@ -767,3 +767,9 @@ body:has(.tp-save) .toasts { bottom: 5.6rem; }
 .pr-more[hidden], #pr-some[hidden] { display: none; }
 #pr-sum { margin-top: 1rem; }
 @media (max-width: 640px) { .pr-grid { grid-template-columns: 1fr; } }
+
+/* ---------- رسالة نهاية الفترة (تحديث 052) ---------- */
+#pm-text { width: 100%; line-height: 1.9; font-size: 1rem; white-space: pre-wrap; }
+#pm-tpl { border: 1px solid var(--rose-200); border-radius: 12px; padding: .7rem .9rem; }
+#pm-tpl summary { cursor: pointer; font-weight: 600; color: var(--rose-800); }
+.pm-tags { display: flex; flex-wrap: wrap; gap: .3rem; margin-top: .4rem; }
