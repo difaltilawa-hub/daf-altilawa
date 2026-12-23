@@ -10,6 +10,7 @@ import { esc, modal, toast, toastError, confirmDialog, arCompare, emptyState, de
 import { icon } from '../icons.js';
 import { matchKey, matchEntries, plainName } from '../normalize.js';
 import { withdrawnMap, withdrawnPoints, withdrawnHtml, withdrawStudent, undoWithdraw } from '../withdrawn.js';
+import { syncTeachers } from '../teachersync.js';
 import { groupMissing, weeksDone, weekText, cellText, loadSkip, resetMissing } from '../missing.js';
 
 const ORD = ['الأول', 'الثاني', 'الثالث', 'الرابع', 'الخامس', 'السادس', 'السابع', 'الثامن', 'التاسع', 'العاشر'];
@@ -247,7 +248,7 @@ export async function render(el, { id, query }) {
   function drawRows() {
     const P = pane();
     if (!T().length || !B().length) { P.innerHTML = emptyState('لا توجد رموز تقييم بعد — تضيفها الإدارة من «الإعدادات» ← رموز المشرفات', 'star'); return; }
-    let head = `<div class="sg-toggle"><button data-view="periods" class="${nav.view === 'periods' ? 'active' : ''}">حسب المعلمة والفترة</button><button data-view="card" class="${nav.view === 'card' ? 'active' : ''}">عرض بطاقة (كل الطالبات)</button>${ro ? '' : '<button id="sg-pull" class="sg-pull" title="يكمّل رموز التلاوة من تقييمات المعلمات المربوطة (لا يغيّر ما سجّلتِه بيدك)">🔄 جلب تقييمات المعلمات</button>'}</div>`;
+    let head = `<div class="sg-toggle"><button data-view="periods" class="${nav.view === 'periods' ? 'active' : ''}">حسب المعلمة والفترة</button><button data-view="card" class="${nav.view === 'card' ? 'active' : ''}">عرض بطاقة (كل الطالبات)</button>${ro ? '' : '<button id="sg-pull" class="sg-pull" title="ينقل تقييم التلاوة بينك وبين المعلمات في الاتجاهين (لا يغيّر ما كُتب باليد)">🔄 مزامنة مع المعلمات</button>'}</div>`;
     let ids = [];
     if (nav.view === 'periods') {
       // الفترات الفعلية من قسم المعلمات في الدورة
@@ -524,7 +525,7 @@ export async function render(el, { id, query }) {
       if (b.dataset.day) { nav.day = +b.dataset.day; saveNav(); return draw(); }
       if (b.dataset.tab) { nav.tab = b.dataset.tab; saveNav(); root.querySelectorAll('#sg-tabs [data-tab]').forEach(x => x.classList.toggle('active', x === b)); return drawPane(); }
       if (b.dataset.view) { nav.view = b.dataset.view; saveNav(); return drawTrack(); }
-      if (b.id === 'sg-pull') { b.disabled = true; const n = await rpc('sup_backfill_teacher', { p_group: id }); toast(n ? `تم تسجيل ${n} رمز تلاوة من تقييمات المعلمات` : 'لا يوجد جديد — تأكدي أن رموز التلاوة مربوطة بخيارات المعلمة', n ? 'success' : 'info'); resetMissing(); await load(); drawMissing(); drawPane(); return; }
+      if (b.id === 'sg-pull') { b.disabled = true; try { await syncTeachers([G], async () => { resetMissing(); await load(); drawMissing(); drawPane(); }); } finally { b.disabled = false; } return; }
       if (b.dataset.tid && b.closest('.sg-ttabs')) { nav.tid = b.dataset.tid; nav.pid = null; saveNav(); return drawTrack(); }
       if (b.dataset.pid && b.closest('.sg-ptabs')) { nav.pid = b.dataset.pid; saveNav(); return drawTrack(); }
       if (b.id === 'g-icon') return iconPicker({ title: 'أيقونة المجموعة', current: G.icon, name: G.name, onSave: async v => {

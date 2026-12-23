@@ -1,13 +1,14 @@
 // الملف الشخصي للطالبة — نفس الصفحة للإدارة وللطالبة (تحديث 028)
 // تبويب «الملف الشخصي»: ما تراه الطالبة نفسه (+ أزرار التعديل للإدارة)
 // تبويب «🔒 خاص بالإدارة»: الملاحظات، ملاحظات المعلمة، العلامات المخصصة، «منقطعة» — لا يظهر للطالبة أبدًا
-import { sb, run, getLevels, getTags, getNoteTypes, getCourses, getFieldOptions, getSettingsFor, tagsForCourse, canEdit, canOpen } from '../db.js';
+import { sb, run, getLevels, getTags, getNoteTypes, getCourses, getFieldOptions, getSettingsFor, tagsForCourse, canEdit, canOpen, isAdmin } from '../db.js';
 import { optionChip } from './teacher.js';
 import { esc, fmtDate, fmtDateTime, pct, participationBadge, courseBadge, emptyState, badge, toast, toastError } from '../ui.js';
 import { icon } from '../icons.js';
 import { TEST_RESULTS, juzLabel } from '../constants.js';
 import { juzChips, openCertFile } from '../juzpick.js';
 import { generalChecker, stateBadge, missedText } from '../lapsed.js';
+import { fullView, hiddenNames, loadViews } from '../studentview.js';
 import { openStudentForm, openEnrollForm, openLevelChange, openStatusChange, tagButtons, bindTagEvents, notesBlock, bindNoteEvents } from '../components.js';
 
 const byNewest = (a, b) => (b.start_date || b.enrolled_on || '').localeCompare(a.start_date || a.enrolled_on || '') || (b.course_no || 0) - (a.course_no || 0);
@@ -86,7 +87,7 @@ export async function render(el, { id, query = {} }) {
 }
 
 async function staffCourseData(id, cid) {
-  const [fopts, sets, ps, twe, rch, lc, ev, reqs, at] = await Promise.all([
+  const [fopts, sets, ps, twe, rch, lc, ev, reqs, at, grp, views] = await Promise.all([
     getFieldOptions().catch(() => []), getSettingsFor(cid),
     run(sb.from('period_students').select('id, period_id, teacher_periods(name, time_text, teacher_id, teachers(full_name))').eq('student_id', id).eq('course_id', cid)).catch(() => []),
     run(sb.from('teacher_week_evals').select('*').eq('student_id', id).eq('course_id', cid).order('week_no')).catch(() => []),
@@ -95,8 +96,11 @@ async function staffCourseData(id, cid) {
     run(sb.from('evaluations').select('*').eq('student_id', id).eq('course_id', cid)),
     run(sb.from('course_requirements').select('*').eq('course_id', cid).order('week_no').order('sort_order')),
     run(sb.from('attendance').select('*').eq('student_id', id).eq('course_id', cid)),
+    run(sb.from('sup_students').select('sup_groups!inner(name, course_id, kind)').eq('student_id', id).eq('sup_groups.course_id', cid)).catch(() => []),
+    loadViews().catch(() => null),
   ]);
   return {
+    hidden: hiddenNames(views?.get(cid)), groups: [...new Set(grp.filter(x => x.sup_groups.kind !== 'absence').map(x => x.sup_groups.name))],
     options: fopts, f1: sets.teacher_field1_name, f2: sets.teacher_field2_name,
     periods: ps.map(x => ({ id: x.id, period: x.teacher_periods?.name, time_text: x.teacher_periods?.time_text, teacher: x.teacher_periods?.teachers?.full_name, teacher_id: x.teacher_periods?.teacher_id, period_id: x.period_id })),
     week_evals: twe, reached: rch[0] ? { reached: rch[0].reached, updated_at: rch[0].updated_at, teacher: rch[0].teachers?.full_name } : null,
@@ -126,6 +130,12 @@ export async function renderStudentProfile(el, token) {
       return { ...x.data, f1: x.data.field_names?.f1, f2: x.data.field_names?.f2 };
     },
   });
+}
+
+/** معاينة الإدارة: دورة واحدة كما تراها الطالبة (بيانات student_view_preview) */
+export function studentPreviewHtml(d, cid) {
+  const p = d.profile, P = { st: p.student, levels: p.levels, enr: p.enrollments, juzP: p.juz_progress, juzT: p.juz_tests, certs: p.certificates, att: p.attendance, files: p.cert_files }, e = P.enr.find(x => x.course_id === cid);
+  return `<details class="course-item pc-item" open><summary onclick="return false">${coverHtml(e.image, e.course_name)}<b class="pc-name">${esc(e.course_name)}</b></summary><div class="course-body">${courseHtml(P, e, { ...d.course, f1: d.course.field_names?.f1, f2: d.course.field_names?.f2 }, false)}</div></details>`;
 }
 
 // ------------------------------------------------ الصفحة المشتركة
@@ -199,40 +209,42 @@ function courseHtml(P, e, C, staff) {
   const juzNos = [...new Set([...jp, ...jt, ...jc].map(x => x.juz_no))].sort((x, y) => x - y);
   const evl = C.evaluation, rch = C.reached, opts = C.options || [];
   const psWeeks = (C.periods || []).flatMap(x => { const ws = (C.week_evals || []).filter(w => w.period_student_id === x.id); return ws.length ? ws.map(w => ({ x, w })) : [{ x, w: null }]; });
-  return `
-    <div class="pc-head">${courseBadge(e.course_status)} ${participationBadge(e.participation_status)} <span class="badge info">${esc(e.current_level_name || '—')}</span>
-      <small class="muted">${fmtDate(e.start_date)} — ${fmtDate(e.end_date)}</small>
-      ${a.attendance_rate != null ? `<small class="muted">· الحضور ${pct(a.attendance_rate)}</small>` : ''}</div>
-    <div class="grid-2">
-      <div>
+  // الطالبة ترى ما سمحت به الإدارة لهذه الدورة، والخانة الفارغة تختفي عندها إذا فُعّل ذلك (تحديث 051). الإدارة ترى الكل
+  const V = staff ? null : fullView(C.view), noEmpty = !!V?.hide_empty;
+  const show = (key, has) => staff || (V[key] && (has || !noEmpty));
+  const row = (t, lid) => lid || !noEmpty ? `<dt>${t}</dt><dd>${esc(levelName(lid))}</dd>` : '';
+  const levelBox = !show('level', e.current_level_name) ? '' : `
         <div class="section-title">${icon('layers')} المستوى في هذه الدورة</div>
         <dl class="kv"><dt>المستوى الحالي</dt><dd>${esc(e.current_level_name || '—')}</dd>
-          <dt>عند بداية الدورة</dt><dd>${esc(levelName(e.start_level_id))}</dd>
-          <dt>عند نهاية الدورة</dt><dd>${esc(levelName(e.end_level_id))}</dd>
+          ${row('عند بداية الدورة', e.start_level_id)}
+          ${row('عند نهاية الدورة', e.end_level_id)}
           <dt>تاريخ الالتحاق</dt><dd>${fmtDate(e.enrolled_on)}</dd>
           ${e.withdrawn_on ? `<dt>تاريخ الانسحاب</dt><dd>${fmtDate(e.withdrawn_on)}</dd>` : ''}</dl>
-        <div class="section-title">${icon('swap')} انتقالات المستوى</div>
+        ${(C.level_changes || []).length || !noEmpty ? `<div class="section-title">${icon('swap')} انتقالات المستوى</div>
         <ul class="timeline">${(C.level_changes || []).map(x => `<li><div>${x.from_level_id ? `${esc(levelName(x.from_level_id))} ← <b>${esc(levelName(x.to_level_id))}</b>` : `المستوى الأولي: <b>${esc(levelName(x.to_level_id))}</b>`}</div>
-          <div class="t-date">${fmtDate(x.changed_on)}</div></li>`).join('')}</ul>
-        ${staff && canEdit('courses') ? `<button class="btn sm secondary" data-lvl>${icon('swap')} تغيير المستوى</button> <button class="btn sm ghost" data-st>تغيير حالة المشاركة</button>` : ''}
-      </div>
-      <div>
+          <div class="t-date">${fmtDate(x.changed_on)}</div></li>`).join('')}</ul>` : ''}`;
+  const buttons = `
+        ${staff && canEdit('courses') ? `<button class="btn sm secondary" data-lvl>${icon('swap')} تغيير المستوى</button> <button class="btn sm ghost" data-st>تغيير حالة المشاركة</button>` : ''}`;
+  const reachedBox = !show('reached', rch) ? '' : `
         <div class="section-title">🏁 أين وصلت في نهاية الدورة</div>
-        ${rch ? `<div class="alert ok" style="margin:0"><b>${esc(rch.reached)}</b> <small class="muted">${rch.teacher ? '— ' + esc(rch.teacher) : ''} · ${fmtDate(String(rch.updated_at).slice(0, 10))}</small></div>` : '<div class="muted">لم يُكتب بعد.</div>'}
+        ${rch ? `<div class="alert ok" style="margin:0"><b>${esc(rch.reached)}</b> <small class="muted">${rch.teacher ? '— ' + esc(rch.teacher) : ''} · ${fmtDate(String(rch.updated_at).slice(0, 10))}</small></div>` : '<div class="muted">لم يُكتب بعد.</div>'}`;
+  const evalBox = !show('evaluation', evl) ? '' : `
         <div class="section-title">${icon('star')} التقييم</div>
-        ${evl ? `<dl class="kv"><dt>المستوى عند التقييم</dt><dd>${esc(levelName(evl.level_id))}</dd>
+        ${evl ? `<dl class="kv">${staff || evl.level_id ? `<dt>المستوى عند التقييم</dt><dd>${esc(levelName(evl.level_id))}</dd>` : ''}
           <dt>حالة التلاوة</dt><dd>${esc(evl.recitation_status || '—')}</dd><dt>اللحون الجلية</dt><dd>${esc(evl.clear_errors || '—')}</dd>
           <dt>نوع اللحن</dt><dd>${esc(evl.error_type || '—')}</dd><dt>مواضع اللحن</dt><dd>${esc(evl.error_positions || '—')}</dd>
           <dt>التوصية</dt><dd>${esc(evl.recommendation || '—')}</dd>
-          <dt>تاريخ التقييم</dt><dd>${fmtDate(evl.evaluated_on)}</dd></dl>` : `<div class="muted">لا يوجد تقييم مسجل.${staff && canEdit('evaluations') ? ` <a href="#/evaluations?course=${cid}">تسجيل تقييم</a>` : ''}</div>`}
-      </div>
-    </div>
+          <dt>تاريخ التقييم</dt><dd>${fmtDate(evl.evaluated_on)}</dd></dl>` : `<div class="muted">لا يوجد تقييم مسجل.${staff && canEdit('evaluations') ? ` <a href="#/evaluations?course=${cid}">تسجيل تقييم</a>` : ''}</div>`}`;
+  const teacherBox = staff ? `
     <div class="section-title">${icon('user')} المعلمة والفترة</div>
     ${psWeeks.length ? `<div class="table-wrap"><table><thead><tr><th rowspan="2">المعلمة</th><th rowspan="2">الفترة</th><th rowspan="2">الأسبوع</th>${['اللقاء الأول', 'اللقاء الثاني'].map(l => `<th colspan="2" style="text-align:center">${l}</th>`).join('')}</tr>
       <tr>${[1, 2].map(() => `<th>${esc(C.f1 || 'القائمة 1')}</th><th>${esc(C.f2 || 'القائمة 2')}</th>`).join('')}</tr></thead><tbody>
       ${psWeeks.map(({ x, w }) => `<tr><td>${staff && x.teacher_id && canOpen('teacher', x.teacher_id) ? `<a href="#/teacher/${x.teacher_id}?course=${cid}&period=${x.period_id}">${esc(x.teacher)}</a>` : esc(x.teacher || '—')}</td><td>${esc(x.period || '')}${x.time_text ? ` <small>(${esc(x.time_text)})</small>` : ''}</td>
         <td class="num">${w ? w.week_no : '—'}</td>${['m1', 'm2'].map(m => `<td>${optionChip(opts.find(o => o.id === w?.[m + '_opt1_id']))}</td><td>${optionChip(opts.find(o => o.id === w?.[m + '_opt2_id']))}${w?.[m + '_copy'] ? ' <span class="badge warn" title="على الطالبة نسخ">✍️ نسخ</span>' : ''}</td>`).join('')}</tr>`).join('')}
     </tbody></table></div>` : '<div class="muted">لم تُوزَّع على معلمة في هذه الدورة.</div>'}
+    <div style="margin-top:.5rem">🌸 المجموعة: <b>${(C.groups || []).map(esc).join('، ') || '—'}</b></div>` : studentTeacherHtml(C, V, opts);
+  const hasAtt = (C.attendance || []).length > 0;
+  const attBox = !show('attendance', hasAtt) ? '' : `
     <div class="section-title">${icon('checklist')} الحضور والإنجاز</div>
     <div class="legend" style="margin-bottom:.4rem"><span>حاضرة/منجزة: <b>${a.present ?? 0}</b></span><span>غياب بعذر: <b>${a.absent_excused ?? 0}</b></span><span>غياب دون عذر: <b>${a.absent_unexcused ?? 0}</b></span>
       <span>بطاقات الإنجاز: <b>${a.cards_done ?? 0}/${a.cards_eligible ?? 0}</b></span><span>نسبة الحضور: <b>${pct(a.attendance_rate)}</b></span></div>
@@ -243,7 +255,8 @@ function courseHtml(P, e, C, staff) {
         const t = locked ? 'بعد الانسحاب' : !x ? 'غير مسجل' : x.status === 'followup' ? 'غياب تابع' : x.status === 'present' ? (x.note === 'إنجاز ناقص' ? 'منجزة (ناقص)' : 'حاضرة/منجزة') : x.excuse === 'excused' ? 'غائبة بعذر' : 'غائبة دون عذر';
         return `<span class="badge ${cls}" style="margin:2px">${esc(r.title)}: ${t}</span>`;
       }).join('')}</td></tr>`).join('')}
-    </tbody></table></div>` : ''}
+    </tbody></table></div>` : ''}`;
+  const juzBox = !show('juz', juzNos.length) ? '' : `
     <div class="section-title">${icon('book')} الأجزاء والاختبارات والشهادات</div>
     ${juzNos.length ? `<div class="table-wrap"><table><thead><tr><th>الجزء</th><th>الإتمام</th><th>الاختبار</th><th>الشهادة</th></tr></thead><tbody>
       ${juzNos.map(n => { const p = jp.find(x => x.juz_no === n), t = jt.find(x => x.juz_no === n), c = jc.find(x => x.juz_no === n);
@@ -251,6 +264,29 @@ function courseHtml(P, e, C, staff) {
         <td>${t ? `${badge(TEST_RESULTS, t.result)} ${t.tested_on ? fmtDate(t.tested_on) : ''} ${t.score ? '· ' + esc(t.score) : ''}` : '<span class="badge grey">لم تختبر</span>'}</td>
         <td>${c?.issued ? `<span class="badge ok">صدرت</span> ${fmtDate(c.issued_on)}${cfiles.has(c.id) ? ` <button type="button" class="badge info clickable" data-cfile="${c.id}">📄 عرض الشهادة</button>` : ''}` : '<span class="badge grey">لم تصدر</span>'}</td></tr>`; }).join('')}
     </tbody></table></div>` : `<div class="muted">لا توجد سجلات أجزاء في هذه الدورة.${staff && canEdit('juz') ? ` <a href="#/juz?course=${cid}">تسجيل إنجاز</a>` : ''}</div>`}`;
+  const right = reachedBox + evalBox;
+  return `
+    <div class="pc-head">${courseBadge(e.course_status)} ${participationBadge(e.participation_status)} ${staff || V.level ? `<span class="badge info">${esc(e.current_level_name || '—')}</span>` : ''}
+      <small class="muted">${fmtDate(e.start_date)} — ${fmtDate(e.end_date)}</small>
+      ${a.attendance_rate != null ? `<small class="muted">· الحضور ${pct(a.attendance_rate)}</small>` : ''}</div>
+    ${staff && C.hidden?.length ? `<div class="alert" data-hidden>🙈 مخفي عن الطالبة في هذه الدورة: ${C.hidden.join('، ')}.${isAdmin() ? ' <a href="#/settings?tab=studentView">تعديل</a>' : ''}</div>` : ''}
+    ${levelBox && right ? `<div class="grid-2" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))"><div style="min-width:0">${levelBox}${buttons}</div><div style="min-width:0">${right}</div></div>` : levelBox + right}
+    ${teacherBox}${attBox}${juzBox}`;
+}
+
+/** المعلمة والمجموعة والتقييم في صفحة الطالبة: مناسبة للجوال */
+function studentTeacherHtml(C, V, opts) {
+  const ps = C.periods || [], gs = C.groups || [], seesT = V.teacher !== 'none', byPs = new Map(ps.map(x => [x.id, x]));
+  const card = (ic, label, name, sub = '') => `<div style="display:flex;align-items:center;gap:.7rem;border:1px solid var(--rose-200);border-radius:13px;padding:.6rem .8rem;background:var(--rose-50);flex:1 1 220px"><span style="font-size:1.4rem">${ic}</span><span><small class="muted" style="display:block">${label}</small><b>${esc(name)}</b>${sub ? `<small class="muted" style="display:block">${esc(sub)}</small>` : ''}</span></div>`;
+  const cards = (seesT ? ps.map(x => card('🌷', 'المعلمة', x.teacher || '—', [x.period, x.time_text].filter(Boolean).join(' · '))) : []).concat(gs.map(g => card('🌸', 'المجموعة', g)));
+  const missing = V.hide_empty ? [] : [seesT && !ps.length && 'لم تُوزَّعي على معلمة في هذه الدورة.', V.group && !gs.length && 'لم تُسجَّلي في مجموعة في هذه الدورة.'].filter(Boolean);
+  const title = seesT && V.group && (!V.hide_empty || (ps.length && gs.length)) ? 'معلمتي ومجموعتي' : seesT && (ps.length || !gs.length) ? 'معلمتي' : 'مجموعتي';
+  const cell = (w, m) => [1, 2].map(n => opts.find(o => o.id === w[`${m}_opt${n}_id`])).filter(Boolean).map(optionChip).join(' ') || '—';
+  const weeks = V.teacher === 'full' ? (C.week_evals || []).filter(w => w.m1_opt1_id || w.m1_opt2_id || w.m2_opt1_id || w.m2_opt2_id) : [];
+  return `${cards.length || missing.length ? `<div class="section-title">${icon('user')} ${title}</div><div style="display:flex;flex-wrap:wrap;gap:.5rem;margin:.2rem 0 .6rem" data-who>${cards.join('')}</div>${missing.map(t => `<div class="muted">${t}</div>`).join('')}` : ''}
+    ${weeks.length ? `<div class="section-title">${icon('star')} تقييم معلمتي في اللقاءات</div><div class="table-wrap"><table data-evals style="min-width:0"><thead><tr>${ps.length > 1 ? '<th>المعلمة</th>' : ''}<th>الأسبوع</th><th>اللقاء الأول</th><th>اللقاء الثاني</th></tr></thead><tbody>
+      ${weeks.map(w => `<tr>${ps.length > 1 ? `<td>${esc(byPs.get(w.period_student_id)?.teacher || '')}</td>` : ''}<td class="num">${w.week_no}</td><td>${cell(w, 'm1')}</td><td>${cell(w, 'm2')}</td></tr>`).join('')}</tbody></table></div>`
+      : V.teacher === 'full' && !V.hide_empty ? `<div class="section-title">${icon('star')} تقييم معلمتي في اللقاءات</div><div class="muted">لا يوجد تقييم مسجل.</div>` : ''}`;
 }
 
 // ------------------------------------------------ 🔒 خاص بالإدارة

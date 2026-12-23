@@ -4,6 +4,7 @@ import { esc, options, toast, toastError, confirmDialog, arCompare } from '../ui
 import { matchKey, plainName, matchEntries } from '../normalize.js';
 import { studentsText } from '../bycourse.js';
 import { unhideMissing, resetMissing } from '../missing.js';
+import { syncTeachers } from '../teachersync.js';
 import { isWithdrawn, withdrawStudent } from '../withdrawn.js';
 
 const ORD = ['الأول', 'الثاني', 'الثالث', 'الرابع', 'الخامس', 'السادس', 'السابع', 'الثامن', 'التاسع', 'العاشر', 'الحادي عشر', 'الثاني عشر'];
@@ -117,8 +118,10 @@ export async function render(el, { query }) {
   const openSetups = new Set();
   function drawSetup() {
     const box = $('#ir-setup');
-    box.innerHTML = all() ? `<div class="muted" style="margin:.8rem 0 .4rem">يوزّع الموقع كل طالبة على مجموعتها المسجّلة في هذه الدورة، ويستخدم رموز مجموعتها وترتيب خاناتها. افتحي المجموعة لمراجعة رموزها وترتيبها:</div>
-      ${CX.map(c => `<details class="ir-box" data-setup="${c.G.id}" ${openSetups.has(c.G.id) ? 'open' : ''}><summary style="cursor:pointer"><b>${esc(c.G.name)}</b> <small class="muted">${studentsText(c.supSt.length)}</small></summary><div></div></details>`).join('')}` : `<div data-setup="${CX[0].G.id}"><div></div></div>`;
+    const sync = '<div style="margin:.8rem 0"><button class="btn sm secondary" id="ir-sync">🔄 مزامنة تقييم التلاوة مع صفحات المعلمات</button> <small class="muted">ينتقل وحده عند الحفظ، والزر يوضح ما لم ينتقل وسببه</small></div>';
+    box.innerHTML = sync + (all() ? `<div class="muted" style="margin:.8rem 0 .4rem">يوزّع الموقع كل طالبة على مجموعتها المسجّلة في هذه الدورة، ويستخدم رموز مجموعتها وترتيب خاناتها. افتحي المجموعة لمراجعة رموزها وترتيبها:</div>
+      ${CX.map(c => `<details class="ir-box" data-setup="${c.G.id}" ${openSetups.has(c.G.id) ? 'open' : ''}><summary style="cursor:pointer"><b>${esc(c.G.name)}</b> <small class="muted">${studentsText(c.supSt.length)}</small></summary><div></div></details>`).join('')}` : `<div data-setup="${CX[0].G.id}"><div></div></div>`);
+    box.querySelector('#ir-sync').addEventListener('click', async e => { const b = e.currentTarget; b.disabled = true; try { await syncTeachers(CX.map(c => c.G)); } catch (err) { toastError(err); } b.disabled = false; });
     for (const c of CX) { const d = box.querySelector(`[data-setup="${c.G.id}"]`); setupOne(c, d.querySelector(':scope > div')); d.addEventListener('toggle', () => d.open ? openSetups.add(c.G.id) : openSetups.delete(c.G.id)); }
   }
   function setupOne(c, box) {

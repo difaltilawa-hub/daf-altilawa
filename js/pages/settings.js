@@ -2,19 +2,20 @@ import { sb, run, getTags, getLevels, getNoteTypes, getReqTypes, getSettings, ge
 import { esc, options, mapOptions, emptyState, formModal, modal, toast, toastError, confirmDialog, fmtDate } from '../ui.js';
 import { icon, TAG_ICONS } from '../icons.js';
 import { simpleList, levelsList } from './simple-list.js';
+import { studentViewPane } from './student-view.js';
 import { VALUE_TYPES, REQ_KINDS, ROLE_SHORT, SECTIONS, TAG_COLORS } from '../constants.js';
 
 const TABS = [['tags', 'الخانات والعلامات'], ['levels', 'المستويات'], ['notes', 'أنواع الملاحظات'], ['reqs', 'أنواع الاستحقاقات'], ['course', 'إعدادات الدورة'], ['account', 'الحساب والصلاحيات']];
 export const SETTINGS_TABS = TABS;
 // كل الإعدادات في صفحة واحدة، مقسّمة في مجموعات (تحديث 019)
 const GROUPS = [
-  { title: 'الطالبات والدورات', items: [['course', '📚', 'إعدادات الدورة', 'viewer'], ['levels', '📶', 'المستويات', 'viewer'], ['reqs', '📅', 'أنواع الاستحقاقات'], ['notes', '📝', 'أنواع الملاحظات'], ['tags', '🏷️', 'الخانات والعلامات']] },
+  { title: 'الطالبات والدورات', items: [['course', '📚', 'إعدادات الدورة', 'viewer'], ['levels', '📶', 'المستويات', 'viewer'], ['reqs', '📅', 'أنواع الاستحقاقات'], ['notes', '📝', 'أنواع الملاحظات'], ['tags', '🏷️', 'الخانات والعلامات'], ['studentView', '👁️', 'ما تراه الطالبة']] },
   { title: 'المشرفات والمعلمات', admin: true, items: [['courseSetup', '🗂️', 'دورات جديدة']] },
   { title: 'الموقع والحسابات', items: [['home', '🎨', 'الصفحة الرئيسية والشعار', true], ['reactions', '💬', 'الرسائل وتفاعلات الطالبات'], ['account', '👥', 'الحساب والصلاحيات']] },
 ];
 const ADMIN_KEYS = ['home', 'courseSetup'];
 const SETUP_KEYS = { course: 'course', levels: 'teacherFields', symbols: 'symbols', challenge: 'challenge', report: 'report', teacherFields: 'teacherFields' }; // قوائم داخل «دورات جديدة» (تحديث 034)
-const ADMIN_ONLY = ['reactions'];
+const ADMIN_ONLY = ['reactions', 'studentView'];
 export async function render(el, { query }) {
   const admin = isAdmin();
   if (admin && SETUP_KEYS[query.tab]) query = { ...query, open: SETUP_KEYS[query.tab], tab: 'courseSetup' };
@@ -32,7 +33,7 @@ export async function render(el, { query }) {
     history.replaceState(null, '', '#/settings?tab=' + tab); draw();
   });
   const pane = () => el.querySelector('#pane');
-  const draw = async () => { pane().innerHTML = '<div class="loader"></div>'; try { if (ADMIN_KEYS.includes(tab)) { const m = await import('./admin-setup.js'); await m.adminPane(pane(), tab, query); } else await ({ tags, levels, notes, reqs, course, account, reactions })[tab](pane()); } catch (e) { pane().innerHTML = `<div class="alert err">${esc(e.message)}</div>`; } };
+  const draw = async () => { pane().innerHTML = '<div class="loader"></div>'; try { if (ADMIN_KEYS.includes(tab)) { const m = await import('./admin-setup.js'); await m.adminPane(pane(), tab, query); } else await ({ tags, levels, notes, reqs, course, account, reactions, studentView: studentViewPane })[tab](pane()); } catch (e) { pane().innerHTML = `<div class="alert err">${esc(e.message)}</div>`; } };
 
   // ------------------------------------------------ إيموجيات تفاعل الطالبات مع الرسائل (تحديث 026)
   async function reactions(p0) {
