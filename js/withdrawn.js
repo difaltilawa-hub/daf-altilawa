@@ -1,6 +1,6 @@
 // الطالبة المنسحبة من الدورة (تحديث 040): تخرج من المتابعة والتقارير، وتبقى للاطلاع في سطر مقفل آخر الصفحة.
 // لا يُحذف شيء: إذا تغيّرت حالتها رجعت لمكانها بتقييماتها.
-import { sb, run, fetchAll } from './db.js';
+import { sb, run, rpc, fetchAll } from './db.js';
 import { esc, fmtDate } from './ui.js';
 
 export const isWithdrawn = e => e?.participation_status === 'withdrawn';
@@ -11,6 +11,14 @@ const withdrawnEnrollments = (courseId = null) => fetchAll(() => {
 });
 /** منسحبات دورة واحدة: student_id ← تاريخ الانسحاب */
 export const withdrawnMap = async courseId => new Map(courseId ? (await withdrawnEnrollments(courseId)).map(e => [e.student_id, e.withdrawn_on]) : []);
+
+/** من أي لقاء انسحبت: student_id ← { w, d }. من سُجّل انسحابها بتاريخ فقط (صفحة الدورة) ليست هنا (تحديث 048) */
+export const withdrawnPoints = async courseId => new Map(!courseId ? [] : (await fetchAll(() => sb.from('enrollments').select('id, student_id, withdrawn_week, withdrawn_day')
+  .eq('course_id', courseId).eq('participation_status', 'withdrawn').not('withdrawn_week', 'is', null).order('id')).catch(e => { if (e.raw?.code === '42703') return []; throw e; })) // قبل ملف 048
+  .map(e => [e.student_id, { w: e.withdrawn_week, d: e.withdrawn_day || 1 }]));
+const need048 = p => p.catch(e => { throw e.raw?.code === 'PGRST202' ? new Error('لتفعيل زر الانسحاب نفّذي ملف التحديث 048_withdraw_buttons.sql في Supabase.') : e; });
+export const withdrawStudent = (student, course, week, day) => need048(rpc('withdraw_student', { p_student: student, p_course: course, p_week: week, p_day: day }));
+export const undoWithdraw = (student, course) => need048(rpc('undo_withdraw', { p_student: student, p_course: course }));
 
 /** صفوف جدول لطالبات منسحبات من نفس دورتها، على دفعات */
 async function rowsOf(table, columns, courseOf, courseId) {
@@ -37,10 +45,10 @@ export async function activeGroupCounts(groups) {
 const opened = new Set();
 document.addEventListener('toggle', e => { const k = e.target.dataset?.wd; if (k) e.target.open ? opened.add(k) : opened.delete(k); }, true);
 
-/** سطر «المنسحبات» المقفل. items: [{ name (HTML), since, sub, body (HTML) }] */
+/** سطر «المنسحبات» المقفل. items: [{ name (HTML), since, from, sub, body (HTML), action (HTML) }]. from = نص اللقاء الذي انسحبت منه */
 export function withdrawnHtml(key, items) {
   if (!items.length) return '';
   return `<details class="wd no-print" data-wd="${esc(key)}" ${opened.has(key) ? 'open' : ''}><summary>المنسحبات (${items.length})</summary>
     <div class="muted wd-note">للاطلاع فقط، ولا تدخل في المتابعة ولا التقارير.</div>
-    ${items.map(x => `<div class="wd-item"><div class="wd-head"><b>${x.name}</b>${x.since ? ` <small class="muted">انسحبت ${fmtDate(x.since)}</small>` : ''}${x.sub ? ` <small class="muted">· ${esc(x.sub)}</small>` : ''}</div>${x.body || '<div class="muted">ما لها تقييم مسجّل</div>'}</div>`).join('')}</details>`;
+    ${items.map(x => `<div class="wd-item"><div class="wd-head"><b>${x.name}</b>${x.from || x.since ? ` <small class="muted">انسحبت ${x.from ? esc(x.from) : fmtDate(x.since)}</small>` : ''}${x.sub ? ` <small class="muted">· ${esc(x.sub)}</small>` : ''}${x.action ? ' ' + x.action : ''}</div>${x.body || '<div class="muted">ما لها تقييم مسجّل</div>'}</div>`).join('')}</details>`;
 }

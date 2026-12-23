@@ -9,7 +9,7 @@ import { optionChip } from './teacher.js';
 import { esc, modal, toast, toastError, confirmDialog, arCompare, emptyState, debounce, participationBadge } from '../ui.js';
 import { icon } from '../icons.js';
 import { matchKey, matchEntries, plainName } from '../normalize.js';
-import { withdrawnMap, withdrawnHtml } from '../withdrawn.js';
+import { withdrawnMap, withdrawnPoints, withdrawnHtml, withdrawStudent, undoWithdraw } from '../withdrawn.js';
 import { groupMissing, weeksDone, weekText, cellText, loadSkip, resetMissing } from '../missing.js';
 
 const ORD = ['الأول', 'الثاني', 'الثالث', 'الرابع', 'الخامس', 'السادس', 'السابع', 'الثامن', 'التاسع', 'العاشر'];
@@ -43,7 +43,7 @@ export async function render(el, { id, query }) {
   if (query.student) nav.view = 'card';
   const saveNav = () => localStorage.setItem(LS, JSON.stringify(nav));
 
-  let G, GS = {}, vaseN = 3, prevR = new Map(), courseName = '', syms = [], students = [], marks = [], acts = [], out = new Map(), tps = [], pss = [], tevs = new Map(), fopts = [], fieldNames = ['القائمة 1', 'القائمة 2'];
+  let G, GS = {}, vaseN = 3, prevR = new Map(), courseName = '', syms = [], students = [], marks = [], acts = [], out = new Map(), outAt = new Map(), tps = [], pss = [], tevs = new Map(), fopts = [], fieldNames = ['القائمة 1', 'القائمة 2'];
   let markMap, actMap, psBySt, stById, symById, course = null, skip = new Set(), pendMap = new Map(); // pendMap: خانات متروكة من تقرير قديم (تحديث 044)
   // الرموز الموحدة من «إعدادات الإدارة» (الرموز القديمة غير الموحدة تبقى لعرض ما سُجّل بها فقط)
   const live = () => syms.some(s => s.master_id) ? syms.filter(s => s.master_id) : syms;
@@ -59,7 +59,7 @@ export async function render(el, { id, query }) {
     G = rows[0]; if (!G) throw new Error('المجموعة غير موجودة أو ليست لديك صلاحية عليها.');
     const q = t => fetchAll(() => sb.from(t).select('*').eq('group_id', id).order('id'));
     [syms, students, marks, acts] = await Promise.all(['sup_symbols', 'sup_students', 'sup_marks', 'sup_activity_marks'].map(q));
-    out = await withdrawnMap(G.course_id); // المنسحبات من الدورة وتاريخ انسحابهن (تحديث 040)
+    [out, outAt] = await Promise.all([withdrawnMap(G.course_id), withdrawnPoints(G.course_id)]); // المنسحبات من الدورة وتاريخ انسحابهن (تحديث 040)
     if (G.course_id) courseName = isSupervisor() ? ((await rpc('sup_my_groups')).find(x => x.id === id)?.course_name || '')
       : (await run(sb.from('courses').select('name').eq('id', G.course_id)))[0]?.name || '';
     // أين وصلت الطالبة في الدورة السابقة (يظهر بخط صغير بجانب الاسم)
@@ -100,6 +100,11 @@ export async function render(el, { id, query }) {
   // roster = المتابعة والأعداد وكل التقارير بدون المنسحبات، وfullRoster لإعداد المجموعة (تحديث 040)
   const fullRoster = () => [...students].sort((a, b) => arCompare(a.full_name, b.full_name));
   const roster = () => fullRoster().filter(s => !out.has(s.student_id));
+  // من انسحبت من لقاء محدد تبقى في ما قبله: المتابعة واليومي حسب اللقاء، والأسبوعي والغيابات حسب الأسبوع كاملًا (تحديث 048)
+  const goneAt = (s, w, d) => { const p = outAt.get(s.student_id); return p ? p.w < w || (p.w === w && p.d <= d) : out.has(s.student_id); };
+  const rosterAt = (w, d) => fullRoster().filter(s => !goneAt(s, w, d));
+  const rosterWeek = w => rosterAt(w, spw());
+  const pointText = p => `من الأسبوع ${ordName(p.w)}، اليوم ${ordName(p.d)}`;
   const psOf = sid => psBySt.get(stById.get(sid)?.student_id) || [];
   const periodLabel = r => { const p = tps.find(x => x.id === r.period_id); return `${p?.teachers?.full_name || 'معلمة'} / ${p?.name || ''}`; };
   const chip = oid => optionChip(fopts.find(o => o.id === oid));
@@ -204,8 +209,8 @@ export async function render(el, { id, query }) {
       const bits = m ? [o1 ? chip(o1) + (unl ? ' <span class="badge warn" title="اربطي رمز التلاوة بهذا الخيار من «الإعدادات ← رموز المشرفات»">⚠️ غير مربوط برمز</span>' : '') : '', r[m + '_opt2_id'] ? chip(r[m + '_opt2_id']) : '', r[m + '_note'] ? `<span class="muted">«${esc(r[m + '_note'])}»</span>` : '', r[m + '_copy'] ? '<span class="badge warn" title="سجّلت المعلمة أن على الطالبة نسخًا">✍️ نسخ</span>' : ''].filter(Boolean) : [];
       return `<span class="sg-tinfo">👩‍🏫 ${esc(periodLabel(r0))}${bits.length ? ' — ' + bits.join(' ') : ''}</span>`; }).join('');
     return `<div class="sg-row" data-sid="${sid}">
-      <div class="sg-row-top"><span class="sg-name"><span class="sg-idx">${idx}</span>${esc(s.full_name)}${s.seat_flag ? ' 🪑' : ''}${isVase(w, d, sid) ? ' <span class="badge warn sg-vase" title="غيابات البطاقة السابقة: ${cardAbsBefore(w, d, sid)} (الحد في هذه الدورة ${vaseN}). إذا لم تنجز بطاقة هذا اللقاء لا تدخل في التقرير اليومي">🏺 مزهرية</span>' : ''}${prevReachedHtml(prevR.get(s.student_id))}${dup ? ` <span class="badge warn" title="${esc(ps.map(periodLabel).join(' + '))}">⚠ في أكثر من فترة</span>` : ''}${s.student_id ? '' : ' <span class="badge grey">غير مربوطة بسجل الدورة</span>'}${(bl => bl ? ` <span class="badge err" title="تُفتح بعد الضغط على «تعويض» في ذلك اللقاء">🚫 موقوفة عن التصحيح — بطاقة الأسبوع ${bl.week_no} اللقاء ${bl.day_no}</span>` : '')(blockOf(sid))}</span>
-        <span class="sg-acts">${A().map(a => `<button class="sg-btn act ${actVal(w, sid, a.id) ? 'sel' : ''}" data-act="${a.id}" title="${esc(a.label)}" ${ro ? 'disabled' : ''}>${esc(a.emoji)}</button>`).join('')}</span></div>
+      <div class="sg-row-top"><span class="sg-name"><span class="sg-idx">${idx}</span>${esc(s.full_name)}${s.seat_flag ? ' 🪑' : ''}${outAt.has(s.student_id) ? ` <span class="badge err">انسحبت ${pointText(outAt.get(s.student_id))}</span>` : ''}${isVase(w, d, sid) ? ' <span class="badge warn sg-vase" title="غيابات البطاقة السابقة: ${cardAbsBefore(w, d, sid)} (الحد في هذه الدورة ${vaseN}). إذا لم تنجز بطاقة هذا اللقاء لا تدخل في التقرير اليومي">🏺 مزهرية</span>' : ''}${prevReachedHtml(prevR.get(s.student_id))}${dup ? ` <span class="badge warn" title="${esc(ps.map(periodLabel).join(' + '))}">⚠ في أكثر من فترة</span>` : ''}${s.student_id ? '' : ' <span class="badge grey">غير مربوطة بسجل الدورة</span>'}${(bl => bl ? ` <span class="badge err" title="تُفتح بعد الضغط على «تعويض» في ذلك اللقاء">🚫 موقوفة عن التصحيح — بطاقة الأسبوع ${bl.week_no} اللقاء ${bl.day_no}</span>` : '')(blockOf(sid))}</span>
+        <span class="sg-acts">${A().map(a => `<button class="sg-btn act ${actVal(w, sid, a.id) ? 'sel' : ''}" data-act="${a.id}" title="${esc(a.label)}" ${ro ? 'disabled' : ''}>${esc(a.emoji)}</button>`).join('')}${ro || !s.student_id || !G.course_id || out.has(s.student_id) ? '' : `<button class="sg-btn" data-leave="1" title="تنحسب منسحبة من الأسبوع ${w}، اليوم ${d}، وما قبله يبقى">🚪 منسحبة</button>`}</span></div>
       ${tInfo ? `<div class="sg-tline">${tInfo}</div>` : ''}
       <div class="sg-opts"><span class="sg-k">تلاوة</span>${first ? '<span class="sg-btn ghost">🆕 أول لقاء مع المعلمة — بدون رمز</span>' : ''}${btns(lqaList, 'lqa')}${pendNote('lqa')}</div>
       <div class="sg-opts"><span class="sg-k">بطاقة</span>${noCard(w, d) ? '<span class="sg-btn ghost">🏁 آخر لقاء في الدورة — تلاوة فقط، بدون بطاقة</span>' + chlBtn(sid, w, d) : followup(w, d, sid) ? '<span class="sg-btn ghost">▫️ غياب تابع</span>' : btns(B(), 'btq') + pendNote('btq') + chlBtn(sid, w, d) + compBtn(sid, w, d)}</div></div>`;
@@ -227,14 +232,15 @@ export async function render(el, { id, query }) {
   /** المنسحبات مع كل ما سُجّل لهن، للاطلاع فقط */
   function withdrawnBox() {
     const sy = x => `${esc(x.emoji)} ${esc(x.label)}`;
-    return withdrawnHtml('sgroup:' + id, fullRoster().filter(s => out.has(s.student_id)).map(s => {
-      const lines = [];
+    return withdrawnHtml('sgroup:' + id, fullRoster().filter(s => goneAt(s, nav.week, nav.day)).map(s => {
+      const p = outAt.get(s.student_id), lines = [];
       for (let w = 1; w <= (G.total_weeks || 1); w++) for (let d = 1; d <= spw(); d++) {
         const l = val(w, 'lqa', d, s.id), b = val(w, 'btq', d, s.id), c = val(w, 'chl', d, s.id);
         const bits = [l && `تلاوة: ${sy(l)}`, b && `بطاقة: ${sy(b)}`, c && sy(c)].filter(Boolean);
         if (bits.length) lines.push(`<div class="cb-line"><span class="cb-when">الأسبوع ${w} · اليوم ${ordName(d)}</span> ${bits.join(' · ')}</div>`);
       }
-      return { name: esc(s.full_name), since: out.get(s.student_id), sub: psOf(s.id).map(periodLabel).join(' + '), body: lines.join('') };
+      return { name: esc(s.full_name), since: out.get(s.student_id), from: p && pointText(p), sub: psOf(s.id).map(periodLabel).join(' + '), body: lines.join(''),
+        action: ro ? '' : `<button class="btn sm ghost" data-back="${s.id}">↩️ إرجاعها للمتابعة</button>` };
     }));
   }
   function drawTrack() { drawRows(); pane().insertAdjacentHTML('beforeend', withdrawnBox()); }
@@ -245,7 +251,7 @@ export async function render(el, { id, query }) {
     let ids = [];
     if (nav.view === 'periods') {
       // الفترات الفعلية من قسم المعلمات في الدورة
-      const R = roster(), byPeriod = new Map(), none = [];
+      const R = rosterAt(nav.week, nav.day), byPeriod = new Map(), none = [];
       for (const st of R) { const ps = psOf(st.id); if (!ps.length) none.push(st.id); for (const r of ps) { if (!byPeriod.has(r.period_id)) byPeriod.set(r.period_id, []); byPeriod.get(r.period_id).push(st.id); } }
       const usedP = tps.filter(p => byPeriod.has(p.id));
       const tList = [...new Map(usedP.map(p => [p.teacher_id, p.teachers?.full_name || 'معلمة'])).entries()];
@@ -259,7 +265,7 @@ export async function render(el, { id, query }) {
       ids = (nav.tid === 'none' ? none : (byPeriod.get(nav.pid) || [])).slice().sort((a, b) => arCompare(stById.get(a).full_name, stById.get(b).full_name));
       if (!ids.length) { P.innerHTML = head + emptyState('لا توجد طالبات هنا', 'users'); return; }
     } else {
-      ids = roster().map(s => s.id);
+      ids = rosterAt(nav.week, nav.day).map(s => s.id);
       if (!ids.length) { P.innerHTML = head + emptyState('لا توجد طالبات بعد — اختاريهن من تبويب ⚙️ الإعداد', 'users'); return; }
     }
     P.innerHTML = head + `<div class="sg-list">${ids.map((sid, i) => rowHtml(sid, i + 1)).join('')}</div>`;
@@ -267,7 +273,7 @@ export async function render(el, { id, query }) {
 
   // ------------------------------------------------ التقرير الأسبوعي
   function drawWeekly() {
-    const w = nav.week, wName = ordName(w), keys = sessionKeys(w), R = roster(), S = rs();
+    const w = nav.week, wName = ordName(w), keys = sessionKeys(w), R = rosterWeek(w), S = rs();
     const num = n => S.ar_digits ? toAr(n) : String(n);
     const base = { 'الأسبوع': wName, 'رقم الأسبوع': num(w), 'اسم التميز': G.excellence_label, 'رمز التميز': G.excellence_emoji, 'المجموعة': G.name, 'الدورة': courseName };
     const exc = [];
@@ -324,7 +330,7 @@ export async function render(el, { id, query }) {
   function drawAbsence() {
     const W = nav.week, last = W === G.total_weeks;
     let body = '';
-    roster().forEach(s => {
+    rosterWeek(W).forEach(s => {
       const en = []; for (let w = 1; w <= W; w++) { const d = weekAbsence(w, s.id); if (d) en.push({ w, d }); }
       if (!en.length || (!last && !en.some(e => e.w === W))) return;
       // غياب واحد فقط من بداية الدورة لا يُكتب في التقرير — من غيابين فأكثر
@@ -352,7 +358,7 @@ export async function render(el, { id, query }) {
   // الشعلة = حضرت وأنجزت بطاقتها، والنسبة = الشعلات ÷ الحاضرات. البطاقة غير المسجّلة لا تُحسب شعلة، ويظهر تنبيه باسم صاحبتها
   function dailyStats() {
     const w = nav.week, d = nav.day, last = noCard(w, d), blank = [], vases = []; let total = 0, absent = 0, inc = 0;
-    roster().forEach(s => {
+    rosterAt(w, d).forEach(s => {
       if (followup(w, d, s.id)) return;
       const v = last ? null : val(w, 'btq', d, s.id);
       if (!last && (!v || isAbs(v) || isInc(v)) && isVase(w, d, s.id)) { vases.push(s.full_name); return; }
@@ -384,7 +390,7 @@ export async function render(el, { id, query }) {
   }
   function openIncomplete() {
     const w = nav.week, d = nav.day, lines = [];
-    roster().forEach(s => {
+    rosterAt(w, d).forEach(s => {
       const te = !val(w, 'lqa', d, s.id) && !isFirst(w, d, s.id), be = !noCard(w, d) && !followup(w, d, s.id) && !val(w, 'btq', d, s.id);
       let r = te && be ? 'ما سُجّل شيء (تلاوة وبطاقة فارغة)' : te ? 'التلاوة فارغة' : be ? 'البطاقة فارغة' : isInc(val(w, 'btq', d, s.id)) ? 'إنجاز ناقص' : null;
       const vase = isVase(w, d, s.id);
@@ -528,7 +534,16 @@ export async function render(el, { id, query }) {
       if (b.id === 'daily') return openDaily();
       if (b.id === 'incomplete') return openIncomplete();
       if (b.hasAttribute('data-copy')) return copyText(b.closest('.sg-out').querySelector('textarea').value);
+      if (b.dataset.back) {
+        const st = stById.get(b.dataset.back); b.disabled = true;
+        await undoWithdraw(st.student_id, G.course_id); await load(); resetMissing(); draw(); return toast(`رجعت «${st.full_name}» للمتابعة`);
+      }
       const row = b.closest('.sg-row');
+      if (row && b.dataset.leave) {
+        const st = stById.get(row.dataset.sid), p = { w: nav.week, d: nav.day }; b.disabled = true;
+        await withdrawStudent(st.student_id, G.course_id, p.w, p.d); await load(); resetMissing(); draw();
+        return toast(`انسحبت «${st.full_name}» ${pointText(p)}. للتراجع: «المنسحبات» آخر الصفحة`, 'success', 6000);
+      }
       if (row && b.dataset.comp) {
         const sid = row.dataset.sid, k = `${sid}|${nav.week}|${nav.day}|btq`, m = markMap.get(k); if (!m) return;
         const v = m.compensated_at ? null : new Date().toISOString();

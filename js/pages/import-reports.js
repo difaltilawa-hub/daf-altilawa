@@ -4,6 +4,7 @@ import { esc, options, toast, toastError, confirmDialog, arCompare } from '../ui
 import { matchKey, plainName, matchEntries } from '../normalize.js';
 import { studentsText } from '../bycourse.js';
 import { unhideMissing, resetMissing } from '../missing.js';
+import { isWithdrawn, withdrawStudent } from '../withdrawn.js';
 
 const ORD = ['الأول', 'الثاني', 'الثالث', 'الرابع', 'الخامس', 'السادس', 'السابع', 'الثامن', 'التاسع', 'العاشر', 'الحادي عشر', 'الثاني عشر'];
 const KIND_SYM = { lqa: 'tilawa', btq: 'bataqa', chl: 'challenge' };
@@ -56,6 +57,7 @@ export async function render(el, { query }) {
   let X = [], CX = [], roster = [], picks = new Map(), gpicks = new Map();
   // ما اختارته بيدها في المعاينة: سطر ← { 'lqa1': رمز المجموعة، أو '' = فارغة } (تحديث 047)
   let edits = new Map();
+  let leave = new Set(); // من علّمتها «منسحبة» قبل الحفظ (تحديث 048)
   // المحفوظ في المتابعة لهذا الأسبوع: يظهر باهتًا في الخانة التي ليس لها رمز في التقرير، ولا يمسحه الحفظ
   let saved = { key: '', map: new Map() };
   const savedKey = () => `${st.course}|${st.group}|${st.week}`;
@@ -84,10 +86,10 @@ export async function render(el, { query }) {
   let turn = 0;
   async function loadGroup() {
     const mine = ++turn, gs = courseGroups();
-    picks = new Map(); gpicks = new Map(); edits = new Map(); X = []; CX = [];
+    picks = new Map(); gpicks = new Map(); edits = new Map(); leave = new Set(); X = []; CX = [];
     if (!gs.length) { $('#ir-week').innerHTML = ''; $('#ir-setup').innerHTML = st.course ? `<div class="alert warn" style="margin-top:.8rem">لا توجد مجموعة متابعة لهذه الدورة. ${canEdit('groups') ? `أنشئيها أولًا من <a href="#/supervision?all=1">المشرفات والمتابعة</a> (اختاري الدورة نفسها وعدد الأسابيع)، ثم ارجعي هنا.` : 'اطلبي من المديرة إضافتها أولًا، ثم ارجعي هنا.'}</div>` : ''; $('#ir-work').innerHTML = ''; return; }
     const [r, list] = await Promise.all([
-      fetchAll(() => sb.from('v_enrollments').select('student_id, full_name, student_no').eq('course_id', st.course)),
+      fetchAll(() => sb.from('v_enrollments').select('student_id, full_name, student_no, participation_status').eq('course_id', st.course)),
       Promise.all(gs.map(async G => {
         const [syms, supSt] = await Promise.all([run(sb.from('sup_symbols').select('*').eq('group_id', G.id).order('sort_order')), fetchAll(() => sb.from('sup_students').select('*').eq('group_id', G.id).order('id'))]);
         const L = G.import_layout || {}, slots = []; for (let d = 1; d <= (G.sessions_per_week || 2); d++) slots.push({ k: 'lqa', d }, { k: 'btq', d });
@@ -221,6 +223,34 @@ export async function render(el, { query }) {
     try { sel.showPicker(); } catch { /* متصفح قديم: تفتح بضغطة ثانية */ }
   }
 
+  const enrolled = sid => roster.find(x => x.student_id === sid);
+  /** من أي لقاء تنسحب: بعد آخر لقاء حضرته في السطر، أو من أول الأسبوع إذا لم تحضر شيئًا */
+  function leavePoint(r) {
+    const last = Math.max(0, ...(r?.cells || []).filter(x => x?.r.type === 'sym' && x.r.sym.meaning !== 'absence').map(x => x.slot.d)), spw = r?.c?.G.sessions_per_week || 2;
+    return last >= spw ? { w: st.week + 1, d: 1 } : { w: st.week, d: last + 1 };
+  }
+  const pointText = p => p.w > st.week ? `بعد الأسبوع ${st.week}` : `من الأسبوع ${p.w}، اليوم ${p.d}`;
+  /** طالبات المجموعات التي في التقرير ولم ترد أسماؤهن فيه: [{ sid, name, c }]، ومن ليست في أي مجموعة إذا كان الإدراج لكل المجموعات */
+  function missingOf(rows) {
+    const here = new Set(rows.map(r => picks.get(r.i)).filter(Boolean)), out = new Map(), used = new Set(all() ? rows.map(r => r.c).filter(Boolean) : CX);
+    const byName = new Map(roster.map(e => [matchKey(plainName(e.full_name)), e.student_id])), grouped = new Set();
+    for (const c of X) for (const s of c.supSt) {
+      const sid = s.student_id || byName.get(s.norm_name), e = sid && enrolled(sid); if (!e) continue;
+      grouped.add(sid);
+      if (used.has(c) && !here.has(sid) && !isWithdrawn(e) && !out.has(sid)) out.set(sid, { sid, name: plainName(e.full_name), c });
+    }
+    const list = [...out.values()].sort((a, b) => X.indexOf(a.c) - X.indexOf(b.c) || arCompare(a.name, b.name));
+    if (CX.length === X.length) for (const e of roster) if (!grouped.has(e.student_id) && !here.has(e.student_id) && !isWithdrawn(e)) list.push({ sid: e.student_id, name: plainName(e.full_name), c: null });
+    return list;
+  }
+  function missingHtml(list) {
+    if (!list.length) return '';
+    return `<details class="ir-box" id="ir-absent" ${list.length > 15 ? '' : 'open'} style="margin-top:1rem"><summary style="cursor:pointer"><b>أسماء غير موجودة في التقرير (${list.length})</b></summary>
+      <div class="muted" style="margin:.4rem 0">«تجاهل»: يبقى سطرها فارغًا في مجموعة المشرفة، وتعبّينه يدويًا أو تسجّلين انسحابها لاحقًا. «منسحبة»: تنحسب منسحبة من الأسبوع ${st.week}، وما قبله يبقى. إذا كان اسمها مكتوبًا بشكل مختلف، فاختاريها في سطرها بالأعلى.</div>
+      <div class="table-wrap"><table><thead><tr><th>الطالبة</th><th>المجموعة</th><th></th></tr></thead><tbody>${list.map(x => `<tr data-gone="${x.sid}"><td>${esc(x.name)}</td><td>${x.c ? esc(x.c.G.name) : '<span class="muted">ليست في أي مجموعة</span>'}</td>
+        <td><select data-miss-act aria-label="${esc('ماذا نفعل مع ' + x.name)}"><option value="">تجاهل</option><option value="out" ${leave.has(x.sid) ? 'selected' : ''}>🚪 منسحبة</option></select></td></tr>`).join('')}</tbody></table></div></details>`;
+  }
+
   function drawWork() {
     if (!CX.length) return;
     const p = st.parsed;
@@ -229,7 +259,7 @@ export async function render(el, { query }) {
       <button class="btn" id="ir-parse">قراءة التقرير</button>${p?.week ? ` <span class="muted">قرأت من العنوان: الأسبوع ${p.week}</span>` : ''}
       <div id="ir-res"></div></div>`;
     $('#ir-text').addEventListener('input', e => { st.text = e.target.value; });
-    $('#ir-parse').onclick = () => { st.text = $('#ir-text').value; st.parsed = parseReport(st.text); if (st.parsed.week && st.parsed.week <= $('#ir-week').options.length) { st.week = st.parsed.week; $('#ir-week').value = st.week; } picks = new Map(); gpicks = new Map(); edits = new Map(); drawWork(); };
+    $('#ir-parse').onclick = () => { st.text = $('#ir-text').value; st.parsed = parseReport(st.text); if (st.parsed.week && st.parsed.week <= $('#ir-week').options.length) { st.week = st.parsed.week; $('#ir-week').value = st.week; } picks = new Map(); gpicks = new Map(); edits = new Map(); leave = new Set(); drawWork(); };
     if (p) drawResult();
   }
 
@@ -262,13 +292,15 @@ export async function render(el, { query }) {
     const symOpts = u => { const [c0, ...more] = u.cs; return liveSyms(c0).filter(s => s.kind === KIND_SYM[u.kind] && more.every(c => same(c, s))).map(s => `<option value="sym:${s.id}">${esc(s.emoji)} ${esc(s.label)}</option>`).join(''); };
     const own = u => admin && u.kind !== 'extra' && [...u.cs].every(c => c.G.own_symbols);
     const okRows = rows.filter(r => picks.get(r.i) && r.c).length, wait = all() ? rows.filter(r => !r.c) : [];
+    const absent = missingOf(rows);
+    const leaveHtml = (r, sel) => !sel ? '' : isWithdrawn(enrolled(sel)) ? '<span class="badge err">منسحبة</span>' : `<label class="check" style="white-space:nowrap"><input type="checkbox" data-leave ${leave.has(sel) ? 'checked' : ''}> 🚪 منسحبة</label>${leave.has(sel) ? `<br><small class="muted">${pointText(leavePoint(r))}</small>` : ''}`;
     const rowHtml = r => { const sel = picks.get(r.i), SL = r.c ? activeSlots(r.c) : [];
       return `<tr data-i="${r.i}" class="${sel ? '' : 'ir-skip'}"><td class="num muted">${r.i + 1}</td><td>${esc(r.name)}</td>
           <td><select data-pick><option value="">— تجاهل هذا السطر —</option>${roster.map(x => `<option value="${x.student_id}" ${x.student_id === sel ? 'selected' : ''}>${esc(x.full_name)}</option>`).join('')}</select>
             ${r.elsewhere ? `<br><span class="badge warn">في مجموعة ${esc(r.elsewhere.map(c => c.G.name).join('، '))}</span>` : ''}${r.mm.kind === 'review' ? '<br><span class="badge warn">تأكدي من الاسم</span>' : r.mm.kind === 'new' ? '<br><span class="badge err">غير موجودة في الدورة</span>' : r.mm.kind === 'dup' ? '<br><span class="badge err">مكررة في التقرير</span>' : ''}</td>
           ${all() ? `<td>${sel ? `<select data-grp>${r.c ? '' : '<option value="">— اختاري المجموعة —</option>'}${CX.map(c => `<option value="${c.G.id}" ${c === r.c ? 'selected' : ''}>${esc(c.G.name)}</option>`).join('')}</select>${r.its.length > 1 ? `<br><span class="badge warn">في أكثر من مجموعة: ${esc(r.its.map(c => c.G.name).join('، '))}</span>` : !r.its.length ? '<br><span class="badge warn">ليست في أي مجموعة</span>' : ''}` : ''}</td>` : ''}
           ${r.c ? SL.map((_, si) => `<td>${cellHtml(r, si)}</td>`).join('') : `<td>${esc(r.tokens.join(' '))}</td>`}
-          <td>${r.extra.length ? `<span class="badge warn" title="رموز زائدة عن الخانات">زائد: ${esc(r.extra.join(''))}</span>` : ''}</td></tr>`; };
+          <td>${r.extra.length ? `<span class="badge warn" title="رموز زائدة عن الخانات">زائد: ${esc(r.extra.join(''))}</span> ` : ''}${leaveHtml(r, sel)}</td></tr>`; };
     const table = (c, list) => `<div class="table-wrap"><table class="ir-prev" ${c ? `data-prev="${c.G.id}"` : 'data-prev="none"'}><thead><tr><th class="num">#</th><th>الاسم في التقرير</th><th>الطالبة في الدورة</th>${all() ? '<th>المجموعة</th>' : ''}${c ? activeSlots(c).map(s => `<th>${slotLabel(s)}</th>`).join('') : '<th>الرموز</th>'}<th></th></tr></thead><tbody>${list.map(rowHtml).join('')}</tbody></table></div>`;
     // رمز محفوظ بمعنى «يُتجاهل» وترك خانات فارغة أو أزاح ما بعده
     const lost = new Map(); for (const r of rows) if (picks.get(r.i)) for (const k of new Set(r.dropped)) { if (!lost.has(k)) lost.set(k, { names: [], cs: new Set() }); lost.get(k).names.push(r.name); lost.get(k).cs.add(r.c); }
@@ -291,6 +323,7 @@ export async function render(el, { query }) {
       <div class="muted" style="margin-bottom:.5rem">اضغطي أي خانة لتختاري تقييمها أو تغيّريه قبل الحفظ. والرمز الباهت محفوظ من قبل.</div>
       ${all() ? `${wait.length ? `<h4 style="margin:.8rem 0 .3rem">⚠️ تحتاج مراجعتك (${wait.length}) <small class="muted">لن تُحفظ حتى تحددي الطالبة ومجموعتها</small></h4>${table(null, wait)}` : ''}
         ${CX.map(c => [c, rows.filter(r => r.c === c)]).filter(([, l]) => l.length).map(([c, l]) => `<h4 style="margin:.8rem 0 .3rem">${esc(c.G.name)} — ${studentsText(l.length)}</h4>${table(c, l)}`).join('')}` : table(CX[0], rows)}
+      ${missingHtml(absent)}
       <div style="margin-top:.8rem;display:flex;gap:.5rem;align-items:center;flex-wrap:wrap">${last ? '<div class="muted" style="width:100%">🏁 هذا آخر أسبوع: اللقاء الأخير تلاوة فقط، فلا توجد خانة بطاقة له.</div>' : ''}<button class="btn" id="ir-save" ${unk.size ? 'disabled title="حدّدي معاني الرموز غير المعروفة أولًا"' : ''}>💾 حفظ الأسبوع ${st.week}${all() ? ' لكل المجموعات' : ''}</button>
         <span class="muted" style="font-size:.85rem">يستبدل خانات هذا الأسبوع للطالبات المطابقات فقط. الطالبة غير الموجودة في الدورة: ${canEdit('courses') ? 'استورديها أولًا من «<a href="#/import">استيراد القوائم</a>».' : 'اطلبي من المديرة تسجيلها فيها أولًا.'}</span></div>`;
 
@@ -300,7 +333,9 @@ export async function render(el, { query }) {
       const k = b.dataset.unlose; b.disabled = true;
       try { for (const c of lost.get(k).cs) { delete c.layout.rules[k]; await saveLayout(c); } drawSetup(); drawResult(); } catch (err) { b.disabled = false; toastError(err); }
     }));
-    box.querySelectorAll('[data-pick]').forEach(s => s.addEventListener('change', () => { const tr = s.closest('tr'), i = +tr.dataset.i; picks.set(i, s.value); if (all()) { gpicks.delete(i); edits.delete(i); drawResult(); } else tr.classList.toggle('ir-skip', !s.value); }));
+    box.querySelectorAll('[data-pick]').forEach(s => s.addEventListener('change', () => { const tr = s.closest('tr'), i = +tr.dataset.i; picks.set(i, s.value); if (all()) { gpicks.delete(i); edits.delete(i); drawResult(); } else drawResult(); }));
+    box.querySelectorAll('[data-leave]').forEach(x => x.addEventListener('change', () => { const i = +x.closest('tr').dataset.i, sid = picks.get(i); x.checked ? leave.add(sid) : leave.delete(sid); drawResult(); $(`.ir-prev tr[data-i="${i}"] [data-leave]`)?.focus({ preventScroll: true }); }));
+    box.querySelectorAll('[data-miss-act]').forEach(x => x.addEventListener('change', () => { const sid = x.closest('tr').dataset.gone; x.value ? leave.add(sid) : leave.delete(sid); }));
     box.querySelectorAll('[data-grp]').forEach(s => s.addEventListener('change', () => { const i = +s.closest('tr').dataset.i; gpicks.set(i, s.value); edits.delete(i); drawResult(); }));
     $('#ir-split')?.addEventListener('click', () => { st.group = ALL; drawGroups(); loadGroup().catch(toastError); });
     box.querySelectorAll('.ir-unk [data-act]').forEach(s => s.addEventListener('change', () => { if (!admin) return; const tr = s.closest('tr'); const nw = s.value === 'new'; tr.querySelector('[data-label]').disabled = !nw; tr.querySelector('[data-meaning]').disabled = !nw; }));
@@ -324,7 +359,7 @@ export async function render(el, { query }) {
         toast('تم اعتماد معاني الرموز'); drawSetup(); drawResult();
       } catch (err) { e.target.disabled = false; toastError(err); }
     });
-    $('#ir-save').onclick = e => save(rows, e.target);
+    $('#ir-save').onclick = e => save(rows, absent, e.target);
   }
 
   // خانة يمكن تعبئتها من صفحة المتابعة (التحدي له يوم وأسابيع محددة)
@@ -335,27 +370,34 @@ export async function render(el, { query }) {
     await (admin ? run(sb.from('sup_groups').update({ import_layout: v }).eq('id', G.id)) : rpc('sup_save_import_layout', { p_group: G.id, p_layout: v })); G.import_layout = v;
   }
 
-  async function save(rows, btn) {
+  async function save(rows, absent, btn) {
     const chosen = rows.filter(r => picks.get(r.i) && r.c), W = st.week;
     const keys = chosen.map(r => picks.get(r.i) + '|' + r.c.G.id);
     if (new Set(keys).size !== keys.length) return toast('نفس الطالبة مختارة لأكثر من سطر. صحّحي الاختيار.', 'warn');
-    if (!chosen.length) return toast('لا توجد طالبات مطابقة للحفظ', 'warn');
+    const leaving = [...rows.filter(r => leave.has(picks.get(r.i))).map(r => ({ sid: picks.get(r.i), p: leavePoint(r) })), ...absent.filter(x => leave.has(x.sid)).map(x => ({ sid: x.sid, p: leavePoint(null) }))]
+      .filter((x, i, l) => l.findIndex(y => y.sid === x.sid) === i);
+    if (!chosen.length && !leaving.length) return toast('لا توجد طالبات مطابقة للحفظ', 'warn');
     const parts = CX.map(c => ({ c, chosen: chosen.filter(r => r.c === c) })).filter(p => p.chosen.length);
     const noGroup = rows.filter(r => picks.get(r.i) && !r.c).length;
     try {
-      const n = (await fetchAll(() => sb.from('sup_marks').select('id').in('group_id', parts.map(p => p.c.G.id)).eq('week_no', W).order('id'))).length;
-      const ask = [n ? `الأسبوع ${W} فيه ${n} خانة مسجّلة. الحفظ يستبدل خانات الطالبات الموجودات في التقرير.` : '', noGroup ? `${studentsText(noGroup)} بدون مجموعة محددة، ولن يُحفظ لهن شيء.` : ''].filter(Boolean).join(' ');
+      const n = !parts.length ? 0 : (await fetchAll(() => sb.from('sup_marks').select('id').in('group_id', parts.map(p => p.c.G.id)).eq('week_no', W).order('id'))).length;
+      const ask = [n ? `الأسبوع ${W} فيه ${n} خانة مسجّلة. الحفظ يستبدل خانات الطالبات الموجودات في التقرير.` : '', noGroup ? `${studentsText(noGroup)} بدون مجموعة محددة، ولن يُحفظ لهن شيء.` : '',
+        leaving.length ? `يُسجَّل انسحاب: ${leaving.map(x => `${plainName(enrolled(x.sid).full_name)} (${pointText(x.p)})`).join('، ')}.` : ''].filter(Boolean).join(' ');
       if (ask && !(await confirmDialog(`${ask} متابعة؟`, { confirmText: 'حفظ' }))) return;
     } catch (err) { return toastError(err); }
     btn.disabled = true;
     const done = [];
     try {
       for (const p of parts) done.push({ ...p, ...(await saveOne(p.c, p.chosen, W)) });
+      const left = []; // الانسحاب بعد الخانات: ما ورد في التقرير يُحفظ أولًا
+      try { for (const x of leaving) { await withdrawStudent(x.sid, st.course, x.p.w, x.p.d); enrolled(x.sid).participation_status = 'withdrawn'; leave.delete(x.sid); left.push(x); } }
+      catch (err) { resetMissing(); drawResult(); throw Object.assign(new Error(`${done.length ? 'حُفظت خانات التقرير، لكن ' : ''}لم يكتمل تسجيل الانسحاب: ${err.message}`), { whole: true }); }
+      if (left.length) resetMissing();
       const cells = done.reduce((a, p) => a + p.n, 0), pend = done.flatMap(p => p.pend);
       await loadSaved().catch(e => console.warn('saved', e)); if (st.parsed && st.week === W) drawResult();
-      toast(`تم حفظ الأسبوع ${W}: ${chosen.length} طالبة، ${cells} خانة ✅`, 'success', 5000);
-      $('#ir-res').insertAdjacentHTML('beforeend', `<div class="alert ok" style="margin-top:.6rem">تم الحفظ. ${canOpen('sgroup') ? `افتحي ${done.map(p => `<a href="#/sgroup/${p.c.G.id}?tab=track&week=${W}">${all() ? `${esc(p.c.G.name)} (${p.chosen.length})` : 'متابعة المجموعة'}</a>`).join('، ')} للتأكد، أو الصقي` : 'الصقي'} تقرير الأسبوع التالي.${pend.length ? `<br>⏳ ${studentsText(new Set(pend.map(p => p.s)).size)} تُركت لهن خانات فارغة. تظهر أسماؤهن في الأسبوع ${W} داخل المتابعة، وفي ${canOpen('missing') ? `<a href="#/missing?course=${st.course}">بيانات ناقصة</a>` : 'بيانات ناقصة'}، إلى أن تُعبّأ.` : ''}</div>`);
-    } catch (err) { toastError(done.length ? new Error(`حُفظت ${done.map(p => '«' + p.c.G.name + '»').join('، ')} فقط، ثم توقف الحفظ: ${err.message}. اضغطي حفظ مرة أخرى.`) : err); }
+      toast(`تم حفظ الأسبوع ${W}: ${chosen.length} طالبة، ${cells} خانة${left.length ? `، وانسحاب ${studentsText(left.length)}` : ''} ✅`, 'success', 5000);
+      $('#ir-res').insertAdjacentHTML('beforeend', `<div class="alert ok" style="margin-top:.6rem">تم الحفظ. ${canOpen('sgroup') && done.length ? `افتحي ${done.map(p => `<a href="#/sgroup/${p.c.G.id}?tab=track&week=${W}">${all() ? `${esc(p.c.G.name)} (${p.chosen.length})` : 'متابعة المجموعة'}</a>`).join('، ')} للتأكد، أو الصقي` : 'الصقي'} تقرير الأسبوع التالي.${pend.length ? `<br>⏳ ${studentsText(new Set(pend.map(p => p.s)).size)} تُركت لهن خانات فارغة. تظهر أسماؤهن في الأسبوع ${W} داخل المتابعة، وفي ${canOpen('missing') ? `<a href="#/missing?course=${st.course}">بيانات ناقصة</a>` : 'بيانات ناقصة'}، إلى أن تُعبّأ.` : ''}</div>`);
+    } catch (err) { toastError(done.length && !err.whole ? new Error(`حُفظت ${done.map(p => '«' + p.c.G.name + '»').join('، ')} فقط، ثم توقف الحفظ: ${err.message}. اضغطي حفظ مرة أخرى.`) : err); }
     btn.disabled = false;
   }
   async function saveOne(c, chosen, W) {
