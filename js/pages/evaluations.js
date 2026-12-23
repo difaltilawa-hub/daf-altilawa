@@ -1,4 +1,4 @@
-import { sb, run, fetchAll, getCourses, getLevels, currentCourseOf, canEdit } from '../db.js';
+import { sb, run, fetchAll, getCourses, getLevels, levelsForCourse, currentCourseOf, canEdit } from '../db.js';
 import { esc, options, emptyState, formModal, toast, arCompare, debounce, fmtDate, today } from '../ui.js';
 import { icon } from '../icons.js';
 import { normalizeName } from '../normalize.js';
@@ -34,7 +34,7 @@ export async function render(el, { query }) {
     <div class="print-title"><h2>التقييم والمناهج — ${esc(course.name)}</h2></div>
     <div class="card">
       <div class="filters">
-        <div><label>المستوى الحالي</label><select id="level">${options(levels, state.level, { empty: 'كل المستويات' })}</select></div>
+        <div><label>المستوى الحالي</label><select id="level">${options(levelsForCourse(levels, course, enr.map(e => e.current_level_id)), state.level, { empty: 'كل المستويات' })}</select></div>
         <div><label>التقييم</label><select id="has"><option value="">الكل</option><option value="yes">مُقيَّمات</option><option value="no">لم تُقيَّم بعد</option></select></div>
         <div class="grow"><label>بحث</label><input type="search" id="q" placeholder="اسم الطالبة"></div>
       </div>
@@ -72,7 +72,7 @@ export async function render(el, { query }) {
     formModal({
       title: `تقييم ${en.full_name} — ${course.name}`, wide: true,
       fields: `<div class="form-grid">
-        <div class="field"><label>المستوى</label><select name="level_id">${options(levels, v.level_id || en.current_level_id, { empty: '—' })}</select></div>
+        <div class="field"><label>المستوى</label><select name="level_id">${options(levelsForCourse(levels, course, [v.level_id || en.current_level_id]), v.level_id || en.current_level_id, { empty: '—' })}</select></div>
         <div class="field"><label>تاريخ التقييم</label><input type="date" name="evaluated_on" required value="${esc(v.evaluated_on || today())}"></div>
         ${FIELDS.slice(0, 4).map(f => `<div class="field"><label>${f[1]}</label><input name="${f[0]}" maxlength="500" value="${esc(v[f[0]])}"></div>`).join('')}</div>
         ${FIELDS.slice(4).map(f => `<div class="field"><label>${f[1]}</label><textarea name="${f[0]}" maxlength="3000">${esc(v[f[0]])}</textarea></div>`).join('')}`,

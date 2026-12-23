@@ -1,5 +1,5 @@
 // الصفحات المجمّعة (تحديث 031): طالبات عدة معلمات أو فترات في مكان واحد — للإدارة فقط، للاطلاع والتصنيف
-import { sb, run, rpc, fetchAll, getCourses, getFieldOptions, getSettings, getCourseSetups, settingsWith, optionsForCourse, getLevels, currentCourseOf, isAdmin, invalidate } from '../db.js';
+import { sb, run, rpc, fetchAll, getCourses, getFieldOptions, getSettings, getCourseSetups, settingsWith, optionsForCourse, getLevels, levelsForCourse, currentCourseOf, isAdmin, invalidate } from '../db.js';
 import { esc, options, emptyState, formModal, toast, toastError, confirmDialog, arCompare, debounce } from '../ui.js';
 import { icon } from '../icons.js';
 import { normalizeName, plainName } from '../normalize.js';
@@ -84,7 +84,7 @@ export function bindCombined(box) {
 export async function render(el, { id, query = {} }) {
   if (!isAdmin()) { el.innerHTML = '<div class="alert err">هذه الصفحة للإدارة فقط</div>'; return; }
   invalidate('courses');
-  const [found, courses, allOpts, settings0, levels, setups] = await Promise.all([
+  const [found, courses, allOpts, settings0, allLevels, setups] = await Promise.all([
     run(sb.from('combined_pages').select('*, combined_page_items(teacher_id, period_id)').eq('id', id)), getCourses(), getFieldOptions(), getSettings(), getLevels(true), getCourseSetups()]);
   const cp = found[0];
   if (!cp) { el.innerHTML = '<div class="alert err">الصفحة المجمّعة غير موجودة. <a href="#/teachers">العودة للمعلمات</a></div>'; return; }
@@ -99,6 +99,7 @@ export async function render(el, { id, query = {} }) {
     run(sb.from('teacher_periods').select('id, teacher_id, name, time_text, teachers(full_name)').eq('course_id', cp.course_id).order('sort_order').order('name')),
     fetchAll(() => sb.from('v_enrollments').select('student_id, full_name, student_no, participation_status, withdrawn_on, current_level_id, current_level_name').eq('course_id', cp.course_id).order('student_id')),
   ]);
+  const levels = levelsForCourse(allLevels, course, enr.map(e => e.current_level_id));
   const periods = coursePeriods.filter(p => itT.has(p.teacher_id) || itP.has(p.id));
   const pOf = new Map(periods.map(p => [p.id, p])), eOf = new Map(enr.map(e => [e.student_id, { ...e, full_name: plainName(e.full_name) }]));
   const pids = periods.map(p => p.id);

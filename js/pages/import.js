@@ -1,4 +1,4 @@
-import { sb, run, rpc, fetchAll, getCourses, getLevels, currentCourseOf, canEdit } from '../db.js';
+import { sb, run, rpc, fetchAll, getCourses, getLevels, levelsForCourse, lastLevels, currentCourseOf, canEdit } from '../db.js';
 import { esc, options, emptyState, toast, toastError, confirmDialog, participationBadge } from '../ui.js';
 import { icon } from '../icons.js';
 import { PARTICIPATION } from '../constants.js';
@@ -15,18 +15,23 @@ const KIND = {
 
 export async function render(el, { query }) {
   if (!canEdit('courses')) { el.innerHTML = '<div class="alert warn">الاستيراد متاح للمديرة ومن لها إدخال قسم «الدورات والتسجيل».</div>'; return; }
-  const [courses, levels] = await Promise.all([getCourses(), getLevels()]);
+  const [courses, allLevels] = await Promise.all([getCourses(), getLevels()]);
   if (!courses.length) { el.innerHTML = `<div class="alert">أنشئي دورة أولًا من <a href="#/courses">صفحة الدورات</a> ثم عودي لاستيراد القائمة.</div>`; return; }
   const defCourse = courses.find(c => c.id === query.course) || currentCourseOf(courses);
+  const levelsOf = cid => levelsForCourse(allLevels, courses.find(c => c.id === cid));
   let fileRows = null;
   let results = [];
+  // «تلقائي»: آخر مستوى للطالبة في الدورات التي قبل هذه الدورة، والجديدة على أول مستوى. اختيار مستوى بعينه يُطبَّق على الكل
+  const defOptions = cid => options(levelsOf(cid), '', { empty: `تلقائي: آخر مستوى للطالبة، والجديدة ${levelsOf(cid)[0]?.name || ''}` });
+  let last = new Map(), defLevel = '';
+  const autoLevel = (r, cid) => { if (r.levelSet) return; const lv = levelsOf(cid), p = r.decision === 'existing' && last.get(r.studentId); r.level_id = defLevel || (lv.some(l => l.id === p) ? p : lv[0]?.id); };
 
   el.innerHTML = `
     <div class="page-head"><div><h1>استيراد قوائم الطالبات</h1><div class="sub">أدخلي الأسماء، راجعي المطابقة، ثم اعتمدي القائمة. لا يُحفظ شيء قبل الاعتماد.</div></div></div>
     <div class="card" id="step1">
       <div class="form-grid">
         <div class="field"><label>الدورة *</label><select id="course">${options([...courses].reverse(), defCourse?.id)}</select></div>
-        <div class="field"><label>المستوى الأولي الافتراضي</label><select id="def-level">${options(levels, levels[0]?.id)}</select>
+        <div class="field"><label>المستوى الأولي الافتراضي</label><select id="def-level">${defOptions(defCourse?.id)}</select>
           <div class="help">يمكن تعديل مستوى كل طالبة في المعاينة.</div></div>
       </div>
       <div class="tabs" role="tablist"><button class="active" data-tab="paste">نسخ ولصق / كتابة يدوية</button><button data-tab="file">استيراد ملف (Excel / CSV / نص)</button></div>
@@ -45,6 +50,10 @@ export async function render(el, { query }) {
     </div>
     <div id="preview"></div>`;
 
+  el.querySelector('#course').addEventListener('change', e => { // مستويات الدورة المختارة (تحديث 049)
+    const sel = el.querySelector('#def-level'), v = sel.value;
+    sel.innerHTML = defOptions(e.target.value); if (levelsOf(e.target.value).some(l => l.id === v)) sel.value = v;
+  });
   let tab = 'paste';
   el.querySelectorAll('[data-tab]').forEach(b => b.addEventListener('click', () => {
     tab = b.dataset.tab;
@@ -88,15 +97,16 @@ export async function render(el, { query }) {
       ]);
       const prevEnrolled = new Set((await fetchAll(() => sb.from('enrollments').select('student_id'))).map(r => r.student_id));
       const enrolledIds = new Set(enrolled.map(r => r.student_id));
-      const defLevel = el.querySelector('#def-level').value;
+      defLevel = el.querySelector('#def-level').value;
+      last = await lastLevels(courses.find(c => c.id === courseId));
       results = matchEntries(entries, students, aliases, enrolledIds).map(r => ({
         ...r,
-        level_id: defLevel,
         status: '',
         decision: r.kind === 'match' ? (r.alreadyEnrolled ? 'skip' : 'existing') : r.kind === 'new' ? 'new' : r.kind === 'dup' ? 'skip' : null,
         studentId: r.student?.id || null,
         hadPrev: s => prevEnrolled.has(s),
       }));
+      results.forEach(r => autoLevel(r, courseId));
       results.enrolledIds = enrolledIds;
       drawPreview(courseId);
     } catch (err) { toastError(err); }
@@ -151,7 +161,7 @@ export async function render(el, { query }) {
             <td class="num">${r.idx + 1}</td><td><b>${esc(r.name)}</b>${r.phone ? `<br><small dir="ltr">${esc(r.phone)}</small>` : ''}</td>
             <td><span class="badge ${KIND[r.alreadyEnrolled ? 'enrolled' : r.kind].cls}">${KIND[r.alreadyEnrolled ? 'enrolled' : r.kind].label}</span></td>
             <td>${rowDecisionHtml(r)}</td>
-            <td>${r.decision && r.decision !== 'skip' ? `<select class="inline-input" data-level>${options(levels, r.level_id)}</select>` : '—'}</td>
+            <td>${r.decision && r.decision !== 'skip' ? `<select class="inline-input" data-level>${options(levelsOf(courseId), r.level_id)}</select>` : '—'}</td>
             <td>${r.decision && r.decision !== 'skip' ? `<select class="inline-input" data-status><option value="">تلقائي (${r.decision === 'existing' && r.hadPrev(r.studentId) ? 'مستمرة' : 'جديدة'})</option>${Object.entries(PARTICIPATION).filter(([k]) => k !== 'withdrawn').map(([k, v]) => `<option value="${k}" ${r.status === k ? 'selected' : ''}>${v.label}</option>`).join('')}</select>` : '—'}</td>
           </tr>`).join('')}</tbody>
         </table></div>
@@ -176,11 +186,12 @@ export async function render(el, { query }) {
         else if (r.kind === 'dup') r.decision = r.decision === 'skip' ? 'new' : 'skip';
         else { r.decision = null; r.alreadyEnrolled = false; }
       } else return;
+      autoLevel(r, courseId);
       drawPreview(courseId);
     });
     body.addEventListener('change', e => {
       const tr = e.target.closest('tr[data-idx]'); const r = results[+tr.dataset.idx];
-      if (e.target.matches('[data-level]')) r.level_id = e.target.value;
+      if (e.target.matches('[data-level]')) { r.level_id = e.target.value; r.levelSet = true; }
       if (e.target.matches('[data-status]')) r.status = e.target.value;
     });
     pv.querySelector('#cancel').addEventListener('click', () => { results = []; pv.innerHTML = ''; });

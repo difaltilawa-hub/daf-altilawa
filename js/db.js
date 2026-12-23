@@ -56,6 +56,28 @@ async function cached(key, loader) { if (!cache[key]) cache[key] = loader().catc
 
 export const getLevels = (all = false) => cached('levels', () => run(sb.from('levels').select('*').order('sort_order')))
   .then(l => all ? l : l.filter(x => x.is_active));
+/** مستويات الدورة المختارة لها (تحديث 049). بدون اختيار: كل المستويات. used: مستويات فيها طالبات الآن، تبقى ظاهرة ولو لم تُختر */
+export function levelsForCourse(levels, course, used = []) {
+  const ids = course?.level_ids; if (!ids?.length) return levels;
+  const keep = new Set([...ids, ...used]), list = levels.filter(l => keep.has(l.id));
+  return list.length ? list : levels;
+}
+// مكان الدورة حسب تاريخها؛ الدورة بدون تاريخ تأخذ مكانها من رقمها
+const courseKey = (c, courses) => {
+  const dates = f => courses.filter(x => x.start_date && f(x.course_no)).map(x => x.start_date).sort();
+  return [c.start_date || dates(n => n > c.course_no)[0] || dates(n => n < c.course_no).pop() || '1900-01-01', c.course_no || 0];
+};
+const later = (a, b) => a[0] === b[0] ? a[1] > b[1] : a[0] > b[0];
+/** آخر مستوى وصلت له كل طالبة قبل هذه الدورة، حسب تاريخ الدورات لا وقت الإدخال (تحديث 049). Map: student_id → level_id */
+export async function lastLevels(course, studentId = null) {
+  const [courses, rows] = await Promise.all([getCourses(), fetchAll(() => { const q = sb.from('enrollments').select('id, student_id, course_id, current_level_id').not('current_level_id', 'is', null).order('id'); return studentId ? q.eq('student_id', studentId) : q; })]);
+  const key = new Map(courses.map(c => [c.id, courseKey(c, courses)])), mine = key.get(course.id) || courseKey(course, courses), best = new Map();
+  for (const r of rows) {
+    const k = key.get(r.course_id); if (r.course_id === course.id || !k || !later(mine, k)) continue;
+    const cur = best.get(r.student_id); if (!cur || later(k, cur.k)) best.set(r.student_id, { k, level: r.current_level_id });
+  }
+  return new Map([...best].map(([sid, b]) => [sid, b.level]));
+}
 export const getCourses = () => cached('courses', () => run(sb.from('courses').select('*').order('course_no')));
 export const getTags = () => cached('tags', () => run(sb.from('tags').select('*, tag_courses(course_id)').order('sort_order').order('name')));
 export const getNoteTypes = () => cached('note_types', () => run(sb.from('note_types').select('*').order('sort_order')));

@@ -1,12 +1,12 @@
 // خيارات قوائم المعلمات المنسدلة (للإدارة فقط) — تُعرض في «دورات جديدة»: setup = إعدادات الدورة، وبدونه الإعدادات العامة
 import { sb, run, fetchAll, getSettings, getFieldOptions, getLevels, invalidate } from '../db.js';
-import { levelsList } from './simple-list.js';
+import { levelsList, courseLevelsBox } from './simple-list.js';
 import { copyLevelIds } from './teacher.js';
 import { esc, emptyState, formModal, toast, toastError, confirmDialog } from '../ui.js';
 import { icon } from '../icons.js';
 import { TAG_COLORS } from '../constants.js';
 
-export async function teacherFieldsPane(p, { admin, redraw, setup = null, saveSetup }) {
+export async function teacherFieldsPane(p, { admin, redraw, setup = null, saveSetup, course = null }) {
   const draw = redraw;
   invalidate('settings', 'field_options');
   invalidate('levels');
@@ -31,7 +31,8 @@ export async function teacherFieldsPane(p, { admin, redraw, setup = null, saveSe
       <div class="muted" style="margin-bottom:.6rem">تظهر في صفحة المعلمة في اللقاء الأول واللقاء الثاني لطالبات المستويات المحددة هنا فقط، وتضغط عليها المعلمة إذا كان على الطالبة نسخ.</div>
       <div style="display:flex;flex-wrap:wrap;gap:.4rem 1.2rem">${levels.map(l => `<label style="display:flex;gap:.35rem;align-items:center"><input type="checkbox" data-copylv="${l.id}" ${copyLv.has(l.id) ? 'checked' : ''} ${admin ? '' : 'disabled'}> ${esc(l.name)}</label>`).join('') || '<span class="muted">لا توجد مستويات</span>'}</div>
       ${admin ? '<button class="btn sm secondary" id="copy-save" style="margin-top:.7rem">حفظ المستويات</button>' : ''}</div>
-    <div id="lv-card" style="margin-top:1rem"></div>`;
+    <div id="clv-card" style="margin-top:1rem"></div><div id="lv-card" style="margin-top:1rem"></div>`;
+  if (course) await courseLevelsBox(p.querySelector('#clv-card'), course);
   await levelsList(p.querySelector('#lv-card'), { admin, draw });
   const optForm = (n, o) => formModal({
     title: o ? `تعديل الخيار: ${o.label}` : `خيار جديد — ${names[n]}`,

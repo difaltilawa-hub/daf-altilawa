@@ -1,5 +1,5 @@
 import { lapsedChecker } from '../lapsed.js';
-import { sb, run, rpc, fetchAll, getCourses, getLevels, getTags, getFieldOptions, getSettings, getSettingsFor, currentCourseOf } from '../db.js';
+import { sb, run, rpc, fetchAll, getCourses, getLevels, levelsForCourse, getTags, getFieldOptions, getSettings, getSettingsFor, currentCourseOf } from '../db.js';
 import { esc, options, mapOptions, emptyState, fmtDate, toast, toastError, arCompare, today } from '../ui.js';
 import { icon } from '../icons.js';
 import { PARTICIPATION, GENERAL_STATUS, TEST_RESULTS, ACTION_TYPES, juzLabel } from '../constants.js';
@@ -130,7 +130,7 @@ export async function render(el, { query }) {
       needCourse();
       const rows = await rpc('levels_on_date', { p_course: f.course, p_date: f.date });
       const list = rows.filter(r => !f.level || r.level_id === f.level);
-      const counts = levels.map(l => `${l.name}: ${rows.filter(r => r.level_id === l.id).length}`).join(' — ');
+      const counts = levelsForCourse(levels, courses.find(c => c.id === f.course), rows.map(r => r.level_id)).map(l => `${l.name}: ${rows.filter(r => r.level_id === l.id).length}`).join(' — ');
       return { title: `${courseName(f.course)} — بتاريخ ${f.date}`, summary: counts,
         columns: ['الرقم', 'اسم الطالبة', 'حالة المشاركة الآن', `المستوى في ${f.date}`, 'مستوى بداية الدورة', 'مستوى نهاية الدورة'],
         rows: list.map(r => [r.student_no, r.full_name, P(r.participation_status), r.level_name || '', r.start_level_name || '', r.end_level_name || '']) };
@@ -219,7 +219,9 @@ export async function render(el, { query }) {
       return { columns: ['الدورة', 'المشاركات', 'جديدات', 'مستمرات', 'متوقفات', 'عائدات', 'منسحبات', ...levels.map(l => l.name), 'انتقالات للأعلى', 'انتقالات للأدنى', 'نسبة الحضور %', 'بطاقات منجزة', 'أجزاء منجزة', 'اجتياز اختبارات', 'شهادات'],
         rows: stats.map(s => { const a = att.filter(x => x.course_id === s.id); const p = a.reduce((m, x) => m + x.present, 0), r = a.reduce((m, x) => m + x.present + x.absent_excused + x.absent_unexcused, 0);
           return [s.name, s.total_enrolled, s.new_count, s.continuing_count, s.paused_count, s.returned_count, s.withdrawn_count,
-            ...levels.map(l => lv.filter(x => x.course_id === s.id && x.current_level_id === l.id && x.participation_status !== 'withdrawn').length),
+            // مستوى ليس من مستويات الدورة ولا طالبات فيه: «—» وليس صفرًا (تحديث 049)
+            ...levels.map(l => lv.filter(x => x.course_id === s.id && x.current_level_id === l.id && x.participation_status !== 'withdrawn').length
+              || (levelsForCourse(levels, courses.find(c => c.id === s.id)).includes(l) ? 0 : '—')),
             transitions.filter(x => x.course_id === s.id && x.direction === 'up').length, transitions.filter(x => x.course_id === s.id && x.direction === 'down').length,
             r ? Math.round(1000 * p / r) / 10 : '', a.reduce((m, x) => m + x.cards_done, 0), new Set(prog.filter(x => x.course_id === s.id).map(x => x.student_id + '|' + x.juz_no)).size,
             tests.filter(x => x.course_id === s.id).length, certs.filter(x => x.course_id === s.id).length]; }) };

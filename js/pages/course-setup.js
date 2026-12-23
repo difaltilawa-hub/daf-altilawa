@@ -6,6 +6,7 @@ import { esc, toast, toastError, confirmDialog, emptyState, fmtDate, courseBadge
 import { icon } from '../icons.js';
 import { RS_KEY, RS_DEFAULT, rsMerge } from '../supreport.js';
 import { teacherFieldsPane } from './teacher-fields.js';
+import { courseLevelsBox } from './simple-list.js';
 import { openCourseForm } from './courses.js';
 
 export const SECTIONS = [['course', '📚', 'إعدادات الدورة', 'عدد الأسابيع، المزهرية، التواريخ، الحالة، والصورة'], ['symbols', '⭐', 'رموز المشرفات', 'لقاء التلاوة، إنجاز البطاقة، الفعاليات'], ['challenge', '🏆', 'التميز والتحدي', 'رمز التميز، رمز التحدي، ويومه وأسابيعه'],
@@ -123,8 +124,9 @@ export async function courseSetupPane(el, query = {}) {
       <label class="cs-opt"><input type="radio" name="cs-mode" value="empty" ${has ? 'disabled' : 'checked'}> <span><b>فاضية بنفس التقسيم</b><small>نفس الأقسام السابقة بدون رموز ولا خيارات، وتضيفينها بنفسك. نصوص التقرير ورمز التميز ورمز التحدي تجي جاهزة وتعدّلينها.</small></span></label>
       <label class="cs-opt"><input type="radio" name="cs-mode" value="general" ${has ? 'checked' : ''}> <span><b>نسخة من الإعدادات العامة</b><small>رموزك وقوائمك الحالية كما هي، وتعدّلين عليها لهذه الدورة فقط.</small></span></label>
       ${others.length ? `<label class="cs-opt"><input type="radio" name="cs-mode" value="course" ${has ? 'disabled' : ''}> <span><b>نسخة من دورة ثانية</b><select id="cs-from" ${has ? 'disabled' : ''}>${others.map(o => `<option value="${o.id}">${esc(o.name)}</option>`).join('')}</select></span></label>` : ''}
-      <button class="btn" id="cs-go">ابدئي إعدادات الدورة</button></div><div class="card" id="cs-vase-box" style="margin-top:1.2rem"></div>`;
+      <button class="btn" id="cs-go">ابدئي إعدادات الدورة</button></div><div class="card" id="cs-vase-box" style="margin-top:1.2rem"></div><div id="clv-card" style="margin-top:1.2rem"></div>`;
     vaseBox(bodyEl.querySelector('#cs-vase-box'), c).catch(toastError); // متاحة قبل بدء الإعدادات الخاصة
+    courseLevelsBox(bodyEl.querySelector('#clv-card'), c).catch(toastError);
     bodyEl.querySelector('#cs-go').addEventListener('click', async e => {
       const mode = bodyEl.querySelector('[name=cs-mode]:checked').value; e.target.disabled = true;
       try {
@@ -385,7 +387,7 @@ export async function courseSetupPane(el, query = {}) {
 
   // ------------------------------------------------ قوائم المعلمات المنسدلة
   async function teacherFields(p) {
-    const draw = () => teacherFieldsPane(fresh(p), { admin: true, setup: T.setup, saveSetup, redraw: () => { touch('symbols'); return draw().catch(toastError); } });
+    const draw = () => teacherFieldsPane(fresh(p), { admin: true, setup: T.setup, course: T.info, saveSetup, redraw: () => { touch('symbols'); return draw().catch(toastError); } });
     await draw();
   }
 

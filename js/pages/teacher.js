@@ -1,7 +1,7 @@
 import { juzChips, juzDoneModal } from '../juzpick.js';
 import { save, typing, pendingOps, saveInfo, ensureSaved, problemText, changesText } from '../savequeue.js';
 import { prevReachedMap, prevReachedHtml } from '../reached.js';
-import { sb, run, fetchAll, getCourses, getFieldOptions, getSettings, getCourseSetups, settingsWith, optionsForCourse, getLevels, currentCourseOf, canEdit, isAdmin, isStaff, isMyTeacherPage, invalidate } from '../db.js';
+import { sb, run, fetchAll, getCourses, getFieldOptions, getSettings, getCourseSetups, settingsWith, optionsForCourse, getLevels, levelsForCourse, currentCourseOf, canEdit, isAdmin, isStaff, isMyTeacherPage, invalidate } from '../db.js';
 import { openLevelChange } from '../components.js';
 import { esc, options, emptyState, formModal, modal, toast, toastError, confirmDialog, arCompare, debounce, participationBadge } from '../ui.js';
 import { icon } from '../icons.js';
@@ -94,7 +94,7 @@ export async function render(el, { id, query }) {
   async function load() {
     [periods, enr] = await Promise.all([
       run(sb.from('teacher_periods').select('*').eq('teacher_id', id).eq('course_id', course.id).order('sort_order').order('name')),
-      fetchAll(() => sb.from('v_enrollments').select('student_id, course_id, full_name, student_no, participation_status, withdrawn_on, current_level_id, current_level_name').eq('course_id', course.id)),
+      fetchAll(() => sb.from('v_enrollments').select('student_id, course_id, full_name, student_no, participation_status, enrolled_on, withdrawn_on, current_level_id, current_level_name').eq('course_id', course.id)),
     ]);
     enr = enr.map(e => ({ ...e, full_name: plainName(e.full_name) })); // أسماء الطالبات عند المعلمات بدون إيموجي
     const pids = periods.map(p => p.id);
@@ -200,7 +200,7 @@ export async function render(el, { id, query }) {
           <td class="num muted">${i + 1}</td>
           <td style="min-width:115px">${!linked ? `<b>${esc(e.full_name)}</b>` : `<a href="#/student/${r.student_id}">${esc(e.full_name)}</a>`}${prevReachedHtml(prevR.get(r.student_id))}${dupNote(r)}${reached.has(r.student_id) ? `<div class="tp-juz" title="أين وصلت في نهاية الدورة">🏁 ${esc(reached.get(r.student_id))}</div>` : ''}${(d => d.length ? `<div class="tp-juz" title="الأجزاء المنجزة">📖 ${juzChips(d)}</div>` : '')(juzP.filter(j => j.student_id === r.student_id && j.completed).map(j => j.juz_no))}${(b => b && (lockedMeeting(r, 1) || lockedMeeting(r, 2)) ? `<div class="badge err tp-block" title="${esc(b.group_name)}">🚫 لا تدخل التصحيح — لم تنجز بطاقة الأسبوع ${b.week_no} اللقاء ${b.day_no} (${esc(b.emoji)} ${esc(b.label)}) حتى تعوّض</div>` : '')(blocks.get(r.student_id))}</td>
           ${all ? `<td>${esc(periods.find(x => x.id === r.period_id)?.name)}</td>` : ''}
-          <td>${!canLevel ? esc(e.current_level_name || '—') : `<select class="inline-input" data-level>${options(levels.filter(l => l.is_active || l.id === e.current_level_id), e.current_level_id, { empty: e.current_level_id ? null : '—' })}</select>`}</td>
+          <td>${!canLevel ? esc(e.current_level_name || '—') : `<select class="inline-input" data-level>${options(levelsForCourse(levels, course, [e.current_level_id]), e.current_level_id, { empty: e.current_level_id ? null : '—' })}</select>`}</td>
           ${M.map(([m], mi) => { const lk = !canEval || lockedMeeting(r, mi + 1), v = ev(r); return `<td style="border-inline-start:2px solid var(--rose-100)" ${lockedMeeting(r, mi + 1) ? 'class="tp-locked" title="مقفل حتى تعوّض البطاقة"' : ''}>${colorSelect(opts1, v[m + '_opt1_id'], `data-f="${m}_opt1_id"`, lk)}${copyLv.has(e.current_level_id) || v[m + '_copy'] ? copyBtn(m, !!v[m + '_copy'], lk) : ''}</td>
             <td ${lockedMeeting(r, mi + 1) ? 'class="tp-locked"' : ''}>${colorSelect(opts2, v[m + '_opt2_id'], `data-f="${m}_opt2_id"`, lk)}</td>
             <td ${lockedMeeting(r, mi + 1) ? 'class="tp-locked"' : ''}><textarea class="inline-input" data-f="${m}_note" rows="1" style="min-height:34px" maxlength="2000" ${lk ? 'disabled' : ''}>${esc(v[m + '_note'])}</textarea></td>`; }).join('')}
@@ -233,7 +233,7 @@ export async function render(el, { id, query }) {
       <div class="filters no-print" style="margin-top:1rem">
         <div class="grow"><label>بحث</label><input type="search" id="q" placeholder="اسم الطالبة"></div>
         <div><label>${esc(f1)}</label><select id="o1">${options(opts1.map(o => ({ id: o.id, name: o.label })), '', { empty: 'الكل' })}</select></div>
-        <div><label>المستوى</label><select id="lv">${options(levels, '', { empty: 'الكل' })}</select></div>
+        <div><label>المستوى</label><select id="lv">${options(levelsForCourse(levels, course, enr.map(e => e.current_level_id)), '', { empty: 'الكل' })}</select></div>
         <div><label>${esc(f2)}</label><select id="o2">${options(opts2.map(o => ({ id: o.id, name: o.label })), '', { empty: 'الكل' })}</select></div>
       </div>
       <div id="table"></div>

@@ -155,6 +155,7 @@ function profileHtml(P, { staff }) {
           <div class="stat ok"><div class="label">أجزاء منجزة</div><div class="value">${doneJuz.size}</div></div>
           <div class="stat"><div class="label">اختبارات مجتازة</div><div class="value">${passedJuz.size}</div></div>
         </div>
+        ${enr[0]?.current_level_name ? `<div id="pf-level" style="margin-bottom:.8rem"><b>المستوى الحالي:</b> <span class="badge info">${esc(enr[0].current_level_name)}</span> <small class="muted">من ${esc(enr[0].course_name)}</small></div>` : ''}
         <div class="juz-grid">${Array.from({ length: 30 }, (_, i) => i + 1).map(n => `<div class="juz-box ${passedJuz.has(n) ? 'passed' : doneJuz.has(n) ? 'done' : ''}" title="${esc(juzLabel(n))}${doneJuz.has(n) ? ' — أتمّته' : ''}${passedJuz.has(n) ? ' — اجتازت الاختبار' : ''}">${n}</div>`).join('')}</div>
         <div class="legend" style="margin-top:.5rem"><span><span class="juz-box done" style="padding:0 .4rem">ن</span> أتمّت الجزء</span><span><span class="juz-box passed" style="padding:0 .4rem">ن</span> اجتازت الاختبار</span></div>
         <div class="jz-summary">

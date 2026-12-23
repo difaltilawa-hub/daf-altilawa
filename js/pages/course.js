@@ -1,4 +1,4 @@
-import { sb, run, rpc, fetchAll, getLevels, getTags, getNoteTypes, getCourses, tagsForCourse, canEdit, canOpen, isAdmin, invalidate } from '../db.js';
+import { sb, run, rpc, fetchAll, getLevels, levelsForCourse, lastLevels, getTags, getNoteTypes, getCourses, tagsForCourse, canEdit, canOpen, isAdmin, invalidate } from '../db.js';
 import { esc, options, mapOptions, courseBadge, participationBadge, fmtDate, emptyState, debounce, arCompare, formModal, modal, toast, toastError, confirmDialog, today } from '../ui.js';
 import { icon } from '../icons.js';
 import { PARTICIPATION, REQ_KINDS } from '../constants.js';
@@ -46,11 +46,13 @@ function mountStaff(box, course) {
 }
 
 export async function render(el, { id }) {
-  const [courseRows, levels, allTags, noteTypes] = await Promise.all([
+  const [courseRows, allLevels, allTags, noteTypes] = await Promise.all([
     run(sb.from('courses').select('*').eq('id', id)), getLevels(), getTags(), getNoteTypes()]);
   const course = courseRows[0];
   if (!course) { el.innerHTML = `<div class="alert err">الدورة غير موجودة</div>`; return; }
   const tags = tagsForCourse(allTags, course.id, 'list');
+  // مستويات الدورة، ومعها أي مستوى فيه طالبات (تحديث 049)
+  const lvUsed = (list = enr) => levelsForCourse(allLevels, course, list.map(e => e.current_level_id));
   let enr = [], tagVals = new Map(), notes = new Map(), prevR = new Map();
   const state = { q: '', level: '', status: '', tag: '' };
 
@@ -82,7 +84,7 @@ export async function render(el, { id }) {
     const cnt = f => enr.filter(f).length;
     const s = (l, v, c = '') => `<div class="stat ${c}"><div class="label">${esc(l)}</div><div class="value">${v}</div></div>`;
     return s('إجمالي المشاركات', enr.length, 'accent')
-      + levels.map(l => s(l.name, cnt(e => e.current_level_id === l.id && e.participation_status !== 'withdrawn'))).join('')
+      + lvUsed(enr.filter(e => e.participation_status !== 'withdrawn')).map(l => s(l.name, cnt(e => e.current_level_id === l.id && e.participation_status !== 'withdrawn'))).join('')
       + Object.entries(PARTICIPATION).map(([k, v]) => s(v.label, cnt(e => e.participation_status === k), k === 'withdrawn' ? 'err' : k === 'paused' ? 'warn' : '')).join('')
       + tags.filter(t => t.value_type !== 'text').map(t => s(t.name, cnt(e => isActiveTag(e.student_id, t)))).join('');
   }
@@ -93,7 +95,7 @@ export async function render(el, { id }) {
       <td class="num muted">${i + 1}</td>
       <td style="min-width:170px"><a href="#/student/${e.student_id}"><b>${esc(e.full_name)}</b></a><br><small>رقم ${e.student_no}</small>${prevReachedHtml(prevR.get(e.student_id))}
         ${e.level_moves ? `<br><small title="عدد الانتقالات">${icon('swap', 'style="width:13px;height:13px;vertical-align:-2px"')} ${e.level_moves} انتقال</small>` : ''}</td>
-      <td>${canEdit('courses') ? `<select class="inline-input" data-level aria-label="المستوى الحالي">${options(levels.filter(l => l.is_active || l.id === e.current_level_id), e.current_level_id, { empty: e.current_level_id ? null : '—' })}</select>` : esc(e.current_level_name || '—')}</td>
+      <td>${canEdit('courses') ? `<select class="inline-input" data-level aria-label="المستوى الحالي">${options(levelsForCourse(allLevels, course, [e.current_level_id]), e.current_level_id, { empty: e.current_level_id ? null : '—' })}</select>` : esc(e.current_level_name || '—')}</td>
       <td><span class="${canEdit('courses') ? 'badge clickable' : ''}" data-status style="padding:0;background:none">${participationBadge(e.participation_status)}</span>
         ${withdrawn ? `<br><small>منذ ${fmtDate(e.withdrawn_on)}</small>` : e.participation_status === 'paused' && e.paused_on ? `<br><small>منذ ${fmtDate(e.paused_on)}</small>` : ''}</td>
       <td>${tagButtons(tags, tagVals.get(e.student_id), { studentId: e.student_id, courseId: id })}</td>
@@ -141,7 +143,7 @@ export async function render(el, { id }) {
       <div class="card-head"><h3>${icon('users')} طالبات الدورة</h3></div>
       <div class="filters">
         <div class="grow"><label>بحث</label><input type="search" id="q" placeholder="الاسم أو الرقم التعريفي"></div>
-        <div><label>المستوى الحالي</label><select id="f-level">${options(levels, '', { empty: 'الكل' })}</select></div>
+        <div><label>المستوى الحالي</label><select id="f-level">${options(lvUsed(), '', { empty: 'الكل' })}</select></div>
         <div><label>حالة المشاركة</label><select id="f-status">${mapOptions(PARTICIPATION, '', 'الكل')}</select></div>
         <div><label>العلامة</label><select id="f-tag"><option value="">الكل</option>${tags.map(t => `<option value="${t.id}">تحمل: ${esc(t.name)}</option><option value="!${t.id}">لا تحمل: ${esc(t.name)}</option>`).join('')}</select></div>
       </div>
@@ -180,7 +182,7 @@ export async function render(el, { id }) {
   el.querySelector('#enroll')?.addEventListener('click', () => openEnrollForm({ course, onSaved: reloadAll }));
   el.querySelector('#new-student')?.addEventListener('click', () => openStudentForm(null, s => openEnrollForm({ course, student: s, onSaved: reloadAll })));
   el.querySelector('#edit')?.addEventListener('click', () => openCourseForm(course, () => { invalidate('courses'); location.reload(); }));
-  el.querySelector('#transfer')?.addEventListener('click', () => openTransfer(course, levels, enr, reloadAll));
+  el.querySelector('#transfer')?.addEventListener('click', () => openTransfer(course, allLevels, enr, reloadAll));
   el.querySelector('#reqs')?.addEventListener('click', () => openRequirements(course));
   el.querySelector('#exp').addEventListener('click', () => {
     const rowsX = [['الرقم التعريفي', 'اسم الطالبة', 'المستوى الحالي', 'حالة المشاركة', ...tags.map(t => t.name), 'الملاحظات'],
@@ -195,6 +197,7 @@ export async function render(el, { id }) {
 async function openTransfer(course, levels, currentEnr, onDone) {
   const courses = (await getCourses()).filter(c => c.id !== course.id).sort((a, b) => b.course_no - a.course_no);
   if (!courses.length) return toast('لا توجد دورات أخرى للنقل منها', 'warn');
+  const own = levelsForCourse(levels, course), ownOr = id => own.some(l => l.id === id) ? id : own[0]?.id; // مستوى غير موجود في الدورة الجديدة ← أول مستوياتها
   const already = new Set(currentEnr.map(e => e.student_id));
   const m = modal({
     title: `نقل طالبات إلى ${course.name}`, wide: true,
@@ -204,6 +207,7 @@ async function openTransfer(course, levels, currentEnr, onDone) {
       <div id="list">${'<div class="loader"></div>'}</div>`,
     foot: `<button class="btn" id="go">${icon('check')} اعتماد النقل</button><button class="btn ghost" data-close>إلغاء</button>`,
   });
+  const last = await lastLevels(course); // آخر مستوى لها قبل هذه الدورة حسب التاريخ، ولو كانت الدورة المصدر أقدم
   let src = [];
   const loadSrc = async () => {
     src = await fetchAll(() => sb.from('v_enrollments').select('*').eq('course_id', m.el.querySelector('#src').value));
@@ -214,7 +218,7 @@ async function openTransfer(course, levels, currentEnr, onDone) {
         return `<tr data-sid="${e.student_id}"><td><input type="checkbox" data-pick ${def ? 'checked' : ''} ${dis ? 'disabled' : ''}></td>
         <td>${esc(e.full_name)} ${dis ? '<span class="badge grey">مسجلة مسبقًا</span>' : ''}</td><td>${participationBadge(e.participation_status)}</td>
         <td>${esc(levels.find(l => l.id === e.end_level_id)?.name || e.current_level_name || '—')}</td>
-        <td><select class="inline-input" data-lvl>${options(levels, e.end_level_id || e.current_level_id || levels[0]?.id)}</select></td></tr>`; }).join('')}
+        <td><select class="inline-input" data-lvl>${options(own, ownOr(last.get(e.student_id) || e.end_level_id || e.current_level_id))}</select></td></tr>`; }).join('')}
       </tbody></table></div>` : emptyState('لا توجد طالبات في الدورة المصدر');
     m.el.querySelector('#all')?.addEventListener('change', ev => m.el.querySelectorAll('[data-pick]:not(:disabled)').forEach(cb => { cb.checked = ev.target.checked; }));
   };

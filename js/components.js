@@ -1,5 +1,5 @@
 // مكونات مشتركة بين الصفحات: نماذج الطالبة، تغيير المستوى والحالة، العلامات، الملاحظات
-import { sb, run, rpc, getLevels, getNoteTypes, canEdit } from './db.js';
+import { sb, run, rpc, getLevels, getCourses, levelsForCourse, lastLevels, getNoteTypes, canEdit } from './db.js';
 import { esc, formModal, options, mapOptions, today, toast, confirmDialog, fmtDate, toastError } from './ui.js';
 import { icon } from './icons.js';
 import { GENERAL_STATUS, PARTICIPATION, juzLabel } from './constants.js';
@@ -46,13 +46,17 @@ export function openStudentForm(student = null, onSaved) {
 
 // ------------------------------------------------------------ تسجيل طالبة في دورة
 export async function openEnrollForm({ course, student = null, onSaved }) {
-  const levels = await getLevels();
+  // المستوى المقترح: آخر مستوى وصلت له الطالبة في الدورات التي قبل هذه الدورة (تحديث 049)
+  const levels = levelsForCourse(await getLevels(), course), last = await lastLevels(course, student?.id), old = course.end_date && course.end_date < today();
+  const levelFor = sid => levels.some(l => l.id === last.get(sid)) ? last.get(sid) : levels[0]?.id;
   let students = [];
   if (!student) {
     students = await run(sb.from('students').select('id, full_name, student_no').order('full_name').limit(5000));
     const enrolled = new Set((await run(sb.from('enrollments').select('student_id').eq('course_id', course.id))).map(r => r.student_id));
     students = students.filter(s => !enrolled.has(s.id));
   }
+  const findStudent = label => { const no = (label.split('—').pop() || '').trim();
+    return students.find(s => String(s.student_no) === no)?.id || students.find(s => normalizeName(s.full_name) === normalizeName(label))?.id; };
   formModal({
     title: `تسجيل طالبة في ${course.name}`,
     fields: `
@@ -62,17 +66,19 @@ export async function openEnrollForm({ course, student = null, onSaved }) {
         <datalist id="enroll-students">${students.map(s => `<option value="${esc(s.full_name)} — ${s.student_no}">`).join('')}</datalist>
         <div class="help">لإضافة طالبة غير موجودة في قاعدة البيانات استخدمي «إضافة طالبة جديدة» أو صفحة الاستيراد.</div></div>`}
       <div class="form-grid">
-        <div class="field"><label>المستوى الأولي *</label><select name="level_id" required>${options(levels, levels[0]?.id)}</select></div>
+        <div class="field"><label>المستوى الأولي *</label><select name="level_id" required>${options(levels, levelFor(student?.id))}</select><div class="help">يبدأ بآخر مستوى لها في الدورات السابقة، وتقدرين تغيّرينه.</div></div>
         <div class="field"><label>حالة المشاركة</label><select name="status">${options([{ id: '', name: 'تلقائي (جديدة / مستمرة)' }, ...Object.entries(PARTICIPATION).filter(([k]) => k !== 'withdrawn').map(([k, v]) => ({ id: k, name: v.label }))], '')}</select></div>
-        <div class="field"><label>تاريخ الالتحاق</label><input type="date" name="date" required value="${esc(course.start_date && course.start_date > today() ? course.start_date : today())}"></div>
+        <div class="field"><label>تاريخ الالتحاق</label><input type="date" name="date" required value="${esc(course.start_date && (old || course.start_date > today()) ? course.start_date : today())}"></div>
       </div>
       <div class="field"><label>ملاحظة</label><input name="note" maxlength="500"></div>`,
+    onOpen: form => {
+      let touched = false; form.level_id.addEventListener('change', () => { touched = true; });
+      form.student_label?.addEventListener('input', () => { const sid = findStudent(form.student_label.value); if (sid && !touched) form.level_id.value = levelFor(sid); });
+    },
     onSubmit: async d => {
       let sid = student?.id;
       if (!sid) {
-        const no = (d.student_label.split('—').pop() || '').trim();
-        sid = students.find(s => String(s.student_no) === no)?.id
-          || students.find(s => normalizeName(s.full_name) === normalizeName(d.student_label))?.id;
+        sid = findStudent(d.student_label);
         if (!sid) throw new Error('اختاري الطالبة من القائمة المقترحة');
       }
       await rpc('enroll_student', { p_student: sid, p_course: course.id, p_level: d.level_id, p_status: d.status || null, p_date: d.date, p_note: d.note || null });
@@ -84,7 +90,12 @@ export async function openEnrollForm({ course, student = null, onSaved }) {
 
 // ------------------------------------------------------------ تغيير المستوى
 export async function openLevelChange({ enrollment, newLevelId = null, onSaved, onCancel }) {
-  const levels = await getLevels();
+  const [all, courses] = await Promise.all([getLevels(), getCourses()]);
+  const levels = levelsForCourse(all, courses.find(c => c.id === enrollment.course_id), [newLevelId]);
+  if (!levels.some(l => l.id !== enrollment.current_level_id)) { toast('هذه الدورة فيها مستوى واحد فقط. لإضافة مستوى لها: الإعدادات ← دورات جديدة ← قوائم المعلمات', 'warn'); onCancel && onCancel(); return; }
+  // التاريخ المقترح داخل أيام الدورة نفسها، حتى يبقى تعديل دورة قديمة في تاريخها
+  const c = courses.find(x => x.id === enrollment.course_id) || {};
+  const date = [c.end_date && c.end_date < today() ? c.end_date : today(), c.start_date, enrollment.enrolled_on].filter(Boolean).sort().pop();
   let saved = false;
   return formModal({
     title: `تغيير مستوى: ${enrollment.full_name}`,
@@ -92,7 +103,7 @@ export async function openLevelChange({ enrollment, newLevelId = null, onSaved, 
       <div class="alert">المستوى الحالي: <b>${esc(enrollment.current_level_name || '—')}</b>. سيُحفظ المستوى السابق والجديد وتاريخ الانتقال، ولن تتأثر الدورات الأخرى.</div>
       <div class="form-grid">
         <div class="field"><label>المستوى الجديد *</label><select name="level_id" required>${options(levels.filter(l => l.id !== enrollment.current_level_id), newLevelId)}</select></div>
-        <div class="field"><label>تاريخ الانتقال *</label><input type="date" name="date" required value="${today()}"></div>
+        <div class="field"><label>تاريخ الانتقال *</label><input type="date" name="date" required value="${esc(date)}"></div>
       </div>
       <div class="field"><label>ملاحظة (اختياري)</label><input name="note" maxlength="500"></div>`,
     onClose: () => { if (!saved && onCancel) onCancel(); },
