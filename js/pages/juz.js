@@ -1,5 +1,5 @@
 import { sb, run, fetchAll, getCourses, currentCourseOf, canEdit, isAdmin } from '../db.js';
-import { juzMulti, juzChips, checkedJuz, bindJuzMulti, uploadCertModal, openCertFile, juzShort } from '../juzpick.js';
+import { juzMulti, juzChips, checkedJuz, bindJuzMulti, uploadCertModal, openCertFile, juzShort, juzDate, juzDoneModal } from '../juzpick.js';
 import { esc, options, emptyState, toast, toastError, arCompare, debounce, today, fmtDate, badge, confirmDialog } from '../ui.js';
 import { icon } from '../icons.js';
 import { TEST_RESULTS, juzLabel } from '../constants.js';
@@ -28,12 +28,14 @@ export async function render(el, { query }) {
     enr.sort((a, b) => arCompare(a.full_name, b.full_name));
   };
   await load();
+  const doneDate = (await juzDate(course)).date; // الدورة المنتهية: آخر يوم فيها (تحديث 057)
   const state = { juz: query.juz || '', q: '', filter: '' };
   const find = (arr, sid, j) => arr.find(x => x.student_id === sid && x.juz_no === +j);
 
   el.innerHTML = `
     <div class="page-head"><div><h1>إنجاز الأجزاء واختباراتها</h1><div class="sub">ثلاث حالات مستقلة: إتمام الجزء، اجتياز الاختبار، إصدار الشهادة — بقرار يدوي منك</div></div>
       <div class="actions"><select id="course" style="width:auto">${options([...courses].reverse(), course.id)}</select>
+      ${canEdit('juz') ? '<button class="btn" id="juz-done">📖 إنجاز جزء لعدة طالبات</button>' : ''}
       <button class="btn ghost" id="exp">${icon('download')} تصدير</button><button class="btn ghost" onclick="window.print()">${icon('printer')} طباعة</button></div></div>
     <div class="print-title"><h2>إنجاز الأجزاء — ${esc(course.name)}</h2></div>
     <div class="stats" id="stats"></div>
@@ -123,7 +125,7 @@ export async function render(el, { query }) {
     const base = n => ({ student_id: sid, course_id: course.id, juz_no: n });
     const admin = isAdmin();
     if (kind === 'done') {
-      if (add.length) await run(sb.from('juz_progress').upsert(add.map(n => ({ ...base(n), completed: true, completed_on: find(prog, sid, n)?.completed_on || today() })), { onConflict: 'student_id,course_id,juz_no' }));
+      if (add.length) await run(sb.from('juz_progress').upsert(add.map(n => ({ ...base(n), completed: true, completed_on: find(prog, sid, n)?.completed_on || doneDate })), { onConflict: 'student_id,course_id,juz_no' }));
       for (const n of del) { const p = find(prog, sid, n); if (admin) await run(sb.from('juz_progress').delete().eq('id', p.id)); else await run(sb.from('juz_progress').update({ completed: false, completed_on: null }).eq('id', p.id)); }
     } else if (kind === 'passed' || kind === 'failed') {
       const r = kind;
@@ -147,6 +149,11 @@ export async function render(el, { query }) {
   el.querySelector('#filter').addEventListener('change', e => { state.filter = e.target.value; draw(); });
   el.querySelector('#q').addEventListener('input', debounce(e => { state.q = e.target.value; draw(); }));
 
+  el.querySelector('#juz-done')?.addEventListener('click', () => {
+    if (!enr.length) return toast('لا توجد طالبات في هذه الدورة', 'warn');
+    juzDoneModal({ students: enr.map(e => ({ student_id: e.student_id, full_name: e.full_name, withdrawn: e.participation_status === 'withdrawn' })), course, progress: prog, onSaved: async () => { await load(); draw(); } }).catch(toastError);
+  });
+
   bindJuzMulti(el.querySelector('#body'));
   el.querySelector('#body').addEventListener('click', async e => {
     const cf = e.target.closest('[data-cfile]'); if (cf) return openCertFile(cf.dataset.cfile);
@@ -161,7 +168,7 @@ export async function render(el, { query }) {
   el.querySelector('#body').addEventListener('change', e => {
     const tr = e.target.closest('tr[data-sid]'); if (!tr) return;
     const f = n => tr.querySelector(`[name=${n}]`);
-    if (e.target.name === 'completed' && e.target.value === '1' && !f('completed_on').value) f('completed_on').value = today();
+    if (e.target.name === 'completed' && e.target.value === '1' && !f('completed_on').value) f('completed_on').value = doneDate;
     if (e.target.name === 'result' && e.target.value !== 'not_tested' && !f('tested_on').value) f('tested_on').value = today();
     if (e.target.name === 'issued' && e.target.checked && !f('issued_on').value) f('issued_on').value = today();
   });

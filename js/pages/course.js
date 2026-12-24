@@ -13,6 +13,7 @@ import { openAddToCourse } from './teachers.js';
 import { loadGroups, openGroupForm, loadMembers, membersHtml } from './supervision.js';
 import { activePeriodCounts } from '../withdrawn.js';
 import { fillMissing } from '../missing.js';
+import { mountDue } from '../duetests.js';
 import { distributeBtn, openDistribute } from '../distribute.js';
 import { loadCombined, combinedHtml, bindCombined } from './combined.js';
 import { loadCourseIcons, courseIconHtml, bindCourseIcons } from '../courseicons.js';
@@ -48,7 +49,7 @@ function mountStaff(box, course) {
   });
 }
 
-export async function render(el, { id }) {
+export async function render(el, { id, query = {} }) {
   const [courseRows, allLevels, allTags, noteTypes] = await Promise.all([
     run(sb.from('courses').select('*').eq('id', id)), getLevels(), getTags(), getNoteTypes()]);
   const course = courseRows[0];
@@ -130,7 +131,7 @@ export async function render(el, { id }) {
     box.innerHTML = part('paused', '⏸️ المتوقفات عن هذه الدورة', 'كانت معنا وما سجلت من دورة إلى 3 دورات') + part('lapsed', '🔕 المنقطعات', 'ما سجلت 4 دورات أو أكثر');
     absentN = list.filter(r => isAbsentStatus(r.missed) === 'paused').length; el.querySelector('#stats').innerHTML = statsHtml();
   }
-  const reloadAll = async () => { await load(); drawTable(); drawAbsent(); };
+  const reloadAll = async () => { await load(); drawTable(); drawAbsent(); mountDue(el.querySelector('#due'), course); };
 
   el.innerHTML = `
     <div class="page-head">
@@ -152,6 +153,7 @@ export async function render(el, { id }) {
     ${course.notes ? `<div class="alert">${esc(course.notes)}</div>` : ''}
     <div class="stats" id="stats"></div>
     <div class="bc-two no-print" id="staff"></div>
+    <div id="due" class="no-print"></div>
     <div id="absent" class="no-print"></div>
     <div class="card">
       <div class="card-head"><h3>${icon('users')} طالبات الدورة</h3></div>
@@ -169,6 +171,7 @@ export async function render(el, { id }) {
     </div>`;
   drawTable();
   mountStaff(el.querySelector('#staff'), course);
+  mountDue(el.querySelector('#due'), course, !!query.due); // المستحقات للاختبار (تحديث 058)
   drawAbsent();
 
   el.querySelector('#q').addEventListener('input', debounce(e => { state.q = e.target.value; drawTable(); }, 200));

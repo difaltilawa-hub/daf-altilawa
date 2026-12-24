@@ -286,7 +286,7 @@ export async function render(el, { id, query }) {
     const sids = [...new Set(rows.filter(r => !isOut(r)).map(r => r.student_id))];
     const students = sids.map(sid => ({ student_id: sid, full_name: enrOf(sid).full_name || '—' })).sort((a, b) => arCompare(a.full_name, b.full_name));
     if (!students.length) return toast('لا توجد طالبات في فترات هذه المعلمة', 'warn');
-    juzDoneModal({ students, courseId: course.id, teacherId: id, progress: juzP, onSaved: refresh });
+    juzDoneModal({ students, course, teacherId: id, progress: juzP, onSaved: refresh }).catch(toastError);
   });
   el.querySelector('#course').addEventListener('change', e => { const to = e.target.value; e.target.value = course.id; location.hash = `#/teacher/${id}?course=${to}`; });
   el.querySelector('#periods').addEventListener('click', e => { const b = e.target.closest('[data-period]'); if (!b) return; state.period = b.dataset.period; drawPeriods(); drawTable(); });
