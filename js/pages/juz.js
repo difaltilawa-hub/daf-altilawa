@@ -3,6 +3,7 @@ import { setPageCourse } from '../theme.js';
 import { juzMulti, juzChips, checkedJuz, bindJuzMulti, uploadCertModal, openCertFile, juzShort, juzDate, juzDoneModal } from '../juzpick.js';
 import { esc, options, emptyState, toast, toastError, arCompare, debounce, today, fmtDate, badge, confirmDialog } from '../ui.js';
 import { icon } from '../icons.js';
+import { loadApprovals, bannerHtml, openApprovals } from '../juzexam.js';
 import { TEST_RESULTS, juzLabel } from '../constants.js';
 import { normalizeName } from '../normalize.js';
 import { juzOptions, bindJuzSearch } from '../components.js';
@@ -40,6 +41,7 @@ export async function render(el, { query }) {
       ${canEdit('juz') ? '<button class="btn" id="juz-done">📖 إنجاز جزء لعدة طالبات</button>' : ''}
       <button class="btn ghost" id="exp">${icon('download')} تصدير</button><button class="btn ghost" onclick="window.print()">${icon('printer')} طباعة</button></div></div>
     <div class="print-title"><h2>إنجاز الأجزاء — ${esc(course.name)}</h2></div>
+    <div id="ask"></div>
     <div class="stats" id="stats"></div>
     <div class="card">
       <div class="filters">
@@ -145,6 +147,16 @@ export async function render(el, { query }) {
 
   const draw = () => { drawStats(); state.juz ? drawJuz() : drawSummary(); el.querySelector('#filter').disabled = !state.juz; };
   draw();
+
+  // الموافقات على اختبارات المعلمات (تحديث 063)
+  let asks = null;
+  const drawAsk = async () => {
+    const box = el.querySelector('#ask'); if (!canEdit('juz')) return;
+    try { asks = await loadApprovals(course); box.innerHTML = bannerHtml(asks); } catch (err) { asks = null; box.innerHTML = `<div class="alert err">${esc(err.message)}</div>`; }
+  };
+  const openAsk = () => openApprovals({ course, data: asks, onClose: changed => { if (changed) load().then(() => { draw(); return drawAsk(); }).catch(toastError); } });
+  el.querySelector('#ask').addEventListener('click', e => { if (e.target.closest('#jx-open')) openAsk(); });
+  drawAsk().then(() => { if (query.tests && asks && (asks.asked.length || asks.rest.length) && el.querySelector('#ask')?.isConnected) openAsk(); });
 
   el.querySelector('#course').addEventListener('change', e => { location.hash = `#/juz?course=${e.target.value}`; });
   el.querySelector('#juz').addEventListener('change', e => { state.juz = e.target.value; draw(); });

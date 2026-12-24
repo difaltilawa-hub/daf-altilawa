@@ -1,13 +1,16 @@
-import { juzChips, juzDoneModal } from '../juzpick.js';
+import { juzChips, juzShort, juzDoneModal } from '../juzpick.js';
 import { save, typing, pendingOps, saveInfo, ensureSaved, problemText, changesText } from '../savequeue.js';
 import { prevReachedMap, prevReachedHtml } from '../reached.js';
-import { sb, run, fetchAll, getCourses, getFieldOptions, getSettings, getCourseSetups, settingsWith, optionsForCourse, getLevels, levelsForCourse, currentCourseOf, canEdit, isAdmin, isStaff, isMyTeacherPage, invalidate } from '../db.js';
+import { sb, run, fetchAll, getCourses, getFieldOptions, getSettings, getCourseSetups, settingsWith, optionsForCourse, getLevels, levelsForCourse, currentCourseOf, canEdit, canOpen, isAdmin, isStaff, isMyTeacherPage, invalidate } from '../db.js';
 import { setPageCourse } from '../theme.js';
 import { openLevelChange } from '../components.js';
 import { esc, options, emptyState, formModal, modal, toast, toastError, confirmDialog, arCompare, debounce, participationBadge } from '../ui.js';
 import { icon } from '../icons.js';
+import { juzLabel } from '../constants.js';
 import { normalizeName, parseNameList, matchEntries, similarity, plainName } from '../normalize.js';
 import { exportXlsx } from '../xlsx.js';
+import { loadDue } from '../duetests.js';
+import { loadExams, isTested, openExam, openExamMessage } from '../juzexam.js';
 import { openPeriodMessage } from '../periodmsg.js';
 import { openTeacherForm } from './teachers.js';
 import { avatarHtml, iconPicker } from '../imagepick.js';
@@ -81,8 +84,8 @@ export async function render(el, { id, query }) {
   const copyLv = copyLevelIds(settings, levels);
   const ro = !canEdit('teachers');
   const canEval = canEdit('teacher_evals') || own; // المعلمة تقيّم طالباتها فقط، ولا تدير الفترات
-  const canLevel = canEdit('courses') || own, canJuz = canEdit('juz') || own, linked = isStaff() || own; // linked: يفتح اسم الطالبة ملفها
-  let periods = [], rows = [], enr = [], courseAssign = [], blocks = new Map(), evals = new Map(), edits = [], juzP = [], reached = new Map(), prevR = new Map();
+  const canLevel = canEdit('courses') || own, canJuz = canEdit('juz') || own, canExam = own || canEdit('juz') || canEdit('teacher_evals'), linked = isStaff() || own; // linked: يفتح اسم الطالبة ملفها
+  let periods = [], rows = [], enr = [], courseAssign = [], blocks = new Map(), evals = new Map(), edits = [], juzP = [], dueJuz = new Map(), exams = null, reached = new Map(), prevR = new Map();
   // أسابيع الدورة: لكل أسبوع لقاءان. الأسبوع الافتراضي = الأسبوع الحالي حسب تاريخ بداية الدورة
   const WEEKS = Math.max(1, course.weeks_count || 5);
   const weekNow = () => { if (!course.start_date) return 1; const d = Math.floor((Date.now() - new Date(course.start_date + 'T00:00:00').getTime()) / 864e5); return Math.min(WEEKS, Math.max(1, Math.floor(d / 7) + 1)); };
@@ -120,6 +123,11 @@ export async function render(el, { id, query }) {
     reached = new Map((await optional(fetchAll(() => sb.from('course_reached').select('student_id, reached').eq('course_id', course.id)))).map(r => [r.student_id, r.reached]));
     for (const o of pendingOps('course_reached')) { const x = o.row || o.match; if (x.course_id === course.id) setReached(x.student_id, o.row?.reached); }
     juzP = await optional(fetchAll(() => sb.from('juz_progress').select('student_id, juz_no, completed, teacher_id').eq('course_id', course.id)));
+    // المستحقات للاختبار من طالبات المعلمة، وعلاماتهن (تحديث 063)
+    if (canExam || canOpen('juz')) {
+      const [d, x] = await Promise.all([loadDue(course, id), loadExams(course.id)]);
+      dueJuz = new Map(d.due.map(y => [y.s.student_id, y.juz.map(j => j.n)])); exams = x;
+    }
     courseAssign = await fetchAll(() => sb.from('period_students').select('id, student_id, period_id, teacher_periods(name, teacher_id, teachers(full_name))').eq('course_id', course.id));
     if (state.period && !periods.some(p => p.id === state.period)) state.period = '';
     if (!state.period && periods.length) state.period = periods[0].id;
@@ -132,6 +140,12 @@ export async function render(el, { id, query }) {
   /** أماكن توزيع الطالبة الأخرى في نفس الدورة (غير الفترة المحددة) */
   const otherPlaces = (sid, exceptPeriod) => courseAssign.filter(a => a.student_id === sid && a.period_id !== exceptPeriod);
   const dupNote = r => { const o = otherPlaces(r.student_id, r.period_id); return o.length ? `<br><span class="badge warn" title="${esc(o.map(label).join('، '))}">⚠ مكررة: ${esc(o.map(label).join('، '))}</span>` : ''; };
+
+  // زر «اختبار» في آخر لقاء. ما اعتمدت الإدارة نتيجته يبقى للعلم فقط
+  const lastWeek = () => state.week === WEEKS && canExam && !!exams;
+  const examCell = r => { const due = dueJuz.get(r.student_id) || [], done = [...exams.values()].filter(x => x.student_id === r.student_id && isTested(x) && !due.includes(x.juz_no)), many = due.length + done.length > 1, j = n => many ? `<small>${esc(juzShort(n))}</small>` : '';
+    return due.map(n => { const t = isTested(exams.get(`${r.student_id}|${n}`)); return `<button type="button" class="btn sm ${t ? 'jx-done' : ''}" data-exam="${n}" title="اختبار ${esc(juzLabel(n))}"><span>${t ? '✓ اختُبرت' : 'اختبار'}${j(n)}</span></button>`; }).join('')
+      + done.map(x => `<span class="badge ok" title="${esc(juzLabel(x.juz_no))}">✓ اختُبرت${j(x.juz_no)}</span>`).join(''); };
 
   function visibleRows() {
     const q = normalizeName(state.q);
@@ -187,7 +201,7 @@ export async function render(el, { id, query }) {
     box.innerHTML = `
       <div class="card-head" style="margin-top:1rem">
         <h3>${all ? 'كل الفترات' : esc(p.name)}${!all && p.time_text ? ` <small class="muted">${esc(p.time_text)}</small>` : ''} <small class="muted">— ${list.length} طالبة</small></h3>
-        <div class="actions">${canEval && list.length ? '<button type="button" class="btn sm secondary" id="tp-msg">💌 رسالة نهاية الفترة</button>' : ''}${!all && !ro ? `<button class="btn sm" id="add-st">${icon('plus')} إضافة طالبات للفترة</button>
+        <div class="actions">${canEval && list.length ? '<button type="button" class="btn sm secondary" id="tp-msg">💌 رسالة نهاية الفترة</button>' : ''}${lastWeek() && [...exams.values()].some(isTested) ? '<button type="button" class="btn sm secondary" id="tp-exmsg">📝 رسالة نتائج الاختبار</button>' : ''}${!all && !ro ? `<button class="btn sm" id="add-st">${icon('plus')} إضافة طالبات للفترة</button>
           <button class="btn sm secondary" id="paste-st">📋 لصق أسماء الطالبات</button>
           <button class="btn sm ghost" id="edit-p">${icon('edit')} تعديل الفترة</button>
           <button class="btn sm danger" id="del-p">${icon('trash')} حذف الفترة</button>` : ''}</div>
@@ -196,20 +210,21 @@ export async function render(el, { id, query }) {
       ${lastFilled && !filled.has(state.week) ? `<div class="alert tp-other">لا توجد تقييمات في الأسبوع ${state.week} بعد. آخر ما سُجّل موجود في الأسبوع ${lastFilled}. <button type="button" class="btn sm secondary" data-week="${lastFilled}">فتح الأسبوع ${lastFilled}</button></div>` : ''}
       ${!all && p.notes ? `<div class="alert">${esc(p.notes)}</div>` : ''}
       ${!opts1.length && !opts2.length ? `<div class="alert warn">لم تُحدَّد خيارات الخانتين المنسدلتين بعد. ${isAdmin() ? `أضيفيها من <a href="#/settings?tab=teacherFields${setups.some(x => x.course_id === course.id) ? '&course=' + course.id : ''}">الإعدادات ← دورات جديدة ← قوائم المعلمات</a>.` : ''}</div>` : ''}
+      ${(n => n ? `<div class="alert no-print" id="tp-due">📝 المستحقات للاختبار: ${studentsText(n)}. ${state.week === WEEKS ? 'إذا بتختبر الطالبة، اضغطي «اختبار» في يسار سطرها.' : `زر الاختبار يظهر في آخر لقاء (الأسبوع ${WEEKS}).`}</div>` : '')(canExam && exams ? new Set(list.filter(r => dueJuz.has(r.student_id)).map(r => r.student_id)).size : 0)}
       <div class="table-wrap"><table class="tp-table">
         <thead><tr><th class="num" rowspan="2">#</th><th rowspan="2">الطالبة</th>${all ? '<th rowspan="2">الفترة</th>' : ''}<th rowspan="2">المستوى</th>
-          ${M.map(([, l]) => `<th colspan="3" style="text-align:center;border-inline-start:2px solid var(--rose-200)">${l} <small class="muted">— الأسبوع ${state.week}</small></th>`).join('')}${ro ? '' : '<th rowspan="2"></th>'}</tr>
+          ${M.map(([, l]) => `<th colspan="3" style="text-align:center;border-inline-start:2px solid var(--rose-200)">${l} <small class="muted">— الأسبوع ${state.week}</small></th>`).join('')}${lastWeek() ? '<th rowspan="2" class="jx-col">الاختبار</th>' : ''}${ro ? '' : '<th rowspan="2"></th>'}</tr>
           <tr>${M.map(() => `<th style="border-inline-start:2px solid var(--rose-200)">${esc(f1)}</th><th>${esc(f2)}</th><th>ملاحظات</th>`).join('')}</tr></thead>
         <tbody>${list.length ? list.map((r, i) => { const e = enrOf(r.student_id); return `<tr data-row="${r.id}">
           <td class="num muted">${i + 1}</td>
-          <td style="min-width:115px">${!linked ? `<b>${esc(e.full_name)}</b>` : `<a href="#/student/${r.student_id}">${esc(e.full_name)}</a>`}${prevReachedHtml(prevR.get(r.student_id))}${dupNote(r)}${reached.has(r.student_id) ? `<div class="tp-juz" title="أين وصلت في نهاية الدورة">🏁 ${esc(reached.get(r.student_id))}</div>` : ''}${(d => d.length ? `<div class="tp-juz" title="الأجزاء المنجزة">📖 ${juzChips(d)}</div>` : '')(juzP.filter(j => j.student_id === r.student_id && j.completed).map(j => j.juz_no))}${(b => b && (lockedMeeting(r, 1) || lockedMeeting(r, 2)) ? `<div class="badge err tp-block" title="${esc(b.group_name)}">🚫 لا تدخل التصحيح — لم تنجز بطاقة الأسبوع ${b.week_no} اللقاء ${b.day_no} (${esc(b.emoji)} ${esc(b.label)}) حتى تعوّض</div>` : '')(blocks.get(r.student_id))}</td>
+          <td style="min-width:115px">${!linked ? `<b>${esc(e.full_name)}</b>` : `<a href="#/student/${r.student_id}">${esc(e.full_name)}</a>`}${prevReachedHtml(prevR.get(r.student_id))}${dupNote(r)}${reached.has(r.student_id) ? `<div class="tp-juz" title="أين وصلت في نهاية الدورة">🏁 ${esc(reached.get(r.student_id))}</div>` : ''}${canExam && exams && dueJuz.has(r.student_id) ? `<div class="tp-juz" data-due title="مستحقة للاختبار">📝 ${dueJuz.get(r.student_id).map(n => `<span class="badge info">${esc(juzShort(n))}</span>`).join('')}</div>` : ''}${(d => d.length ? `<div class="tp-juz" title="الأجزاء المنجزة">📖 ${juzChips(d)}</div>` : '')(juzP.filter(j => j.student_id === r.student_id && j.completed).map(j => j.juz_no))}${(b => b && (lockedMeeting(r, 1) || lockedMeeting(r, 2)) ? `<div class="badge err tp-block" title="${esc(b.group_name)}">🚫 لا تدخل التصحيح — لم تنجز بطاقة الأسبوع ${b.week_no} اللقاء ${b.day_no} (${esc(b.emoji)} ${esc(b.label)}) حتى تعوّض</div>` : '')(blocks.get(r.student_id))}</td>
           ${all ? `<td>${esc(periods.find(x => x.id === r.period_id)?.name)}</td>` : ''}
           <td>${!canLevel ? esc(e.current_level_name || '—') : `<select class="inline-input" data-level>${options(levelsForCourse(levels, course, [e.current_level_id]), e.current_level_id, { empty: e.current_level_id ? null : '—' })}</select>`}</td>
           ${M.map(([m], mi) => { const lk = !canEval || lockedMeeting(r, mi + 1), v = ev(r); return `<td style="border-inline-start:2px solid var(--rose-100)" ${lockedMeeting(r, mi + 1) ? 'class="tp-locked" title="مقفل حتى تعوّض البطاقة"' : ''}>${colorSelect(opts1, v[m + '_opt1_id'], `data-f="${m}_opt1_id"`, lk)}${copyLv.has(e.current_level_id) || v[m + '_copy'] ? copyBtn(m, !!v[m + '_copy'], lk) : ''}</td>
             <td ${lockedMeeting(r, mi + 1) ? 'class="tp-locked"' : ''}>${colorSelect(opts2, v[m + '_opt2_id'], `data-f="${m}_opt2_id"`, lk)}</td>
             <td ${lockedMeeting(r, mi + 1) ? 'class="tp-locked"' : ''}><textarea class="inline-input" data-f="${m}_note" rows="1" style="min-height:34px" maxlength="2000" ${lk ? 'disabled' : ''}>${esc(v[m + '_note'])}</textarea></td>`; }).join('')}
-          ${ro ? '' : `<td><button class="btn sm danger icon" data-remove title="إزالة من الفترة">${icon('x')}</button></td>`}</tr>`; }).join('')
-          : `<tr><td colspan="12">${emptyState(rows.some(r => !isOut(r) && (all || r.period_id === state.period)) ? 'لا توجد نتائج مطابقة' : 'لم تُضف طالبات لهذه الفترة بعد', 'users')}</td></tr>`}</tbody>
+          ${lastWeek() ? `<td class="jx-col">${examCell(r)}</td>` : ''}${ro ? '' : `<td><button class="btn sm danger icon" data-remove title="إزالة من الفترة">${icon('x')}</button></td>`}</tr>`; }).join('')
+          : `<tr><td colspan="13">${emptyState(rows.some(r => !isOut(r) && (all || r.period_id === state.period)) ? 'لا توجد نتائج مطابقة' : 'لم تُضف طالبات لهذه الفترة بعد', 'users')}</td></tr>`}</tbody>
       </table></div>${canEval && list.length ? `<div class="tp-save no-print"><span id="tp-save-text" role="status"></span><button type="button" class="btn" id="tp-save-btn">${icon('check')} حفظ الفترة</button></div>` : ''}${withdrawnBox()}`;
     box.querySelector('.table-wrap').scrollLeft = scroll;
     drawSave();
@@ -365,6 +380,12 @@ export async function render(el, { id, query }) {
     const saveBtn = e.target.closest('#tp-save-btn');
     if (saveBtn) return savePeriod(saveBtn);
     if (e.target.closest('#tp-msg')) return openMessage(e.target.closest('#tp-msg'));
+    const xb = e.target.closest('[data-exam]');
+    if (xb) { const r = rows.find(x => x.id === xb.closest('tr').dataset.row), en = enrOf(r.student_id), n = +xb.dataset.exam, k = `${r.student_id}|${n}`;
+      return openExam({ s: { student_id: r.student_id, full_name: en.full_name, level: en.current_level_name }, juz: n, courseId: course.id, teacherId: id, exam: exams.get(k), onChange: x => exams.set(k, { ...exams.get(k), ...x }), onClose: () => { if (table.isConnected) { drawTable(); table.querySelector(`tr[data-row="${r.id}"] [data-exam="${n}"]`)?.focus({ preventScroll: true }); } } }); }
+    if (e.target.closest('#tp-exmsg')) { // الفترة المعروضة، أو كل الفترات
+      const shown = periods.filter(p => state.period === 'all' || p.id === state.period);
+      return openExamMessage(shown.map(p => ({ period: p.name, items: rows.filter(r => r.period_id === p.id && !isOut(r)).flatMap(r => [...exams.values()].filter(x => x.student_id === r.student_id && isTested(x)).sort((a, b) => a.juz_no - b.juz_no).map(x => ({ name: enrOf(r.student_id).full_name, juz: x.juz_no, exam: x }))).sort((a, b) => arCompare(a.name, b.name)) })).filter(g => g.items.length)); }
     const cb = e.target.closest('[data-copy]');
     if (cb) return saveCopy(cb);
     if (!e.target.closest('[data-remove]')) return;

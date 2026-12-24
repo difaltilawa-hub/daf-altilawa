@@ -50,7 +50,7 @@ function mountStaff(box, course) {
   });
 }
 
-export async function render(el, { id, query = {} }) {
+export async function render(el, { id }) {
   const [courseRows, allLevels, allTags, noteTypes] = await Promise.all([
     run(sb.from('courses').select('*').eq('id', id)), getLevels(), getTags(), getNoteTypes()]);
   const course = courseRows[0];
@@ -173,7 +173,7 @@ export async function render(el, { id, query = {} }) {
     </div>`;
   drawTable();
   mountStaff(el.querySelector('#staff'), course);
-  mountDue(el.querySelector('#due'), course, !!query.due); // المستحقات للاختبار (تحديث 058)
+  mountDue(el.querySelector('#due'), course); // المستحقات للاختبار (تحديث 058)
   drawAbsent();
 
   el.querySelector('#q').addEventListener('input', debounce(e => { state.q = e.target.value; drawTable(); }, 200));
