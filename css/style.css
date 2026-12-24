@@ -343,6 +343,11 @@ td.num, th.num { text-align: center; }
 .sg-ptabs button.active { background: var(--rose-100); border-color: var(--rose-500); font-weight: 700; }
 .sg-list { display: flex; flex-direction: column; gap: .5rem; }
 .sg-row { background: #fff; border: 1px solid var(--grey-pink-light); border-radius: 14px; padding: .6rem .7rem; }
+.sg-row { padding-top: 0; } .sg-row.shut { padding-bottom: 0; }
+.sg-head { display: flex; justify-content: space-between; align-items: center; gap: .5rem; width: 100%; min-height: 42px; padding: 0; border: 0; background: none; font: inherit; text-align: start; cursor: pointer; }
+.sg-caret { width: 8px; height: 8px; margin-inline: .3rem; border: solid var(--rose-500); border-width: 0 2px 2px 0; transform: translateY(-2px) rotate(45deg); flex: none; }
+.sg-head[aria-expanded="true"] .sg-caret { transform: translateY(2px) rotate(-135deg); }
+.sg-end { margin-top: .5rem; font-size: .86rem; font-weight: 600; color: var(--muted); }
 .sg-row.busy { opacity: .6; pointer-events: none; }
 .sg-row-top { display: flex; justify-content: space-between; align-items: center; gap: .5rem; margin-bottom: .35rem; flex-wrap: wrap; }
 .sg-name { font-weight: 700; color: var(--rose-800); }

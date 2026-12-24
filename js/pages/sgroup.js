@@ -46,6 +46,7 @@ export async function render(el, { id, query }) {
   const saveNav = () => localStorage.setItem(LS, JSON.stringify(nav));
 
   let G, GS = {}, vaseN = 3, prevR = new Map(), courseName = '', syms = [], students = [], marks = [], acts = [], out = new Map(), outAt = new Map(), tps = [], pss = [], tevs = new Map(), fopts = [], fieldNames = ['القائمة 1', 'القائمة 2'];
+  let openSid = null, listIds = []; // الطالبة المفتوحة في المتابعة، وطالبات القائمة المعروضة (تحديث 059)
   let merge = null; // أسابيع التقرير المدمج [1, 2] (تحديث 054)
   let markMap, actMap, psBySt, stById, symById, course = null, skip = new Set(), pendMap = new Map(); // pendMap: خانات متروكة من تقرير قديم (تحديث 044)
   // الرموز الموحدة من «إعدادات الإدارة» (الرموز القديمة غير الموحدة تبقى لعرض ما سُجّل بها فقط)
@@ -203,15 +204,38 @@ export async function render(el, { id, query }) {
     box.innerHTML = list.length ? `<div class="alert warn"><details ${was ?? (course?.status !== 'finished' && list.length <= 12) ? 'open' : ''}><summary style="cursor:pointer"><b>${cardsTitle(list.length)}</b> <small>اضغطي الاسم، ثم «🔁 تعويض» بعد أن تنجزها</small></summary>
       <div style="display:flex;flex-wrap:wrap;gap:.35rem;margin:.5rem 0">${list.map(x => `<button class="btn sm secondary" data-go="${x.s.id}" data-gw="${x.cards[0].w}" data-gd="${x.cards[0].d}">${esc(x.s.full_name)} <small>${x.cards.map(c => cardText(c)).join('، ')}</small></button>`).join('')}</div></details></div>` : '';
   }
-  const showRow = sid => { const r = root.querySelector(`.sg-row[data-sid="${sid}"]`); if (r) { r.scrollIntoView({ block: 'center' }); r.style.outline = '2px solid var(--rose-600)'; } };
+  const showRow = sid => { openSid = sid; drawList(); const r = root.querySelector(`.sg-row[data-sid="${sid}"]`); if (r) { r.scrollIntoView({ block: 'center' }); r.style.outline = '2px solid var(--rose-600)'; } };
   const pane = () => root.querySelector('#sg-pane');
   function drawPane() {
     ({ track: drawTrack, weekly: drawWeekly, absence: drawAbsence, final: drawFinal, setup: drawSetup })[nav.tab]?.();
   }
 
   // ------------------------------------------------ المتابعة
+  /** انتهت من هذا اللقاء فتنزل أسفل القائمة: أنجزت البطاقة أو عوّضتها، أو غابت عن التلاوة. من بطاقتها غياب أو ناقصة تبقى في الأعلى حتى تعوّض (تحديث 059) */
+  function settled(sid) {
+    const w = nav.week, d = nav.day; if (hol(w, d)) return false;
+    if (followup(w, d, sid)) return true;
+    if (noCard(w, d)) return !!val(w, 'lqa', d, sid); // آخر لقاء تلاوة فقط
+    return !!val(w, 'btq', d, sid) && (!cardMissed(markMap.get(`${sid}|${w}|${d}|btq`)) || !!markMap.get(`${sid}|${w}|${d}|btq`).compensated_at);
+  }
+  function listHtml() {
+    const top = listIds.filter(x => !settled(x)), end = listIds.filter(settled);
+    return top.map((x, i) => rowHtml(x, i + 1)).join('') + (end.length ? `<div class="sg-end">✔️ انتهين من هذا اللقاء (${end.length})</div>` : '') + end.map((x, i) => rowHtml(x, top.length + i + 1)).join('');
+  }
+  function drawList() { const l = root.querySelector('#sg-pane .sg-list'); if (l) l.innerHTML = listHtml(); }
+  /** بعد التسجيل: من انتهت تُقفل وتنزل، إلا إذا بقي زر التحدي فتبقى مفتوحة في مكانها حتى يُضغط أو تُقفل */
+  function afterMark(sid, was) {
+    if (sid !== openSid) return drawList(); // فُتح اسم آخر أثناء الحفظ
+    const now = settled(sid), w = nav.week, d = nav.day;
+    if (now && !followup(w, d, sid) && chlOn(w) && d === G.challenge_day && !chlDone(w, sid)) { const row = root.querySelector(`.sg-row[data-sid="${sid}"]`); if (row) row.outerHTML = rowHtml(sid, row.querySelector('.sg-idx').textContent); return; }
+    if (now && (!was || chlOn(w) && d === G.challenge_day)) openSid = null;
+    drawList();
+    if (was && !now) root.querySelector(`.sg-row[data-sid="${sid}"]`)?.scrollIntoView({ block: 'nearest' });
+  }
   function rowHtml(sid, idx) {
-    const s = stById.get(sid), w = nav.week, d = nav.day;
+    const s = stById.get(sid), w = nav.week, d = nav.day, isOpen = sid === openSid;
+    const head = `<button class="sg-head" data-open="${sid}" aria-expanded="${isOpen}"><span class="sg-name"><span class="sg-idx">${idx}</span>${esc(s.full_name)}</span><span class="sg-caret" aria-hidden="true"></span></button>`;
+    if (!isOpen) return `<div class="sg-row shut" data-sid="${sid}">${head}</div>`;
     const cur = { lqa: val(w, 'lqa', d, sid), btq: val(w, 'btq', d, sid) };
     const curM = { lqa: markMap.get(`${sid}|${w}|${d}|lqa`) };
     const btns = (list, kind) => list.map(x => `<button class="sg-btn ${cur[kind]?.id === x.id ? 'sel' : ''} ${x.is_basic === false ? 'nb' : ''}" data-sym="${x.id}" data-kind="${kind}" ${ro ? 'disabled' : ''}>${esc(x.emoji)} ${esc(x.label)}${kind === 'lqa' && cur.lqa?.id === x.id && curM.lqa?.source === 'teacher' ? ' 👩‍🏫' : ''}</button>`).join('');
@@ -224,8 +248,8 @@ export async function render(el, { id, query }) {
     const tInfo = ps.map(r0 => { const r = tevs.get(`${r0.id}|${w}`) || {}; const o1 = m ? r[m + '_opt1_id'] : null, unl = o1 && !syms.some(y => y.kind === 'tilawa' && y.linked_option_id === o1);
       const bits = m ? [o1 ? chip(o1) + (unl ? ' <span class="badge warn" title="اربطي رمز التلاوة بهذا الخيار من «الإعدادات ← رموز المشرفات»">⚠️ غير مربوط برمز</span>' : '') : '', r[m + '_opt2_id'] ? chip(r[m + '_opt2_id']) : '', r[m + '_note'] ? `<span class="muted">«${esc(r[m + '_note'])}»</span>` : '', r[m + '_copy'] ? '<span class="badge warn" title="سجّلت المعلمة أن على الطالبة نسخًا">✍️ نسخ</span>' : ''].filter(Boolean) : [];
       return `<span class="sg-tinfo">👩‍🏫 ${esc(periodLabel(r0))}${bits.length ? ' — ' + bits.join(' ') : ''}</span>`; }).join('');
-    return `<div class="sg-row" data-sid="${sid}">
-      <div class="sg-row-top"><span class="sg-name"><span class="sg-idx">${idx}</span>${esc(s.full_name)}${s.seat_flag ? ' 🪑' : ''}${outAt.has(s.student_id) ? ` <span class="badge err">انسحبت ${pointText(outAt.get(s.student_id))}</span>` : ''}${isVase(w, d, sid) ? ' <span class="badge warn sg-vase" title="غيابات البطاقة السابقة: ${cardAbsBefore(w, d, sid)} (الحد في هذه الدورة ${vaseN}). إذا لم تنجز بطاقة هذا اللقاء لا تدخل في التقرير اليومي">🏺 مزهرية</span>' : ''}${prevReachedHtml(prevR.get(s.student_id))}${dup ? ` <span class="badge warn" title="${esc(ps.map(periodLabel).join(' + '))}">⚠ في أكثر من فترة</span>` : ''}${s.student_id ? '' : ' <span class="badge grey">غير مربوطة بسجل الدورة</span>'}${(bl => bl ? ` <span class="badge err" title="تُفتح بعد الضغط على «تعويض» في ذلك اللقاء">🚫 موقوفة عن التصحيح — بطاقة الأسبوع ${bl.week_no} اللقاء ${bl.day_no}</span>` : '')(blockOf(sid))}</span>
+    return `<div class="sg-row" data-sid="${sid}">${head}
+      <div class="sg-row-top"><span class="sg-flags">${s.seat_flag ? ' 🪑' : ''}${outAt.has(s.student_id) ? ` <span class="badge err">انسحبت ${pointText(outAt.get(s.student_id))}</span>` : ''}${isVase(w, d, sid) ? ' <span class="badge warn sg-vase" title="غيابات البطاقة السابقة: ${cardAbsBefore(w, d, sid)} (الحد في هذه الدورة ${vaseN}). إذا لم تنجز بطاقة هذا اللقاء لا تدخل في التقرير اليومي">🏺 مزهرية</span>' : ''}${prevReachedHtml(prevR.get(s.student_id))}${dup ? ` <span class="badge warn" title="${esc(ps.map(periodLabel).join(' + '))}">⚠ في أكثر من فترة</span>` : ''}${s.student_id ? '' : ' <span class="badge grey">غير مربوطة بسجل الدورة</span>'}${(bl => bl ? ` <span class="badge err" title="تُفتح بعد الضغط على «تعويض» في ذلك اللقاء">🚫 موقوفة عن التصحيح — بطاقة الأسبوع ${bl.week_no} اللقاء ${bl.day_no}</span>` : '')(blockOf(sid))}</span>
         <span class="sg-acts">${A().map(a => `<button class="sg-btn act ${actVal(w, sid, a.id) ? 'sel' : ''}" data-act="${a.id}" title="${esc(a.label)}" ${ro ? 'disabled' : ''}>${esc(a.emoji)}</button>`).join('')}${ro || !s.student_id || !G.course_id || out.has(s.student_id) ? '' : `<button class="sg-btn" data-leave="1" title="تنحسب منسحبة من الأسبوع ${w}، اليوم ${d}، وما قبله يبقى">🚪 منسحبة</button>`}</span></div>
       ${tInfo ? `<div class="sg-tline">${tInfo}</div>` : ''}
       <div class="sg-opts"><span class="sg-k">تلاوة</span>${off || `${first ? '<span class="sg-btn ghost">🆕 أول لقاء مع المعلمة — بدون رمز</span>' : ''}${btns(lqaList, 'lqa')}${pendNote('lqa')}`}</div>
@@ -284,7 +308,8 @@ export async function render(el, { id, query }) {
       ids = rosterAt(nav.week, nav.day).map(s => s.id);
       if (!ids.length) { P.innerHTML = head + emptyState('لا توجد طالبات بعد — اختاريهن من تبويب ⚙️ الإعداد', 'users'); return; }
     }
-    P.innerHTML = head + (hol(nav.week, nav.day) ? `<div class="alert" id="sg-off">${HOLIDAY} هذا اللقاء وبطاقته إجازة رسمية لكل الطالبات. لا يدخل في التقارير ولا الغياب ولا التميز.</div>` : '') + `<div class="sg-list">${ids.map((sid, i) => rowHtml(sid, i + 1)).join('')}</div>`;
+    listIds = ids;
+    P.innerHTML = head + (hol(nav.week, nav.day) ? `<div class="alert" id="sg-off">${HOLIDAY} هذا اللقاء وبطاقته إجازة رسمية لكل الطالبات. لا يدخل في التقارير ولا الغياب ولا التميز.</div>` : '') + `<div class="sg-list">${listHtml()}</div>`;
   }
 
   // ------------------------------------------------ التقرير الأسبوعي
@@ -565,8 +590,8 @@ export async function render(el, { id, query }) {
     const t = e.target;
     const b = t.closest('button, [data-copy]'); if (!b || b.disabled) return;
     try {
-      if (b.dataset.week) { nav.week = +b.dataset.week; merge = null; saveNav(); return draw(); }
-      if (b.dataset.day) { nav.day = +b.dataset.day; saveNav(); return draw(); }
+      if (b.dataset.week) { nav.week = +b.dataset.week; merge = null; openSid = null; saveNav(); return draw(); }
+      if (b.dataset.day) { nav.day = +b.dataset.day; openSid = null; saveNav(); return draw(); }
       if (b.dataset.tab) { nav.tab = b.dataset.tab; saveNav(); root.querySelectorAll('#sg-tabs [data-tab]').forEach(x => x.classList.toggle('active', x === b)); return drawPane(); }
       if (b.dataset.view) { nav.view = b.dataset.view; saveNav(); return drawTrack(); }
       if (b.id === 'sg-pull') { b.disabled = true; try { await syncTeachers([G], async () => { resetMissing(); await load(); drawMissing(); drawPane(); }); } finally { b.disabled = false; } return; }
@@ -586,6 +611,11 @@ export async function render(el, { id, query }) {
         const st = stById.get(b.dataset.back); b.disabled = true;
         await undoWithdraw(st.student_id, G.course_id); await load(); resetMissing(); draw(); return toast(`رجعت «${st.full_name}» للمتابعة`);
       }
+      if (b.dataset.open) {
+        openSid = openSid === b.dataset.open ? null : b.dataset.open; const y = b.getBoundingClientRect().top; drawList();
+        const h = root.querySelector(`[data-open="${b.dataset.open}"]`); // يبقى الاسم تحت الإصبع لو انقفل اسم مفتوح فوقه
+        if (h) { h.focus({ preventScroll: true }); if (openSid) window.scrollBy(0, h.getBoundingClientRect().top - y); } return;
+      }
       const row = b.closest('.sg-row');
       if (row && b.dataset.leave) {
         const st = stById.get(row.dataset.sid), p = { w: nav.week, d: nav.day }; b.disabled = true;
@@ -594,17 +624,17 @@ export async function render(el, { id, query }) {
       }
       if (row && b.dataset.comp) {
         const sid = row.dataset.sid, k = `${sid}|${nav.week}|${nav.day}|btq`, m = markMap.get(k); if (!m) return;
-        const v = m.compensated_at ? null : new Date().toISOString();
+        const was = settled(sid), v = m.compensated_at ? null : new Date().toISOString();
         await run(sb.from('sup_marks').update({ compensated_at: v }).eq('id', m.id)); m.compensated_at = v;
         resetMissing(); drawCards();
         toast(v ? 'تم التعويض — تستطيع المعلمة إدخالها التصحيح' : 'أُلغي التعويض');
-        const idx = row.querySelector('.sg-idx').textContent; row.outerHTML = rowHtml(sid, idx); return;
+        return afterMark(sid, was);
       }
       if (row && (b.dataset.sym || b.dataset.act)) {
-        const sid = row.dataset.sid; row.classList.add('busy');
+        const sid = row.dataset.sid, was = settled(sid); row.classList.add('busy');
         if (b.dataset.sym) await setMark(sid, nav.week, nav.day, b.dataset.kind, b.dataset.sym); else await toggleAct(sid, b.dataset.act, nav.week);
         resetMissing(); drawMissing();
-        const idx = row.querySelector('.sg-idx').textContent; row.outerHTML = rowHtml(sid, idx); return;
+        return afterMark(sid, was);
       }
       // الإعداد
       if (b.id === 'pick') return await openPicker();
