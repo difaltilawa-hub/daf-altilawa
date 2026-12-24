@@ -2,6 +2,7 @@ import { sb, run, fetchAll, getCourses, currentCourseOf, canEdit } from '../db.j
 import { esc, options, emptyState, toastError, toast, debounce, arCompare, pct, confirmDialog } from '../ui.js';
 import { icon } from '../icons.js';
 import { normalizeName } from '../normalize.js';
+import { isHoliday } from '../holidays.js';
 import { exportXlsx } from '../xlsx.js';
 
 const STATES = ['', 'present', 'excused', 'unexcused'];
@@ -157,16 +158,16 @@ async function renderAll(el, courses, query) {
   const [sum, enr, groups, supSt, absSyms] = await Promise.all([
     fetchAll(() => sb.from('v_attendance_summary').select('*')),
     fetchAll(() => sb.from('v_enrollments').select('student_id, course_id, full_name, student_no, participation_status')),
-    run(sb.from('sup_groups').select('id, course_id')).catch(() => []),
+    run(sb.from('sup_groups').select('*')).catch(() => []),
     fetchAll(() => sb.from('sup_students').select('id, student_id, group_id')).catch(() => []),
     fetchAll(() => sb.from('sup_symbols').select('id, kind').eq('meaning', 'absence')).catch(() => []),
   ]);
   // غيابات متابعة المشرفات (رموز «يُحسب غيابًا»)
-  const gCourse = new Map(groups.map(g => [g.id, g.course_id])), ssMap = new Map(supSt.map(x => [x.id, x]));
+  const gOf = new Map(groups.map(g => [g.id, g])), gCourse = new Map(groups.map(g => [g.id, g.course_id])), ssMap = new Map(supSt.map(x => [x.id, x]));
   const absIds = absSyms.map(x => x.id); let marks = [];
-  for (let i = 0; i < absIds.length; i += 100) marks = marks.concat(await fetchAll(() => sb.from('sup_marks').select('sup_student_id, kind, symbol_id').in('symbol_id', absIds.slice(i, i + 100))).catch(() => []));
+  for (let i = 0; i < absIds.length; i += 100) marks = marks.concat(await fetchAll(() => sb.from('sup_marks').select('sup_student_id, week_no, day_no, kind, symbol_id').in('symbol_id', absIds.slice(i, i + 100))).catch(() => []));
   const supAbs = new Map();
-  for (const m of marks) { const ss = ssMap.get(m.sup_student_id); if (!ss?.student_id) continue; const k = ss.student_id + '|' + gCourse.get(ss.group_id); const o = supAbs.get(k) || { lqa: 0, btq: 0 }; if (m.kind === 'lqa') o.lqa++; else if (m.kind === 'btq') o.btq++; supAbs.set(k, o); }
+  for (const m of marks) { const ss = ssMap.get(m.sup_student_id); if (!ss?.student_id || isHoliday(gOf.get(ss.group_id), m.week_no, m.day_no)) continue; const k = ss.student_id + '|' + gCourse.get(ss.group_id); const o = supAbs.get(k) || { lqa: 0, btq: 0 }; if (m.kind === 'lqa') o.lqa++; else if (m.kind === 'btq') o.btq++; supAbs.set(k, o); }
   const sumMap = new Map(sum.map(x => [x.student_id + '|' + x.course_id, x]));
   const rows = enr.map(e => { const k = e.student_id + '|' + e.course_id, a = sumMap.get(k) || {}, sp = supAbs.get(k) || { lqa: 0, btq: 0 }, c = cById.get(e.course_id) || {};
     return { ...e, course: c, ab_ex: +a.absent_excused || 0, ab_un: +a.absent_unexcused || 0, present: +a.present || 0, rate: a.attendance_rate, sp_lqa: sp.lqa, sp_btq: sp.btq,

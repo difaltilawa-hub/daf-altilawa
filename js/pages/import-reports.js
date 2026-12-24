@@ -4,6 +4,7 @@ import { esc, options, toast, toastError, confirmDialog, arCompare } from '../ui
 import { matchKey, plainName, matchEntries } from '../normalize.js';
 import { studentsText } from '../bycourse.js';
 import { unhideMissing, resetMissing } from '../missing.js';
+import { isHoliday, HOLIDAY } from '../holidays.js';
 import { syncTeachers } from '../teachersync.js';
 import { isWithdrawn, withdrawStudent } from '../withdrawn.js';
 
@@ -165,8 +166,9 @@ export async function render(el, { query }) {
     if (!s && layout.rules[slot.k + '|' + key] === 'skip') return { type: 'skip' };
     return s ? { type: 'sym', sym: s } : { type: 'unknown', key, tok, kind: slot.k };
   };
-  // آخر لقاء في الدورة بدون بطاقة: تُحذف خانة بطاقة آخر يوم في آخر أسبوع
-  const activeSlots = ({ G, layout }) => st.week === (G.total_weeks || 0) ? layout.slots.filter(x => !(x.k === 'btq' && x.d === (G.sessions_per_week || 2))) : layout.slots;
+  // آخر لقاء في الدورة بدون بطاقة: تُحذف خانة بطاقة آخر يوم في آخر أسبوع. ولقاء الإجازة الرسمية ليس له خانات (تحديث 054)
+  const lastWeek = G => st.week === (G.total_weeks || 0);
+  const activeSlots = ({ G, layout }) => layout.slots.filter(x => !isHoliday(G, st.week, x.d) && !(lastWeek(G) && x.k === 'btq' && x.d === (G.sessions_per_week || 2)));
   const assign = (c, tokens) => {
     const out = [], dropped = []; let i = 0; const extra = []; const SL = activeSlots(c);
     for (const t of tokens) {
@@ -307,7 +309,8 @@ export async function render(el, { query }) {
     const table = (c, list) => `<div class="table-wrap"><table class="ir-prev" ${c ? `data-prev="${c.G.id}"` : 'data-prev="none"'}><thead><tr><th class="num">#</th><th>الاسم في التقرير</th><th>الطالبة في الدورة</th>${all() ? '<th>المجموعة</th>' : ''}${c ? activeSlots(c).map(s => `<th>${slotLabel(s)}</th>`).join('') : '<th>الرموز</th>'}<th></th></tr></thead><tbody>${list.map(rowHtml).join('')}</tbody></table></div>`;
     // رمز محفوظ بمعنى «يُتجاهل» وترك خانات فارغة أو أزاح ما بعده
     const lost = new Map(); for (const r of rows) if (picks.get(r.i)) for (const k of new Set(r.dropped)) { if (!lost.has(k)) lost.set(k, { names: [], cs: new Set() }); lost.get(k).names.push(r.name); lost.get(k).cs.add(r.c); }
-    const last = CX.some(c => activeSlots(c).length < c.layout.slots.length);
+    const last = CX.some(c => lastWeek(c.G) && activeSlots(c).length < c.layout.slots.length);
+    const off = CX.filter(c => c.layout.slots.some(s => isHoliday(c.G, st.week, s.d)));
     box.innerHTML = `
       ${away.length ? `<div class="alert warn" id="ir-away" style="margin-top:.8rem">${studentsText(away.length)} في هذا النص من مجموعات أخرى، فتجاهلت أسطرهن حتى لا يُضفن إلى «${esc(CX[0].G.name)}». <button class="btn sm" id="ir-split">توزيع الأسماء على مجموعاتها</button></div>` : ''}
       ${lost.size ? `<div class="alert warn" id="ir-lost" style="margin-top:.8rem"><b>رموز محفوظة بمعنى «يُتجاهل» وبقيت بسببها خانات فارغة:</b>
@@ -323,6 +326,7 @@ export async function render(el, { query }) {
         ${!admin ? '<div class="muted" style="font-size:.82rem">إذا كان الرمز ليس مثل أي رمز في القائمة، اختاري «اتركي خاناته فارغة»، أو اطلبي من المديرة إضافته قبل الحفظ.</div>' : CX.every(c => c.G.own_symbols) ? '' : `<div class="muted" style="font-size:.82rem">لإضافة رموز الدورة القديمة كرموز جديدة، اضغطي أولًا «جعل رموز هذه الدورة خاصة بها» ${all() ? 'داخل كل مجموعة ' : ''}بالأعلى.</div>`}
         <button class="btn secondary" id="ir-apply-unk">اعتماد معاني الرموز</button>` : ''}
       <h3 style="margin:1rem 0 .4rem">المعاينة — الأسبوع ${st.week} — ${okRows} من ${rows.length} طالبة ${all() ? 'موزّعة على مجموعتها' : 'مطابقة'}</h3>
+      ${off.length ? `<div class="alert" id="ir-holiday">${HOLIDAY} في هذا الأسبوع إجازة رسمية${all() ? ` في ${off.map(c => `«${esc(c.G.name)}»`).join('، ')}` : ''}، فخانات لقاء الإجازة غير موجودة هنا.</div>` : ''}
       <div class="muted" style="margin-bottom:.5rem">اضغطي أي خانة لتختاري تقييمها أو تغيّريه قبل الحفظ. والرمز الباهت محفوظ من قبل.</div>
       ${all() ? `${wait.length ? `<h4 style="margin:.8rem 0 .3rem">⚠️ تحتاج مراجعتك (${wait.length}) <small class="muted">لن تُحفظ حتى تحددي الطالبة ومجموعتها</small></h4>${table(null, wait)}` : ''}
         ${CX.map(c => [c, rows.filter(r => r.c === c)]).filter(([, l]) => l.length).map(([c, l]) => `<h4 style="margin:.8rem 0 .3rem">${esc(c.G.name)} — ${studentsText(l.length)}</h4>${table(c, l)}`).join('')}` : table(CX[0], rows)}

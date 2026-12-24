@@ -10,6 +10,7 @@ import { esc, modal, toast, toastError, confirmDialog, arCompare, emptyState, de
 import { icon } from '../icons.js';
 import { matchKey, matchEntries, plainName } from '../normalize.js';
 import { withdrawnMap, withdrawnPoints, withdrawnHtml, withdrawStudent, undoWithdraw } from '../withdrawn.js';
+import { isHoliday, HOLIDAY } from '../holidays.js';
 import { syncTeachers } from '../teachersync.js';
 import { groupMissing, weeksDone, weekText, cellText, loadSkip, resetMissing } from '../missing.js';
 
@@ -45,6 +46,7 @@ export async function render(el, { id, query }) {
   const saveNav = () => localStorage.setItem(LS, JSON.stringify(nav));
 
   let G, GS = {}, vaseN = 3, prevR = new Map(), courseName = '', syms = [], students = [], marks = [], acts = [], out = new Map(), outAt = new Map(), tps = [], pss = [], tevs = new Map(), fopts = [], fieldNames = ['القائمة 1', 'القائمة 2'];
+  let merge = null; // أسابيع التقرير المدمج [1, 2] (تحديث 054)
   let markMap, actMap, psBySt, stById, symById, course = null, skip = new Set(), pendMap = new Map(); // pendMap: خانات متروكة من تقرير قديم (تحديث 044)
   // الرموز الموحدة من «إعدادات الإدارة» (الرموز القديمة غير الموحدة تبقى لعرض ما سُجّل بها فقط)
   const live = () => syms.some(s => s.master_id) ? syms.filter(s => s.master_id) : syms;
@@ -114,8 +116,10 @@ export async function render(el, { id, query }) {
   const spw = () => G.sessions_per_week || 1;
   // آخر لقاء في الدورة (آخر أسبوع، آخر يوم): تلاوة فقط بدون بطاقة
   const noCard = (w, d) => w === (G.total_weeks || 0) && d === spw();
-  const sessionKeys = (w = 0) => { const k = []; for (let d = 1; d <= spw(); d++) { k.push({ kind: 'lqa', d }); if (!noCard(w, d)) k.push({ kind: 'btq', d }); } return k; };
-  const val = (w, kind, d, sid) => { const m = markMap.get(`${sid}|${w}|${d}|${kind}`); return m ? symById.get(m.symbol_id) || null : null; };
+  // إجازة رسمية: لا خانات لهذا اللقاء، فلا يدخل في التقارير ولا الغياب ولا التميز، وما سُجّل فيه قبلها محفوظ ومخفي (تحديث 054)
+  const hol = (w, d) => isHoliday(G, w, d);
+  const sessionKeys = (w = 0) => { const k = []; for (let d = 1; d <= spw(); d++) { if (hol(w, d)) continue; k.push({ kind: 'lqa', d }); if (!noCard(w, d)) k.push({ kind: 'btq', d }); } return k; };
+  const val = (w, kind, d, sid) => { if (hol(w, d)) return null; const m = markMap.get(`${sid}|${w}|${d}|${kind}`); return m ? symById.get(m.symbol_id) || null : null; };
   const isAbs = s => s?.meaning === 'absence';
   const isInc = s => s?.meaning === 'incomplete';
   const followup = (w, d, sid) => isAbs(val(w, 'lqa', d, sid)); // غياب التلاوة = غياب تابع في البطاقة
@@ -124,10 +128,10 @@ export async function render(el, { id, query }) {
   const isVase = (w, d, sid) => cardAbsBefore(w, d, sid) >= vaseN;
   const actVal = (w, sid, aid) => { let best = -1, v = false; for (const a of actMap.get(sid + '|' + aid) || []) if (a.week_no <= w && a.week_no > best) { best = a.week_no; v = a.is_on; } return v; };
   // أول لقاء تحضره الطالبة مع المعلمة (أول لقاء تلاوة غير مسجّل كغياب) لا يكون له رمز
-  const firstMeeting = sid => { for (let w = 1; w <= (G.total_weeks || 1); w++) for (let d = 1; d <= spw(); d++) if (!isAbs(val(w, 'lqa', d, sid))) return { w, d }; return null; };
+  const firstMeeting = sid => { for (let w = 1; w <= (G.total_weeks || 1); w++) for (let d = 1; d <= spw(); d++) if (!hol(w, d) && !isAbs(val(w, 'lqa', d, sid))) return { w, d }; return null; };
   // الخانة المتروكة من تقرير قديم لها رمز ينتظر التعبئة، فلا تُعامل كأول لقاء بلا رمز
   const isFirst = (w, d, sid) => { if (pendMap.has(`${sid}|${w}|${d}|lqa`)) return false; const f = firstMeeting(sid); return !!f && f.w === w && f.d === d; };
-  const allTop = (w, sid) => sessionKeys(w).every(s => {
+  const allTop = (w, sid) => sessionKeys(w).length > 0 && sessionKeys(w).every(s => {
     if (s.kind === 'lqa' && isFirst(w, s.d, sid) && !val(w, 'lqa', s.d, sid)) return true; // أول لقاء بلا رمز لا يُسقط التميز
     const top = (s.kind === 'lqa' ? T() : B()).find(x => x.is_basic !== false); if (!top) return false; // أعلى رمز = أول رمز أساسي
     if (s.kind === 'btq' && followup(w, s.d, sid)) return false;
@@ -136,7 +140,9 @@ export async function render(el, { id, query }) {
   // إنجاز التحدي في الأسبوع (في يوم التحدي المحدد)
   const chlDone = (w, sid) => { for (let d = 1; d <= 7; d++) if (markMap.has(`${sid}|${w}|${d}|chl`)) return true; return false; };
   // التميز: أعلى رمز في كل اللقاءات، وفي أسابيع التحدي يلزم معه إنجاز التحدي (من لا تنجزه يسقط عنها التميز حتى لو أنجزت المطلوب)
-  const isExcellent = (w, sid) => allTop(w, sid) && (!chlOn(w) || chlDone(w, sid));
+  const isExcellent = (w, sid) => allTop(w, sid) && (!chlOn(w) || hol(w, G.challenge_day) || chlDone(w, sid));
+  // متميزة في عدة أسابيع: كل أسبوع فيه لقاءات (أسبوع الإجازة الكامل لا يُحسب عليها)
+  const excellentAll = (weeks, sid) => { const l = weeks.filter(w => sessionKeys(w).length); return l.length > 0 && l.every(w => isExcellent(w, sid)); };
 
   async function setAct(sid, aid, w, on) {
     const data = { group_id: id, sup_student_id: sid, activity_id: aid, week_no: w, is_on: on };
@@ -173,7 +179,8 @@ export async function render(el, { id, query }) {
         <div class="actions"><button class="btn secondary" id="daily">📄 التقرير اليومي</button><button class="btn secondary" id="incomplete">⏸️ الناقص اليوم</button>
         <a class="btn ghost" href="${back}">${label}</a></div></div>
       <div class="sg-bar"><div class="sg-weeks"><span class="muted">الأسبوع</span>${Array.from({ length: W }, (_, i) => `<button class="sg-chip ${i + 1 === nav.week ? 'active' : ''}" data-week="${i + 1}">${i + 1}</button>`).join('')}</div>
-        <div class="sg-days">${Array.from({ length: spw() }, (_, i) => `<button class="sg-day ${i + 1 === nav.day ? 'active' : ''}" data-day="${i + 1}">اليوم ${ordName(i + 1)}</button>`).join('')}</div></div>
+        <div class="sg-days">${Array.from({ length: spw() }, (_, i) => `<button class="sg-day ${i + 1 === nav.day ? 'active' : ''}" data-day="${i + 1}">اليوم ${ordName(i + 1)}${hol(nav.week, i + 1) ? ' ' + HOLIDAY : ''}</button>`).join('')}</div>
+        ${ro ? '' : `<button class="btn sm secondary" id="holiday">${HOLIDAY} إجازة رسمية</button>`}</div>
       <div class="tabs" id="sg-tabs">${TABS.map(([k, l]) => `<button data-tab="${k}" class="${k === nav.tab ? 'active' : ''}">${l}</button>`).join('')}</div>
       <div id="sg-miss"></div><div id="sg-pane"></div>`;
     drawMissing(); drawPane();
@@ -201,7 +208,7 @@ export async function render(el, { id, query }) {
     const curM = { lqa: markMap.get(`${sid}|${w}|${d}|lqa`) };
     const btns = (list, kind) => list.map(x => `<button class="sg-btn ${cur[kind]?.id === x.id ? 'sel' : ''} ${x.is_basic === false ? 'nb' : ''}" data-sym="${x.id}" data-kind="${kind}" ${ro ? 'disabled' : ''}>${esc(x.emoji)} ${esc(x.label)}${kind === 'lqa' && cur.lqa?.id === x.id && curM.lqa?.source === 'teacher' ? ' 👩‍🏫' : ''}</button>`).join('');
     const ps = psOf(sid), dup = ps.length > 1;
-    const first = isFirst(w, d, sid);
+    const first = isFirst(w, d, sid), off = hol(w, d) ? `<span class="sg-btn ghost">${HOLIDAY} إجازة رسمية</span>` : '';
     // في أول لقاء: تظهر رموز الغياب فقط (ولو سُجّل رمز آخر يظهر أيضًا)
     const lqaList = first ? T().filter(x => isAbs(x) || cur.lqa?.id === x.id) : T();
     const pendNote = k => { const p = pendMap.get(`${sid}|${w}|${d}|${k}`); return p && !markMap.has(`${sid}|${w}|${d}|${k}`) ? `<span class="badge warn">⏳ لم تُعبّأ — رمزها في التقرير ${esc(p.t)}</span>` : ''; };
@@ -213,12 +220,12 @@ export async function render(el, { id, query }) {
       <div class="sg-row-top"><span class="sg-name"><span class="sg-idx">${idx}</span>${esc(s.full_name)}${s.seat_flag ? ' 🪑' : ''}${outAt.has(s.student_id) ? ` <span class="badge err">انسحبت ${pointText(outAt.get(s.student_id))}</span>` : ''}${isVase(w, d, sid) ? ' <span class="badge warn sg-vase" title="غيابات البطاقة السابقة: ${cardAbsBefore(w, d, sid)} (الحد في هذه الدورة ${vaseN}). إذا لم تنجز بطاقة هذا اللقاء لا تدخل في التقرير اليومي">🏺 مزهرية</span>' : ''}${prevReachedHtml(prevR.get(s.student_id))}${dup ? ` <span class="badge warn" title="${esc(ps.map(periodLabel).join(' + '))}">⚠ في أكثر من فترة</span>` : ''}${s.student_id ? '' : ' <span class="badge grey">غير مربوطة بسجل الدورة</span>'}${(bl => bl ? ` <span class="badge err" title="تُفتح بعد الضغط على «تعويض» في ذلك اللقاء">🚫 موقوفة عن التصحيح — بطاقة الأسبوع ${bl.week_no} اللقاء ${bl.day_no}</span>` : '')(blockOf(sid))}</span>
         <span class="sg-acts">${A().map(a => `<button class="sg-btn act ${actVal(w, sid, a.id) ? 'sel' : ''}" data-act="${a.id}" title="${esc(a.label)}" ${ro ? 'disabled' : ''}>${esc(a.emoji)}</button>`).join('')}${ro || !s.student_id || !G.course_id || out.has(s.student_id) ? '' : `<button class="sg-btn" data-leave="1" title="تنحسب منسحبة من الأسبوع ${w}، اليوم ${d}، وما قبله يبقى">🚪 منسحبة</button>`}</span></div>
       ${tInfo ? `<div class="sg-tline">${tInfo}</div>` : ''}
-      <div class="sg-opts"><span class="sg-k">تلاوة</span>${first ? '<span class="sg-btn ghost">🆕 أول لقاء مع المعلمة — بدون رمز</span>' : ''}${btns(lqaList, 'lqa')}${pendNote('lqa')}</div>
-      <div class="sg-opts"><span class="sg-k">بطاقة</span>${noCard(w, d) ? '<span class="sg-btn ghost">🏁 آخر لقاء في الدورة — تلاوة فقط، بدون بطاقة</span>' + chlBtn(sid, w, d) : followup(w, d, sid) ? '<span class="sg-btn ghost">▫️ غياب تابع</span>' : btns(B(), 'btq') + pendNote('btq') + chlBtn(sid, w, d) + compBtn(sid, w, d)}</div></div>`;
+      <div class="sg-opts"><span class="sg-k">تلاوة</span>${off || `${first ? '<span class="sg-btn ghost">🆕 أول لقاء مع المعلمة — بدون رمز</span>' : ''}${btns(lqaList, 'lqa')}${pendNote('lqa')}`}</div>
+      <div class="sg-opts"><span class="sg-k">بطاقة</span>${off || (noCard(w, d) ? '<span class="sg-btn ghost">🏁 آخر لقاء في الدورة — تلاوة فقط، بدون بطاقة</span>' + chlBtn(sid, w, d) : followup(w, d, sid) ? '<span class="sg-btn ghost">▫️ غياب تابع</span>' : btns(B(), 'btq') + pendNote('btq') + chlBtn(sid, w, d) + compBtn(sid, w, d))}</div></div>`;
   }
   // بطاقة غير منجزة (غياب أو ناقص) تُوقف الطالبة عن التصحيح عند المعلمة حتى تُعوَّض
   const cardMissed = m => { const y = m && symById.get(m.symbol_id); return !!y && m.kind === 'btq' && (y.meaning === 'absence' || y.meaning === 'incomplete'); };
-  const blockOf = sid => marks.filter(m => m.sup_student_id === sid && cardMissed(m) && !m.compensated_at).sort((a, b) => a.week_no - b.week_no || a.day_no - b.day_no)[0] || null;
+  const blockOf = sid => marks.filter(m => m.sup_student_id === sid && cardMissed(m) && !m.compensated_at && !hol(m.week_no, m.day_no)).sort((a, b) => a.week_no - b.week_no || a.day_no - b.day_no)[0] || null;
   function compBtn(sid, w, d) {
     const m = markMap.get(`${sid}|${w}|${d}|btq`); if (!cardMissed(m)) return '';
     return m.compensated_at ? `<button class="sg-btn sel sg-comp" data-comp="1" ${ro ? 'disabled' : ''} title="إلغاء التعويض">✅ عوّضت البطاقة</button>`
@@ -269,31 +276,38 @@ export async function render(el, { id, query }) {
       ids = rosterAt(nav.week, nav.day).map(s => s.id);
       if (!ids.length) { P.innerHTML = head + emptyState('لا توجد طالبات بعد — اختاريهن من تبويب ⚙️ الإعداد', 'users'); return; }
     }
-    P.innerHTML = head + `<div class="sg-list">${ids.map((sid, i) => rowHtml(sid, i + 1)).join('')}</div>`;
+    P.innerHTML = head + (hol(nav.week, nav.day) ? `<div class="alert" id="sg-off">${HOLIDAY} هذا اللقاء وبطاقته إجازة رسمية لكل الطالبات. لا يدخل في التقارير ولا الغياب ولا التميز.</div>` : '') + `<div class="sg-list">${ids.map((sid, i) => rowHtml(sid, i + 1)).join('')}</div>`;
   }
 
   // ------------------------------------------------ التقرير الأسبوعي
   function drawWeekly() {
-    const w = nav.week, wName = ordName(w), keys = sessionKeys(w), R = rosterWeek(w), S = rs();
+    // الأسبوع المختار، أو عدة أسابيع في تقرير واحد (دمج التقارير، تحديث 054)
+    const W = merge || [nav.week], w = W[W.length - 1], wName = W.map(ordName).join(' والأسبوع '), R = rosterWeek(w), S = rs();
+    const offs = W.flatMap(x => Array.from({ length: spw() }, (_, i) => i + 1).filter(d => hol(x, d)).map(d => `${W.length > 1 ? `الأسبوع ${ordName(x)}، ` : ''}اليوم ${ordName(d)}`));
+    const top = (G.total_weeks || 1) < 2 ? '' : `<div class="sg-weeks" id="sg-merge" style="margin-bottom:.7rem">${merge ? `<b>🔗 الأسابيع المدموجة:</b>${Array.from({ length: G.total_weeks }, (_, i) => `<button class="sg-chip ${merge.includes(i + 1) ? 'active' : ''}" data-mw="${i + 1}" aria-pressed="${merge.includes(i + 1)}">${i + 1}</button>`).join('')}<button class="btn sm ghost" data-merge="off">إلغاء الدمج</button>${merge.length < 2 ? '<span class="muted">اختاري أسبوعًا آخر</span>' : ''}` : '<button class="btn sm secondary" data-merge="on">🔗 دمج تقرير أسبوعين</button>'}</div>`
+      , offNote = offs.length ? `<div class="alert">${HOLIDAY} إجازة رسمية: ${offs.join(' · ')}. لا تظهر في التقرير ولا تؤثر على التميز.</div>` : '';
+    if (!W.some(x => sessionKeys(x).length)) { pane().innerHTML = top + offNote + emptyState('كل لقاءات هذا الأسبوع إجازة رسمية، فليس له تقرير', 'calendar'); return; }
     const num = n => S.ar_digits ? toAr(n) : String(n);
-    const base = { 'الأسبوع': wName, 'رقم الأسبوع': num(w), 'اسم التميز': G.excellence_label, 'رمز التميز': G.excellence_emoji, 'المجموعة': G.name, 'الدورة': courseName };
+    const base = { 'الأسبوع': wName, 'رقم الأسبوع': W.map(num).join(' و'), 'اسم التميز': G.excellence_label, 'رمز التميز': G.excellence_emoji, 'المجموعة': G.name, 'الدورة': courseName };
     const exc = [];
     const rowsT = R.map((s, i) => {
       const slots = [];
-      for (const k of keys) {
+      for (const w of W) {
+      for (const k of sessionKeys(w)) {
         if (k.kind === 'lqa' && isFirst(w, k.d, s.id) && !val(w, 'lqa', k.d, s.id)) { if (S.first_meeting) slots.push(S.first_meeting); continue; } // أول لقاء بلا رمز
         if (k.kind === 'btq' && followup(w, k.d, s.id)) { slots.push(S.followup); continue; }
         const v = val(w, k.kind, k.d, s.id); slots.push(v && v.is_basic !== false ? v.emoji : S.empty_slot);
       }
       if (chlOn(w) && C().is_basic !== false && chlDone(w, s.id)) slots.push(C().emoji);
-      if (isExcellent(w, s.id)) { slots.push(G.excellence_emoji); exc.push(s.full_name); }
+      }
+      if (excellentAll(W, s.id)) { slots.push(G.excellence_emoji); exc.push(s.full_name); }
       return fill(S.row, { ...base, 'الرقم': num(i + 1), 'الاسم': s.full_name, 'الرموز': slots.join(' ') });
     });
     const general = [fill(S.title, base), '', ...rowsT].join('\n') + '\n';
     const excT = fill(S.exc_title, base) + '\n\n' + (exc.length ? exc.map((n, i) => `${num(i + 1)}. ${n}`).join('\n') : S.exc_empty) + '\n';
     const symT = fill(S.legend_title, base) + '\n\n' + [...T(), ...B()].filter(s => s.is_basic !== false).map(s => `${s.emoji} : ${s.label}`).join('\n') + `\n${S.followup} : ${S.followup_label}`
-      + (S.first_meeting ? `\n${S.first_meeting} : أول لقاء مع المعلمة` : '') + (chlOn(w) && C().is_basic !== false ? `\n${C().emoji} : ${C().label}` : '') + `\n${G.excellence_emoji} : ${G.excellence_label}`;
-    const namesOf = a => R.filter(s => actVal(w, s.id, a.id)).map(s => s.full_name);
+      + (S.first_meeting ? `\n${S.first_meeting} : أول لقاء مع المعلمة` : '') + (W.some(x => chlOn(x)) && C().is_basic !== false ? `\n${C().emoji} : ${C().label}` : '') + `\n${G.excellence_emoji} : ${G.excellence_label}`;
+    const namesOf = a => R.filter(s => W.some(x => actVal(x, s.id, a.id))).map(s => s.full_name);
     const list = (names, empty) => names.length ? names.map((n, i) => `${num(i + 1)}. ${n}`).join('\n') : empty;
     // التقارير الإضافية (من صفحة إعدادات التقرير): كل تقرير مربوط برمز فعالية
     const extra = (S.extra || []).filter(x => x && x.activity);
@@ -307,8 +321,8 @@ export async function render(el, { id, query }) {
     }).join('');
     // قوائم الفعاليات الأخرى: الأسماء فقط بدون عنوان
     const actBoxes = A().filter(a => a.is_basic !== false && !linked.has(a.id)).map(a => outBox(`${a.emoji} ${a.label}`, list(namesOf(a), S.act_empty), 90)).join('');
-    pane().innerHTML = `<div class="muted" style="margin-bottom:.6rem">تقرير الأسبوع ${wName} — يتحدّث تلقائيًا حسب الأسبوع المختار. العناوين والإيموجي والتقارير الإضافية تُعدَّل من «الإعدادات ← دورات جديدة» (للمديرة والمشرفة العامة) وتُطبَّق على كل مجموعات الدورة. (القائمة 2 وملاحظات المعلمة لا تدخل في التقرير.)</div>
-      ${outBox('📋 التقرير الأسبوعي', general, 200)}${outBox('المتميزات', excT, 110)}${outBox('رموز الدورة', symT, 150)}${extraBoxes}${actBoxes}`;
+    pane().innerHTML = top + offNote + `<div class="muted" style="margin-bottom:.6rem">تقرير الأسبوع ${wName} — ${W.length > 1 ? 'رموز الأسابيع بالترتيب في سطر واحد، ورمز التميز لمن تميزت فيها كلها.' : 'يتحدّث تلقائيًا حسب الأسبوع المختار.'} العناوين والإيموجي والتقارير الإضافية تُعدَّل من «الإعدادات ← دورات جديدة» (للمديرة والمشرفة العامة) وتُطبَّق على كل مجموعات الدورة. (القائمة 2 وملاحظات المعلمة لا تدخل في التقرير.)</div>
+      ${outBox(W.length > 1 ? '📋 التقرير المدمج' : '📋 التقرير الأسبوعي', general, 200)}${outBox('المتميزات', excT, 110)}${outBox('رموز الدورة', symT, 150)}${extraBoxes}${actBoxes}`;
   }
 
   // ------------------------------------------------ الغيابات
@@ -346,7 +360,7 @@ export async function render(el, { id, query }) {
   // ------------------------------------------------ نهاية الدورة
   function drawFinal() {
     const TW = G.total_weeks || nav.week, R = roster();
-    const full = R.filter(s => { for (let w = 1; w <= TW; w++) if (!isExcellent(w, s.id)) return false; return true; });
+    const all = Array.from({ length: TW }, (_, i) => i + 1), full = R.filter(s => excellentAll(all, s.id));
     const tot = R.map(s => { let t = 0; for (let w = 1; w <= TW; w++) sessionKeys(w).forEach(k => { if (k.kind === 'lqa') { if (isAbs(val(w, 'lqa', k.d, s.id))) t++; } else if (!followup(w, k.d, s.id) && isAbs(val(w, 'btq', k.d, s.id))) t++; }); return { s, t }; })
       .filter(x => x.t >= 2).sort((a, b) => b.t - a.t);
     pane().innerHTML = (nav.week < TW ? `<div class="alert warn">الدورة لم تنتهِ بعد (الأسبوع المختار ${nav.week} من ${TW}). التقرير يحسب كل أسابيع الدورة.</div>` : '')
@@ -372,7 +386,9 @@ export async function render(el, { id, query }) {
   }
   // القوالب المحفوظة قبل 043 كتبت {الكلي} في سطر الشعلات، والمقصود فيه عدد الشعلات
   const flameTpl = t => { t = String(t ?? ''); return t.includes('{الشعلات}') ? t : t.split('\n').map(l => /شعلات/.test(l.replace(/[\u0640\u064B-\u0652]/g, '')) ? l.replaceAll('{الكلي}', '{الشعلات}') : l).join('\n'); };
+  const offToday = () => hol(nav.week, nav.day) && !toast(`${HOLIDAY} هذا اليوم إجازة رسمية، فليس له تقرير يومي ولا ناقص`, 'info');
   function openDaily() {
+    if (offToday()) return;
     const m = modal({ title: `📄 التقرير اليومي — الأسبوع ${ordName(nav.week)}، اليوم ${ordName(nav.day)}`, wide: true,
       body: `<div class="field"><label>قالب التقرير</label><div class="muted" style="font-size:.85rem;margin-bottom:.3rem">اكتبي القالب بحريتك، واستخدمي هذه الرموز مكان الأرقام:<br>{الشعلات} حضرن التلاوة وأنجزن البطاقة — {الغائبات} حضرن التلاوة وغبن عن البطاقة — {الناقص} إنجاز غير مكتمل — {الكلي} كل من حضرن التلاوة — {النسبة} الشعلات ÷ الكلي</div>
         <textarea id="tpl" style="min-height:170px" ${ro ? 'disabled' : ''}>${esc(flameTpl(G.daily_template))}</textarea></div>
@@ -390,6 +406,7 @@ export async function render(el, { id, query }) {
     m.el.addEventListener('click', e => { const b = e.target.closest('[data-copy]'); if (b) copyText(b.closest('.sg-out').querySelector('textarea').value); });
   }
   function openIncomplete() {
+    if (offToday()) return;
     const w = nav.week, d = nav.day, lines = [];
     rosterAt(w, d).forEach(s => {
       const te = !val(w, 'lqa', d, s.id) && !isFirst(w, d, s.id), be = !noCard(w, d) && !followup(w, d, s.id) && !val(w, 'btq', d, s.id);
@@ -400,6 +417,25 @@ export async function render(el, { id, query }) {
     });
     const m = modal({ title: '⏸️ الناقص اليوم', wide: true, body: outBox('الناقص', `*الناقص اليوم*\n> الأسبوع ${ordName(w)} — اليوم ${ordName(d)}\n\n` + (lines.length ? lines.join('\n') : 'لا يوجد أي ناقص اليوم ✅'), 240), foot: null });
     m.el.addEventListener('click', e => { const b = e.target.closest('[data-copy]'); if (b) copyText(b.closest('.sg-out').querySelector('textarea').value); });
+  }
+
+  // ------------------------------------------------ الإجازة الرسمية (تحديث 054)
+  function openHolidays() {
+    const TW = G.total_weeks || 1, days = Array.from({ length: spw() }, (_, i) => i + 1);
+    const m = modal({ title: `${HOLIDAY} إجازة رسمية`, body: `<p>حددي اللقاء الذي كان إجازة. تتعبأ خانة التلاوة وبطاقتها «${HOLIDAY} إجازة رسمية» لكل طالبات المجموعة، ولا تظهر في التقرير ولا تؤثر على التميز أو الغياب.</p>
+      <div class="table-wrap"><table><thead><tr><th>الأسبوع</th>${days.map(d => `<th>اللقاء ${ordName(d)} وبطاقته</th>`).join('')}</tr></thead><tbody>
+      ${Array.from({ length: TW }, (_, i) => i + 1).map(w => `<tr><td>${ordName(w)}</td>${days.map(d => `<td><label class="check"><input type="checkbox" data-hol="${w}|${d}" ${hol(w, d) ? 'checked' : ''}> إجازة</label></td>`).join('')}</tr>`).join('')}</tbody></table></div>`,
+      foot: `<button class="btn" id="hol-go">${icon('check')} حفظ</button><button class="btn ghost" data-close>إلغاء</button>` });
+    m.el.querySelector('#hol-go').addEventListener('click', async ev => {
+      const next = [...m.el.querySelectorAll('[data-hol]:checked')].map(x => { const [w, d] = x.dataset.hol.split('|').map(Number); return { w, d }; });
+      const used = marks.filter(x => next.some(h => h.w === x.week_no && h.d === x.day_no) && !hol(x.week_no, x.day_no)).length;
+      if (used && !(await confirmDialog(`في لقاءات الإجازة ${used} رمز مسجّل. لن تُحسب ولن تظهر ما دامت إجازة، وترجع كما هي إذا ألغيتِ الإجازة. متابعة؟`, { confirmText: 'نعم، إجازة' }))) return;
+      ev.target.disabled = true;
+      try {
+        const row = (await run(sb.from('sup_groups').update({ holidays: next }).eq('id', id).select()))[0]; if (!row) throw new Error('ليست لديك صلاحية على هذه المجموعة');
+        G.holidays = row.holidays; resetMissing(); m.close(); draw(); toast(next.length ? 'تم حفظ الإجازة الرسمية' : 'لا توجد إجازات في هذه المجموعة');
+      } catch (e) { ev.target.disabled = false; toastError(/holidays/.test(`${e.message} ${e.raw?.message || ''}`) ? new Error('لتفعيل الإجازة الرسمية نفّذي ملف 054_holidays.sql في Supabase.') : e); }
+    });
   }
 
   // ------------------------------------------------ الإعداد
@@ -521,7 +557,7 @@ export async function render(el, { id, query }) {
     const t = e.target;
     const b = t.closest('button, [data-copy]'); if (!b || b.disabled) return;
     try {
-      if (b.dataset.week) { nav.week = +b.dataset.week; saveNav(); return draw(); }
+      if (b.dataset.week) { nav.week = +b.dataset.week; merge = null; saveNav(); return draw(); }
       if (b.dataset.day) { nav.day = +b.dataset.day; saveNav(); return draw(); }
       if (b.dataset.tab) { nav.tab = b.dataset.tab; saveNav(); root.querySelectorAll('#sg-tabs [data-tab]').forEach(x => x.classList.toggle('active', x === b)); return drawPane(); }
       if (b.dataset.view) { nav.view = b.dataset.view; saveNav(); return drawTrack(); }
@@ -532,6 +568,9 @@ export async function render(el, { id, query }) {
         await run(sb.from('sup_groups').update({ icon: v }).eq('id', id)); G.icon = v; b.innerHTML = avatarHtml(v || '🌸', G.name, 40); toast('تم حفظ أيقونة المجموعة');
       } });
       if (b.dataset.go) { nav.day = +b.dataset.gd; nav.tab = 'track'; nav.view = 'card'; saveNav(); draw(); return showRow(b.dataset.go); }
+      if (b.dataset.merge) { merge = b.dataset.merge === 'on' ? (nav.week > 1 ? [nav.week - 1, nav.week] : [1, 2]) : null; return drawWeekly(); }
+      if (b.dataset.mw) { const n = +b.dataset.mw, l = merge.includes(n) ? merge.filter(x => x !== n) : [...merge, n].sort((a, c) => a - c); if (l.length) merge = l; return drawWeekly(); }
+      if (b.id === 'holiday') return openHolidays();
       if (b.id === 'daily') return openDaily();
       if (b.id === 'incomplete') return openIncomplete();
       if (b.hasAttribute('data-copy')) return copyText(b.closest('.sg-out').querySelector('textarea').value);

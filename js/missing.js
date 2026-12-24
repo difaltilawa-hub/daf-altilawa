@@ -7,6 +7,7 @@ import { sb, run, rpc, fetchAll, getCourses, isAdmin, isSupervisor, isStaff, myG
 import { esc, arCompare } from './ui.js';
 import { studentsText, countText } from './bycourse.js';
 import { withdrawnMap } from './withdrawn.js';
+import { isHoliday } from './holidays.js';
 
 const KIND = { lqa: 'تلاوة', btq: 'بطاقة', chl: 'تحدي' };
 export const cellText = c => `${KIND[c.k]} ${c.d}${c.t ? ` (${c.t})` : ''}`;
@@ -29,11 +30,12 @@ export function groupMissing(G, students, { done, has, absent, skip }) {
   const pend = new Map((G.import_layout?.pending || []).filter(p => ids.has(p.s)).map(p => [`${p.s}|${p.w}|${p.d}|${p.k}`, p]));
   for (const s of students) {
     let first = null;
-    for (let w = 1; w <= total && !first; w++) for (let d = 1; d <= spw; d++) if (!absent(`${s.id}|${w}|${d}|lqa`)) { first = `${w}|${d}`; break; }
+    for (let w = 1; w <= total && !first; w++) for (let d = 1; d <= spw; d++) if (!isHoliday(G, w, d) && !absent(`${s.id}|${w}|${d}|lqa`)) { first = `${w}|${d}`; break; }
     for (let w = 1; w <= total; w++) {
       if (skip.has(`${G.id}|${w}`) || skip.has(`${G.id}|${w}|${s.id}`)) continue;
       const cells = []; let slots = 0;
       for (let d = 1; d <= spw; d++) for (const k of ['lqa', 'btq', 'chl']) {
+        if (isHoliday(G, w, d)) continue; // إجازة رسمية (تحديث 054)
         const key = `${s.id}|${w}|${d}|${k}`, p = pend.get(key);
         if (k === 'chl' ? !p : k === 'btq' && w === total && d === spw) continue; // التحدي اختياري، وآخر لقاء بدون بطاقة
         if (k === 'btq' && absent(`${s.id}|${w}|${d}|lqa`)) continue; // غياب تابع

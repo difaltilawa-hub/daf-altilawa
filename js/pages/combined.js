@@ -5,6 +5,7 @@ import { icon } from '../icons.js';
 import { normalizeName, plainName } from '../normalize.js';
 import { exportXlsx } from '../xlsx.js';
 import { optionChip } from './teacher.js';
+import { isHoliday } from '../holidays.js';
 import { isWithdrawn, withdrawnHtml, activePeriodCounts } from '../withdrawn.js';
 
 const MEET = [['m1', 'اللقاء الأول'], ['m2', 'اللقاء الثاني']];
@@ -107,7 +108,7 @@ export async function render(el, { id, query = {} }) {
     fetchAll(() => sb.from('period_students').select('id, student_id, period_id').in('period_id', pids).order('id')),
     fetchAll(() => sb.from('teacher_week_evals').select('*').eq('course_id', cp.course_id).order('id')),
     // تحديث 033: غياب التلاوة المسجّل عند المشرفة، ورموز الغياب المربوطة بخيارات الخانة الأولى
-    fetchAll(() => sb.from('sup_marks').select('id, week_no, day_no, source, sup_symbols!inner(emoji, label, meaning), sup_students!inner(student_id, sup_groups!inner(course_id))')
+    fetchAll(() => sb.from('sup_marks').select('id, week_no, day_no, source, sup_symbols!inner(emoji, label, meaning), sup_students!inner(student_id, sup_groups!inner(*))')
       .eq('kind', 'lqa').lte('day_no', 2).eq('sup_symbols.meaning', 'absence').eq('sup_students.sup_groups.course_id', cp.course_id).order('id')).catch(e => { console.warn('sup absences', e); return []; }),
     run(sb.from('sup_symbols').select('linked_option_id').eq('kind', 'tilawa').eq('meaning', 'absence').not('linked_option_id', 'is', null)).catch(() => []),
   ]) : [[], [], [], []];
@@ -120,7 +121,7 @@ export async function render(el, { id, query = {} }) {
   // خيارات الغياب في الخانة الأولى: المربوطة برمز غياب، أو التي في اسمها غياب
   const absIds = new Set([...absSym.map(x => x.linked_option_id), ...allOpts.filter(o => o.field_no === 1 && /غياب|غائب|غايب/.test(o.label)).map(o => o.id)]);
   // ما وصل للمشرفة من تقييم المعلمة لا يُكرَّر: يظهر أصلًا في خيار المعلمة
-  const absOf = new Map(supAbs.filter(a => a.source !== 'teacher' && sids.has(a.sup_students.student_id)).map(a => [`${a.sup_students.student_id}|${a.week_no}|m${a.day_no}`, a.sup_symbols]));
+  const absOf = new Map(supAbs.filter(a => a.source !== 'teacher' && !isHoliday(a.sup_students.sup_groups, a.week_no, a.day_no) && sids.has(a.sup_students.student_id)).map(a => [`${a.sup_students.student_id}|${a.week_no}|m${a.day_no}`, a.sup_symbols]));
   const WEEKS = Math.max(1, course?.weeks_count || 5, ...evs.filter(w => psIds.has(w.period_student_id)).map(w => w.week_no));
   const teachers = [...new Map(periods.map(p => [p.teacher_id, { id: p.teacher_id, name: p.teachers?.full_name || '—' }])).values()].sort((a, b) => arCompare(a.name, b.name));
 
