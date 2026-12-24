@@ -1,5 +1,5 @@
 // صفحة مجموعة المشرفة: المتابعة اليومية بالرموز + التقارير (الأسبوعي، الغيابات، نهاية الدورة، اليومي، الناقص) + الإعداد
-import { sb, run, rpc, fetchAll, canEdit, isAdmin, isSupervisor, groupAccess, getFieldOptions, getSettingsFor, invalidate } from '../db.js';
+import { sb, run, rpc, fetchAll, canEdit, isAdmin, isSupervisor, groupAccess, getFieldOptions, getSettingsFor, getLevels, invalidate } from '../db.js';
 import { save } from '../savequeue.js';
 import { prevReachedMap, prevReachedHtml } from '../reached.js';
 import { getCourses } from '../db.js';
@@ -46,6 +46,7 @@ export async function render(el, { id, query }) {
   const saveNav = () => localStorage.setItem(LS, JSON.stringify(nav));
 
   let G, GS = {}, vaseN = 3, prevR = new Map(), courseName = '', syms = [], students = [], marks = [], acts = [], out = new Map(), outAt = new Map(), tps = [], pss = [], tevs = new Map(), fopts = [], fieldNames = ['القائمة 1', 'القائمة 2'];
+  let levelOf = new Map(); // student_id ← اسم مستواها في هذه الدورة (تحديث 060)
   let openSid = null, listIds = []; // الطالبة المفتوحة في المتابعة، وطالبات القائمة المعروضة (تحديث 059)
   let merge = null; // أسابيع التقرير المدمج [1, 2] (تحديث 054)
   let markMap, actMap, psBySt, stById, symById, course = null, skip = new Set(), pendMap = new Map(); // pendMap: خانات متروكة من تقرير قديم (تحديث 044)
@@ -71,6 +72,11 @@ export async function render(el, { id, query }) {
     invalidate('settings', 'course_setups');
     // بعد كم غياب بطاقة تصير الطالبة مزهرية: رقم الدورة، وإلا الافتراضي، وإلا 3 (تحديث 043)
     try { const st = await getSettingsFor(G.course_id); GS = st[RS_KEY] || {}; vaseN = +st['vase_after:' + G.course_id] || +st.vase_after || 3; } catch { GS = {}; vaseN = 3; }
+    levelOf = new Map(); // المستوى للعرض فقط: تعذّر تحميله لا يوقف المتابعة
+    if (G.course_id) try {
+      const [lv, en] = await Promise.all([getLevels(true), fetchAll(() => sb.from('enrollments').select('id, student_id, current_level_id').eq('course_id', G.course_id).order('id'))]);
+      const nm = new Map(lv.map(l => [l.id, l.name])); levelOf = new Map(en.map(e => [e.student_id, nm.get(e.current_level_id)]));
+    } catch (e) { console.warn('levels', e); }
     skip = await loadSkip().catch(() => new Set());
     await loadTeacher();
     build();
@@ -234,7 +240,7 @@ export async function render(el, { id, query }) {
   }
   function rowHtml(sid, idx) {
     const s = stById.get(sid), w = nav.week, d = nav.day, isOpen = sid === openSid;
-    const head = `<button class="sg-head" data-open="${sid}" aria-expanded="${isOpen}"><span class="sg-name"><span class="sg-idx">${idx}</span>${esc(s.full_name)}</span><span class="sg-caret" aria-hidden="true"></span></button>`;
+    const head = `<button class="sg-head" data-open="${sid}" aria-expanded="${isOpen}"><span class="sg-name"><span class="sg-idx">${idx}</span>${esc(s.full_name)}${levelOf.get(s.student_id) ? ` <span class="badge grey sg-level">${esc(levelOf.get(s.student_id))}</span>` : ''}</span><span class="sg-caret" aria-hidden="true"></span></button>`;
     if (!isOpen) return `<div class="sg-row shut" data-sid="${sid}">${head}</div>`;
     const cur = { lqa: val(w, 'lqa', d, sid), btq: val(w, 'btq', d, sid) };
     const curM = { lqa: markMap.get(`${sid}|${w}|${d}|lqa`) };
