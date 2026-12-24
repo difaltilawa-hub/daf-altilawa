@@ -2,6 +2,7 @@ import { juzChips, juzDoneModal } from '../juzpick.js';
 import { save, typing, pendingOps, saveInfo, ensureSaved, problemText, changesText } from '../savequeue.js';
 import { prevReachedMap, prevReachedHtml } from '../reached.js';
 import { sb, run, fetchAll, getCourses, getFieldOptions, getSettings, getCourseSetups, settingsWith, optionsForCourse, getLevels, levelsForCourse, currentCourseOf, canEdit, isAdmin, isStaff, isMyTeacherPage, invalidate } from '../db.js';
+import { setPageCourse } from '../theme.js';
 import { openLevelChange } from '../components.js';
 import { esc, options, emptyState, formModal, modal, toast, toastError, confirmDialog, arCompare, debounce, participationBadge } from '../ui.js';
 import { icon } from '../icons.js';
@@ -70,6 +71,7 @@ export async function render(el, { id, query }) {
   if (!teacher) { el.innerHTML = '<div class="alert err">المعلمة غير موجودة</div>'; return; }
   if (!courses.length) { el.innerHTML = `<div class="alert">لا توجد دورات بعد. <a href="#/courses">أنشئي دورة</a> أولًا.</div>`; return; }
   const course = courses.find(c => c.id === query.course) || await homeCourse(teacher, courses);
+  setPageCourse(course.id);
   // القوائم وأسماؤها حسب إعدادات الدورة (تحديث 034)
   const settings = settingsWith(settings0, setups, course.id), courseOpts = optionsForCourse(allOpts, setups, course.id);
   const f1 = settings.teacher_field1_name || 'القائمة 1', f2 = settings.teacher_field2_name || 'القائمة 2';

@@ -1,6 +1,7 @@
 // الصفحة الرئيسية (تحديث 029): الإعلانات ← «دفء التلاوة بالأرقام» ← بطاقات الدورات
 // نفس الصفحة للعامة ولطاقم العمل؛ طاقم العمل يرى كل الأرقام + ملخص الحضور.
 import { esc, pct, fmtDate, courseBadge } from './ui.js';
+import { themeAttr } from './theme.js';
 
 export const TOTAL_NUMS = [['t_students', 'إجمالي الطالبات'], ['t_courses', 'إجمالي الدورات'], ['t_meetings', 'لقاءات التلاوة', 'حضرتها الطالبات في كل الدورات'],
   ['t_juz', 'الأجزاء المنجزة'], ['t_certs', 'الشهادات الصادرة'], ['t_levels', 'طالبات كل مستوى', 'حسب آخر مستوى وصلت له الطالبة']];
@@ -37,7 +38,7 @@ export function homeHtml(d, { staff = false, openCourse = false } = {}) {
       <div class="course-list pc-list home-courses">${courses.map(c => {
         const inner = nums(c, COURSE_NUMS);
         const a = c.attendance; const rec = a ? (a.present || 0) + (a.excused || 0) + (a.unexcused || 0) : 0;
-        return `<details class="course-item pc-item" data-hcourse="${c.id}">
+        return `<details class="course-item pc-item" data-hcourse="${c.id}"${themeAttr(c.id)}>
           <summary>${c.image ? `<img class="pc-cover" src="${esc(c.image)}" alt="">` : `<div class="pc-cover pc-ph"><span>📖</span><small>${esc(c.name)}</small></div>`}<b class="pc-name">${esc(c.name)}</b></summary>
           <div class="course-body">
             <div class="pc-head">${courseBadge(c.status)} <small class="muted">${fmtDate(c.start_date)} — ${fmtDate(c.end_date)}</small>

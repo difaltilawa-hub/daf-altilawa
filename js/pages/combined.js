@@ -1,5 +1,6 @@
 // الصفحات المجمّعة (تحديث 031): طالبات عدة معلمات أو فترات في مكان واحد — للإدارة فقط، للاطلاع والتصنيف
 import { sb, run, rpc, fetchAll, getCourses, getFieldOptions, getSettings, getCourseSetups, settingsWith, optionsForCourse, getLevels, levelsForCourse, currentCourseOf, isAdmin, invalidate } from '../db.js';
+import { setPageCourse } from '../theme.js';
 import { esc, options, emptyState, formModal, toast, toastError, confirmDialog, arCompare, debounce } from '../ui.js';
 import { icon } from '../icons.js';
 import { normalizeName, plainName } from '../normalize.js';
@@ -90,6 +91,7 @@ export async function render(el, { id, query = {} }) {
   const cp = found[0];
   if (!cp) { el.innerHTML = '<div class="alert err">الصفحة المجمّعة غير موجودة. <a href="#/teachers">العودة للمعلمات</a></div>'; return; }
   const course = courses.find(c => c.id === cp.course_id);
+  setPageCourse(cp.course_id);
   const settings = settingsWith(settings0, setups, cp.course_id), courseOpts = optionsForCourse(allOpts, setups, cp.course_id); // خيارات الدورة (تحديث 034)
   const f1 = settings.teacher_field1_name || 'القائمة 1', f2 = settings.teacher_field2_name || 'القائمة 2';
   const optOf = new Map(allOpts.map(o => [o.id, o]));

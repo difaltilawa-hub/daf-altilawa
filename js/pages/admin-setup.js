@@ -18,6 +18,7 @@ export async function render(el, { query }) {
 export async function adminPane(el, tabKey, query = {}) {
   if (!isAdmin()) { el.innerHTML = `<div class="alert err">هذا التبويب للمديرة والمشرفة العامة فقط.</div>`; return; }
   if (tabKey === 'courseSetup') return courseSetupPane(el, query);
+  if (tabKey === 'theme') return (await import('./theme-setup.js')).themePane(el, query);
   el.innerHTML = '<div id="as-pane"></div>';
   const P = () => el.querySelector('#as-pane');
   async function draw() {

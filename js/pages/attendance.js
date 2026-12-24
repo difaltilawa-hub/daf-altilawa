@@ -1,4 +1,5 @@
 import { sb, run, fetchAll, getCourses, currentCourseOf, canEdit } from '../db.js';
+import { setPageCourse } from '../theme.js';
 import { esc, options, emptyState, toastError, toast, debounce, arCompare, pct, confirmDialog } from '../ui.js';
 import { icon } from '../icons.js';
 import { normalizeName } from '../normalize.js';
@@ -14,6 +15,7 @@ export async function render(el, { query }) {
   if (!courses.length) { el.innerHTML = `<div class="alert">لا توجد دورات. <a href="#/courses">أنشئي دورة</a> أولًا.</div>`; return; }
   if (query.course === 'all') return renderAll(el, courses, query);
   const course = courses.find(c => c.id === query.course) || currentCourseOf(courses);
+  setPageCourse(course.id);
   const [reqs, enr, att] = await Promise.all([
     run(sb.from('course_requirements').select('*').eq('course_id', course.id).order('week_no').order('sort_order')),
     fetchAll(() => sb.from('v_enrollments').select('student_id, full_name, student_no, participation_status, withdrawn_on, current_level_name').eq('course_id', course.id)),

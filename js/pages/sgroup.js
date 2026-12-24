@@ -1,5 +1,6 @@
 // صفحة مجموعة المشرفة: المتابعة اليومية بالرموز + التقارير (الأسبوعي، الغيابات، نهاية الدورة، اليومي، الناقص) + الإعداد
 import { sb, run, rpc, fetchAll, canEdit, isAdmin, isSupervisor, groupAccess, getFieldOptions, getSettingsFor, getLevels, invalidate } from '../db.js';
+import { setPageCourse } from '../theme.js';
 import { save } from '../savequeue.js';
 import { prevReachedMap, prevReachedHtml } from '../reached.js';
 import { getCourses } from '../db.js';
@@ -62,6 +63,7 @@ export async function render(el, { id, query }) {
   async function load() {
     const rows = await run(sb.from('sup_groups').select('*').eq('id', id));
     G = rows[0]; if (!G) throw new Error('المجموعة غير موجودة أو ليست لديك صلاحية عليها.');
+    setPageCourse(G.course_id);
     const q = t => fetchAll(() => sb.from(t).select('*').eq('group_id', id).order('id'));
     [syms, students, marks, acts] = await Promise.all(['sup_symbols', 'sup_students', 'sup_marks', 'sup_activity_marks'].map(q));
     [out, outAt] = await Promise.all([withdrawnMap(G.course_id), withdrawnPoints(G.course_id)]); // المنسحبات من الدورة وتاريخ انسحابهن (تحديث 040)

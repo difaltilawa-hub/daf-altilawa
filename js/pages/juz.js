@@ -1,4 +1,5 @@
 import { sb, run, fetchAll, getCourses, currentCourseOf, canEdit, isAdmin } from '../db.js';
+import { setPageCourse } from '../theme.js';
 import { juzMulti, juzChips, checkedJuz, bindJuzMulti, uploadCertModal, openCertFile, juzShort, juzDate, juzDoneModal } from '../juzpick.js';
 import { esc, options, emptyState, toast, toastError, arCompare, debounce, today, fmtDate, badge, confirmDialog } from '../ui.js';
 import { icon } from '../icons.js';
@@ -11,6 +12,7 @@ export async function render(el, { query }) {
   const courses = await getCourses();
   if (!courses.length) { el.innerHTML = `<div class="alert">لا توجد دورات بعد.</div>`; return; }
   const course = courses.find(c => c.id === query.course) || currentCourseOf(courses);
+  setPageCourse(course.id);
   let enr, prog, tests, certs, files = new Map(), teachersById = new Map();
   const load = async () => {
     [enr, prog, tests, certs] = await Promise.all([

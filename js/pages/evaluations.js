@@ -1,4 +1,5 @@
 import { sb, run, fetchAll, getCourses, getLevels, levelsForCourse, currentCourseOf, canEdit } from '../db.js';
+import { setPageCourse } from '../theme.js';
 import { esc, options, emptyState, formModal, toast, arCompare, debounce, fmtDate, today } from '../ui.js';
 import { icon } from '../icons.js';
 import { normalizeName } from '../normalize.js';
@@ -14,6 +15,7 @@ export async function render(el, { query }) {
   const [courses, levels] = await Promise.all([getCourses(), getLevels(true)]);
   if (!courses.length) { el.innerHTML = `<div class="alert">لا توجد دورات بعد.</div>`; return; }
   const course = courses.find(c => c.id === query.course) || currentCourseOf(courses);
+  setPageCourse(course.id);
   const lname = id => levels.find(l => l.id === id)?.name || '—';
   let enr, evals;
   const load = async () => {

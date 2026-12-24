@@ -1,6 +1,7 @@
 // الملف الشخصي للطالبة — نفس الصفحة للإدارة وللطالبة (تحديث 028)
 // تبويب «الملف الشخصي»: ما تراه الطالبة نفسه (+ أزرار التعديل للإدارة)
 // تبويب «🔒 خاص بالإدارة»: الملاحظات، ملاحظات المعلمة، العلامات المخصصة، «منقطعة» — لا يظهر للطالبة أبدًا
+import { themeAttr } from '../theme.js';
 import { sb, run, getLevels, getTags, getNoteTypes, getCourses, getFieldOptions, getSettingsFor, tagsForCourse, canEdit, canOpen, isAdmin } from '../db.js';
 import { optionChip } from './teacher.js';
 import { esc, fmtDate, fmtDateTime, pct, participationBadge, courseBadge, emptyState, badge, toast, toastError } from '../ui.js';
@@ -135,7 +136,7 @@ export async function renderStudentProfile(el, token) {
 /** معاينة الإدارة: دورة واحدة كما تراها الطالبة (بيانات student_view_preview) */
 export function studentPreviewHtml(d, cid) {
   const p = d.profile, P = { st: p.student, levels: p.levels, enr: p.enrollments, juzP: p.juz_progress, juzT: p.juz_tests, certs: p.certificates, att: p.attendance, files: p.cert_files }, e = P.enr.find(x => x.course_id === cid);
-  return `<details class="course-item pc-item" open><summary onclick="return false">${coverHtml(e.image, e.course_name)}<b class="pc-name">${esc(e.course_name)}</b></summary><div class="course-body">${courseHtml(P, e, { ...d.course, f1: d.course.field_names?.f1, f2: d.course.field_names?.f2 }, false)}</div></details>`;
+  return `<details class="course-item pc-item" open${themeAttr(e.course_id)}><summary onclick="return false">${coverHtml(e.image, e.course_name)}<b class="pc-name">${esc(e.course_name)}</b></summary><div class="course-body">${courseHtml(P, e, { ...d.course, f1: d.course.field_names?.f1, f2: d.course.field_names?.f2 }, false)}</div></details>`;
 }
 
 // ------------------------------------------------ الصفحة المشتركة
@@ -178,7 +179,7 @@ function profileHtml(P, { staff }) {
       </div>
     </div>
     <div class="card"><div class="card-head"><h2>الدورات <small class="muted">(الأحدث أولًا — اضغطي على الدورة لعرض تفاصيلها)</small></h2></div>
-      <div class="course-list pc-list" id="courses">${enr.length ? enr.map(e => `<details class="course-item pc-item" data-course="${e.course_id}">
+      <div class="course-list pc-list" id="courses">${enr.length ? enr.map(e => `<details class="course-item pc-item" data-course="${e.course_id}"${themeAttr(e.course_id)}>
           <summary>${coverHtml(e.image, e.course_name)}<b class="pc-name">${esc(e.course_name)}</b></summary>
           <div class="course-body"><div class="loader"></div></div></details>`).join('') : emptyState('لم تُسجَّل في أي دورة بعد', 'calendar')}</div>
     </div>`;

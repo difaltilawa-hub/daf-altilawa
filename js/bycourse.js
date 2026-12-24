@@ -2,6 +2,7 @@
 import { esc, courseBadge, toast } from './ui.js';
 import { avatarHtml, iconPicker, scaleImage } from './imagepick.js';
 import { sb, run, canEdit } from './db.js';
+import { themeAttr } from './theme.js';
 
 /** العدد مع التمييز الصحيح: واحدة، اثنتان، 3–10 جمع، وما بعدها مفرد */
 export const countText = (n, one, two, few, many) => n === 0 ? `0 ${many}` : n === 1 ? one : n === 2 ? two : n <= 10 ? `${n} ${few}` : `${n} ${many}`;
@@ -88,7 +89,7 @@ export function coursesHtml(key, groups, { sub, body, mark = () => '' }) {
   const first = groups.find(g => g.course?.status === 'running') || groups[0];
   return groups.map(g => {
     const id = g.course?.id || 'none', k = `${key}:${id}`, open = opened.has(k) ? opened.get(k) : g === first;
-    return `<details class="card bc" data-bc="${id}" ${open ? 'open' : ''}><summary><span class="bc-no">${g.course ? g.course.course_no : '—'}</span>
+    return `<details class="card bc" data-bc="${id}" ${open ? 'open' : ''}${themeAttr(g.course?.id)}><summary><span class="bc-no">${g.course ? g.course.course_no : '—'}</span>
       ${g.course ? markHtml(g.course) : ''}<span class="bc-t"><b>${esc(g.course ? g.course.name : 'بدون دورة')} ${g.course ? courseBadge(g.course.status) : ''}${mark(g)}</b><small>${sub(g)}</small></span></summary>
       <div class="bc-in">${body(g)}</div></details>`;
   }).join('');

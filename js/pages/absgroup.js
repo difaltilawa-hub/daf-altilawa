@@ -1,6 +1,7 @@
 // تحديث 032: مجموعة «حصر متكررات الغياب» — سطران لكل طالبة (التلاوة والإنجاز)، والأسابيع مفصولة بـ |
 // لا يُسجَّل هنا شيء: الغيابات تُقرأ من مجموعات المشرفات وتقييم المعلمات في نفس الدورة.
 import { sb, run, rpc, groupAccess, getCourses, getSettingsFor } from '../db.js';
+import { setPageCourse } from '../theme.js';
 import { RS_KEY, rsMerge } from '../supreport.js';
 import { avatarHtml } from '../imagepick.js';
 import { esc, toast, toastError, arCompare, emptyState } from '../ui.js';
@@ -13,6 +14,7 @@ const NONE = '—', OK = '✔️';
 
 export async function render(root, G) {
   const { ro, back, label } = await groupAccess(G.id);
+  setPageCourse(G.course_id);
   const TW = G.total_weeks || 1, D = G.sessions_per_week || 1;
   let list = [], gone = [], since = new Map(), course = null, follow = '▫️', week = null, q = '';
 

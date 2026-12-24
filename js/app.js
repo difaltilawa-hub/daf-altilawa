@@ -4,6 +4,7 @@ import { esc, $, toast, loader, modal } from './ui.js';
 import { ROLES, ROLE_SHORT } from './constants.js';
 import { avatarHtml, iconPicker } from './imagepick.js';
 import { ensureSaved, resumePending } from './savequeue.js';
+import { loadThemes, applyTheme, pageStart, pageEnd, leavePages } from './theme.js';
 
 const routes = {
   '': () => import('./pages/dashboard.js'),
@@ -147,7 +148,7 @@ async function renderStudentArea() {
     <main class="content public-content" id="pub">${loader()}</main></div>`;
   try { (await import('./messages.js')).renderStudentPage($('#pub')); } catch (e) { $('#pub').innerHTML = `<div class="alert err">${esc(e.message)}</div>`; }
 }
-const showAnon = () => { const h = location.hash.replace(/^#\/?/, ''); return h.startsWith('login') ? renderLogin() : h.startsWith('student-area') ? renderStudentArea() : renderPublic(); };
+const showAnon = () => { leavePages(); const h = location.hash.replace(/^#\/?/, ''); return h.startsWith('login') ? renderLogin() : h.startsWith('student-area') ? renderStudentArea() : renderPublic(); };
 
 function renderLogin() {
   $('#app').innerHTML = `<div class="auth-wrap"><div class="auth-card">${brandHtml()}
@@ -229,6 +230,7 @@ function renderShell() {
   $('#my-avatar').onclick = () => { location.hash = '#/account'; toggleSidebar(false); };
   $('#menu-btn').onclick = () => toggleSidebar(true);
   $('#nav').addEventListener('click', () => toggleSidebar(false));
+  applyTheme();
 }
 function toggleSidebar(open) {
   $('#sidebar').classList.toggle('open', open);
@@ -263,11 +265,12 @@ async function route() {
     a.classList.toggle('active', p === page || (p === 'students' && page === 'student') || (p === 'courses' && page === 'course') || (p === 'teachers' && ['teacher', 'combined'].includes(page) && !own) || (p.startsWith('teacher/') && page === 'teacher' && own) || (p === 'supervision' && page === 'sgroup') || (p === 'settings' && ['admin-setup', 'import-reports', 'report-settings'].includes(page)) || (p === 'courses' && page === 'import'));
   });
   view.innerHTML = loader();
-  const token = ++navToken;
+  const token = ++navToken; pageStart();
   try {
     const mod = await loaderFn();
     if (token !== navToken) return;
     await mod.render(view, { id, query });
+    if (token === navToken) pageEnd();
   } catch (e) {
     if (token !== navToken) return;
     console.error(e);
@@ -280,7 +283,7 @@ export const rerender = route;
 // ------------------------------------------------------------ التشغيل
 async function boot() {
   if (!configured) return renderNotConfigured();
-  if (!brandingLoaded) { brandingLoaded = true; await loadBranding(); }
+  if (!brandingLoaded) { brandingLoaded = true; await Promise.all([loadBranding(), loadThemes().catch(() => {})]); }
   const { data } = await sb.auth.getSession();
   session.user = data.session?.user || null;
   if (!session.user) { session.profile = null; return showAnon(); }

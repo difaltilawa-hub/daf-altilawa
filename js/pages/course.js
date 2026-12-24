@@ -1,4 +1,5 @@
 import { sb, run, rpc, fetchAll, getLevels, levelsForCourse, lastLevels, getTags, getNoteTypes, getCourses, tagsForCourse, canEdit, canOpen, isAdmin, invalidate } from '../db.js';
+import { setPageCourse } from '../theme.js';
 import { esc, options, mapOptions, courseBadge, participationBadge, fmtDate, emptyState, debounce, arCompare, formModal, modal, toast, toastError, confirmDialog, today } from '../ui.js';
 import { icon } from '../icons.js';
 import { PARTICIPATION, REQ_KINDS } from '../constants.js';
@@ -54,6 +55,7 @@ export async function render(el, { id, query = {} }) {
     run(sb.from('courses').select('*').eq('id', id)), getLevels(), getTags(), getNoteTypes()]);
   const course = courseRows[0];
   if (!course) { el.innerHTML = `<div class="alert err">الدورة غير موجودة</div>`; return; }
+  setPageCourse(id);
   const tags = tagsForCourse(allTags, course.id, 'list');
   // مستويات الدورة، ومعها أي مستوى فيه طالبات (تحديث 049)
   const lvUsed = (list = enr) => levelsForCourse(allLevels, course, list.map(e => e.current_level_id));
@@ -96,7 +98,7 @@ export async function render(el, { id, query = {} }) {
 
   function rowHtml(e, i) {
     const withdrawn = e.participation_status === 'withdrawn';
-    return `<tr data-sid="${e.student_id}" ${withdrawn ? 'style="background:#fdf7f8"' : ''}>
+    return `<tr data-sid="${e.student_id}" ${withdrawn ? 'style="background:var(--t-50, #fdf7f8)"' : ''}>
       <td class="num muted">${i + 1}</td>
       <td style="min-width:170px"><a href="#/student/${e.student_id}"><b>${esc(e.full_name)}</b></a><br><small>رقم ${e.student_no}</small>${prevReachedHtml(prevR.get(e.student_id))}
         ${e.level_moves ? `<br><small title="عدد الانتقالات">${icon('swap', 'style="width:13px;height:13px;vertical-align:-2px"')} ${e.level_moves} انتقال</small>` : ''}</td>
