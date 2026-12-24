@@ -32,17 +32,25 @@ export async function adminPane(el, tabKey, query = {}) {
   async function home(p) {
     invalidate('settings');
     const sets = await getSettings();
-    let logo = sets.site_branding?.logo || null;
+    let logo = sets.site_branding?.logo || null, tagline = sets.site_branding?.tagline || '';
     let L = Object.assign(Object.fromEntries(HOME_SECTIONS.map(([k]) => [k, true])), sets.home_layout || {});
     let PUB = Object.assign(Object.fromEntries(PUBLIC_SECTIONS.map(([k]) => [k, true])), L.public || {});
     let NV = { ...(sets.home_public_numbers || {}) };
     let anns = await run(sb.from('home_announcements').select('*').order('sort_order').order('created_at', { ascending: false }));
     const saveSetting = (key, value, description) => run(sb.from('app_settings').upsert({ key, value, description, updated_at: new Date().toISOString() }, { onConflict: 'key' }));
+    // الأيقونة والعبارة في إعداد واحد: نقرأ المحفوظ أولًا حتى لا يمسح حفظ إحداهما الأخرى
+    const saveBranding = async patch => {
+      const [cur] = await run(sb.from('app_settings').select('value').eq('key', 'site_branding'));
+      await saveSetting('site_branding', { ...(cur?.value || {}), ...patch }, 'أيقونة الموقع والعبارة تحت الاسم'); invalidate('settings');
+    };
     const d = fresh(p);
     const paint = () => {
       d.innerHTML = `<div class="grid-2">
         <div class="card"><div class="card-head"><h2>أيقونة الموقع</h2><button class="btn sm" id="logo-edit">${icon('edit')} تغيير الأيقونة</button></div>
-          <div style="display:flex;gap:1rem;align-items:center">${avatarHtml(logo || '📖', '', 72)}<div class="muted" style="font-size:.9rem">تظهر في أعلى القائمة الجانبية، وفي صفحة الدخول، وفي تبويب المتصفح. يمكن اختيار إيموجي أو رفع صورة (يفضَّل مربعة).</div></div></div>
+          <div style="display:flex;gap:1rem;align-items:center">${avatarHtml(logo || '📖', '', 72)}<div class="muted" style="font-size:.9rem">تظهر في أعلى القائمة الجانبية، وفي صفحة الدخول، وفي تبويب المتصفح. يمكن اختيار إيموجي أو رفع صورة (يفضَّل مربعة).</div></div>
+          <form id="tag-form" style="margin-top:1.1rem"><div class="field" style="margin-bottom:.5rem"><label for="tag-in">العبارة تحت اسم «دفء التلاوة»</label><input id="tag-in" maxlength="80" value="${esc(tagline)}" placeholder="اكتبي عبارتكم القصيرة هنا"></div>
+            <div class="muted" style="font-size:.85rem;margin-bottom:.6rem">تظهر تحت الاسم في كل الموقع: القائمة الجانبية وصفحة الدخول وصفحة الزوار والطالبات. إذا تركتيها فاضية ما يظهر شي تحت الاسم.</div>
+            <button class="btn sm" type="submit">${icon('check')} حفظ العبارة</button></form></div>
         <div class="card"><h2>الأرقام الظاهرة للعامة والطالبات</h2>
           <div class="muted" style="font-size:.85rem;margin-bottom:.5rem">الإدارة والمعلمات والمشرفات يشوفون كل الأرقام دايمًا. الرقم المخفي يطلع لكم عليه 🔒.</div>
           <div class="table-wrap"><table><thead><tr><th>الرقم</th><th>يظهر للعامة والطالبات</th></tr></thead><tbody>
@@ -94,11 +102,17 @@ export async function adminPane(el, tabKey, query = {}) {
       if (!t.dataset.sec && !t.dataset.pub) return;
       try { if (t.dataset.pub) PUB = { ...PUB, [t.dataset.pub]: t.checked }; else L = { ...L, [t.dataset.sec]: t.checked }; L = { ...L, public: PUB }; await saveSetting('home_layout', L, 'الأقسام الظاهرة في الصفحة الرئيسية'); invalidate('settings'); toast('تم الحفظ'); } catch (err) { toastError(err); }
     });
+    d.addEventListener('submit', async e => {
+      if (e.target.id !== 'tag-form') return; e.preventDefault();
+      const inp = e.target.querySelector('#tag-in'), b = e.target.querySelector('button'), v = inp.value.replace(/\s+/g, ' ').trim(); b.disabled = true;
+      try { await saveBranding({ tagline: v }); tagline = v; inp.value = v; applyBranding(undefined, v); toast(v ? 'تم حفظ العبارة' : 'تم إخفاء العبارة'); } catch (err) { toastError(err); }
+      b.disabled = false;
+    });
     d.addEventListener('click', async e => {
       const b = e.target.closest('button'); if (!b) return;
       try {
         if (b.id === 'logo-edit') return iconPicker({ title: 'أيقونة الموقع', current: logo, max: 256, onSave: async v => {
-          await saveSetting('site_branding', { logo: v }, 'أيقونة الموقع'); logo = v; invalidate('settings'); applyBranding(v); toast('تم حفظ أيقونة الموقع'); paint();
+          await saveBranding({ logo: v }); logo = v; applyBranding(v); toast('تم حفظ أيقونة الموقع'); paint();
         } });
         if (b.id === 'ann-add') return annForm(null);
         const r = b.closest('[data-ann]'); if (!r) return; const a = anns.find(x => x.id === r.dataset.ann);

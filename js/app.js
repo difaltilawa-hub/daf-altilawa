@@ -70,10 +70,10 @@ function navItems() {
 const navHtml = () => navItems().map(n => !n ? '<div class="nav-sep"></div>' : typeof n === 'string' ? `<div class="nav-title">${n}</div>` : `<a href="#/${n[0]}" data-page="${n[0]}">${icon(n[1])}<span>${n[2]}</span></a>`).join('');
 const roleText = p => { const r = rolesOf(p); return r.length > 1 ? r.map(x => ROLE_SHORT[x]).join(' + ') : ROLES[r[0]]; };
 
-// أيقونة الموقع (تُحدَّد من «إعدادات الإدارة ← الصفحة الرئيسية والأيقونات»)
-let LOGO = null, brandingLoaded = false;
+// أيقونة الموقع والعبارة تحت الاسم (تُحدَّدان من «الإعدادات ← الصفحة الرئيسية»). بدون عبارة لا يظهر السطر (تحديث 062)
+let LOGO = null, TAGLINE = '', brandingLoaded = false;
 const logoHtml = () => !LOGO ? icon('book') : LOGO.startsWith('data:image/') ? `<img src="${LOGO}" alt="">` : `<span class="emo-logo">${esc(LOGO)}</span>`;
-const brandHtml = () => `<div class="brand"><div class="brand-logo">${logoHtml()}</div><div><div class="brand-name">دفء التلاوة</div><div class="brand-sub">إدارة الطالبات والدورات</div></div></div>`;
+const brandHtml = () => `<div class="brand"><div class="brand-logo">${logoHtml()}</div><div><div class="brand-name">دفء التلاوة</div><div class="brand-sub"${TAGLINE ? '' : ' hidden'}>${esc(TAGLINE)}</div></div></div>`;
 function setFavicon() {
   const link = document.querySelector('link[rel=icon]'); if (!link) return;
   if (!LOGO) { link.href = 'favicon.svg'; link.type = 'image/svg+xml'; return; }
@@ -81,14 +81,15 @@ function setFavicon() {
   link.type = 'image/svg+xml';
   link.href = 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><text y=".9em" font-size="85">${LOGO.replace(/[<>&]/g, '')}</text></svg>`);
 }
-/** تحديث الأيقونة في كل مكان (بعد تغييرها من صفحة الإدارة) */
-export function applyBranding(logo) {
+/** تحديث الأيقونة والعبارة في كل مكان (بعد تغييرهما من صفحة الإدارة) */
+export function applyBranding(logo, tagline) {
   if (logo !== undefined) LOGO = logo || null;
+  if (tagline !== undefined) { TAGLINE = tagline || ''; document.querySelectorAll('.brand-sub').forEach(e => { e.textContent = TAGLINE; e.hidden = !TAGLINE; }); }
   document.querySelectorAll('.brand-logo').forEach(e => { e.innerHTML = logoHtml(); });
   setFavicon();
 }
 async function loadBranding() {
-  try { const { data } = await sb.rpc('get_site_branding'); LOGO = data?.logo || null; } catch { LOGO = null; }
+  try { const { data } = await sb.rpc('get_site_branding'); LOGO = data?.logo || null; TAGLINE = data?.tagline || ''; } catch { LOGO = null; TAGLINE = ''; }
   setFavicon();
 }
 
@@ -117,7 +118,7 @@ async function renderPublic() {
     if (!$('#pub')) return; // انتقلت لصفحة الدخول أو دخلت أثناء التحميل
     if (!r.error) {
       const d = r.data || {};
-      if (d.branding && (d.branding.logo || null) !== LOGO) applyBranding(d.branding.logo || null);
+      if (d.branding && ((d.branding.logo || null) !== LOGO || (d.branding.tagline || '') !== TAGLINE)) applyBranding(d.branding.logo || null, d.branding.tagline || '');
       const { homeHtml } = await import('./home.js');
       const html = homeHtml(d, { staff: false });
       $('#pub').innerHTML = html.trim() ? html : `<div class="card" style="text-align:center"><h2>أهلًا بك في دفء التلاوة</h2></div>`;
