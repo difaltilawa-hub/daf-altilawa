@@ -12,7 +12,7 @@ import { matchKey, matchEntries, plainName } from '../normalize.js';
 import { withdrawnMap, withdrawnPoints, withdrawnHtml, withdrawStudent, undoWithdraw } from '../withdrawn.js';
 import { isHoliday, HOLIDAY } from '../holidays.js';
 import { syncTeachers } from '../teachersync.js';
-import { groupMissing, weeksDone, weekText, cellText, loadSkip, resetMissing } from '../missing.js';
+import { groupMissing, groupCards, cardText, cardsTitle, weeksDone, weekText, cellText, loadSkip, resetMissing } from '../missing.js';
 
 const ORD = ['الأول', 'الثاني', 'الثالث', 'الرابع', 'الخامس', 'السادس', 'السابع', 'الثامن', 'التاسع', 'العاشر'];
 const toAr = n => String(n).replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[d]);
@@ -182,11 +182,12 @@ export async function render(el, { id, query }) {
         <div class="sg-days">${Array.from({ length: spw() }, (_, i) => `<button class="sg-day ${i + 1 === nav.day ? 'active' : ''}" data-day="${i + 1}">اليوم ${ordName(i + 1)}${hol(nav.week, i + 1) ? ' ' + HOLIDAY : ''}</button>`).join('')}</div>
         ${ro ? '' : `<button class="btn sm secondary" id="holiday">${HOLIDAY} إجازة رسمية</button>`}</div>
       <div class="tabs" id="sg-tabs">${TABS.map(([k, l]) => `<button data-tab="${k}" class="${k === nav.tab ? 'active' : ''}">${l}</button>`).join('')}</div>
-      <div id="sg-miss"></div><div id="sg-pane"></div>`;
+      <div id="sg-cards"></div><div id="sg-miss"></div><div id="sg-pane"></div>`;
     drawMissing(); drawPane();
   }
   /** تنبيه الناقص (تحديث 044): أسماء الأسبوع المفتوح، وأزرار للأسابيع الأخرى */
   function drawMissing() {
+    drawCards();
     const box = root.querySelector('#sg-miss'), done = weeksDone(course, G.total_weeks || 1, marks.reduce((a, m) => Math.max(a, m.week_no), 0));
     const weeks = G.course_id && G.is_active !== false ? groupMissing(G, roster(), { done, skip, has: k => markMap.has(k), absent: k => isAbs(symById.get(markMap.get(k)?.symbol_id)) }) : [];
     root.querySelectorAll('.sg-weeks [data-week]').forEach(b => { const x = weeks.find(y => y.w === +b.dataset.week); b.textContent = b.dataset.week + (x ? '⏳' : ''); b.title = x ? weekText(x.w, x.items.length) : ''; });
@@ -194,6 +195,13 @@ export async function render(el, { id, query }) {
     box.innerHTML = weeks.length ? `<div class="alert warn">${now ? `<details ${now.items.length > 12 || wasClosed ? '' : 'open'}><summary style="cursor:pointer"><b>⏳ ${now.whole ? `الأسبوع ${now.w} فارغ بالكامل` : weekText(now.w, now.items.length)}</b> <small>اضغطي الاسم لتعبئته</small></summary>
       <div style="display:flex;flex-wrap:wrap;gap:.35rem;margin:.5rem 0">${now.items.map(x => `<button class="btn sm secondary" data-go="${x.s.id}" data-gd="${x.cells[0].d}">${esc(x.s.full_name)} <small>${x.all ? 'الأسبوع كامل' : x.cells.map(c => esc(cellText(c))).join('، ')}</small></button>`).join('')}</div></details>` : ''}
       ${others.length ? `<div>${now ? 'ناقص أيضًا: ' : '⏳ بيانات ناقصة: '}${others.map(x => `<button class="btn sm ghost" data-week="${x.w}">الأسبوع ${x.w} (${x.items.length})</button>`).join(' ')}</div>` : ''}</div>` : '';
+  }
+  /** تذكير التعويض (تحديث 055): كل من عليها بطاقة لم تُعوَّض في أي أسبوع. يبقى حتى التعويض أو الانسحاب، ويكون مطويًا في الدورة المنتهية */
+  function drawCards() {
+    const box = root.querySelector('#sg-cards'), was = box.querySelector('details')?.open;
+    const list = G.is_active === false ? [] : groupCards(G, roster(), k => { const m = markMap.get(k), y = m && symById.get(m.symbol_id); return y && { meaning: y.meaning, comp: m.compensated_at }; });
+    box.innerHTML = list.length ? `<div class="alert warn"><details ${was ?? (course?.status !== 'finished' && list.length <= 12) ? 'open' : ''}><summary style="cursor:pointer"><b>${cardsTitle(list.length)}</b> <small>اضغطي الاسم، ثم «🔁 تعويض» بعد أن تنجزها</small></summary>
+      <div style="display:flex;flex-wrap:wrap;gap:.35rem;margin:.5rem 0">${list.map(x => `<button class="btn sm secondary" data-go="${x.s.id}" data-gw="${x.cards[0].w}" data-gd="${x.cards[0].d}">${esc(x.s.full_name)} <small>${x.cards.map(c => cardText(c)).join('، ')}</small></button>`).join('')}</div></details></div>` : '';
   }
   const showRow = sid => { const r = root.querySelector(`.sg-row[data-sid="${sid}"]`); if (r) { r.scrollIntoView({ block: 'center' }); r.style.outline = '2px solid var(--rose-600)'; } };
   const pane = () => root.querySelector('#sg-pane');
@@ -567,7 +575,7 @@ export async function render(el, { id, query }) {
       if (b.id === 'g-icon') return iconPicker({ title: 'أيقونة المجموعة', current: G.icon, name: G.name, onSave: async v => {
         await run(sb.from('sup_groups').update({ icon: v }).eq('id', id)); G.icon = v; b.innerHTML = avatarHtml(v || '🌸', G.name, 40); toast('تم حفظ أيقونة المجموعة');
       } });
-      if (b.dataset.go) { nav.day = +b.dataset.gd; nav.tab = 'track'; nav.view = 'card'; saveNav(); draw(); return showRow(b.dataset.go); }
+      if (b.dataset.go) { if (b.dataset.gw) nav.week = +b.dataset.gw; nav.day = +b.dataset.gd; nav.tab = 'track'; nav.view = 'card'; saveNav(); draw(); return showRow(b.dataset.go); }
       if (b.dataset.merge) { merge = b.dataset.merge === 'on' ? (nav.week > 1 ? [nav.week - 1, nav.week] : [1, 2]) : null; return drawWeekly(); }
       if (b.dataset.mw) { const n = +b.dataset.mw, l = merge.includes(n) ? merge.filter(x => x !== n) : [...merge, n].sort((a, c) => a - c); if (l.length) merge = l; return drawWeekly(); }
       if (b.id === 'holiday') return openHolidays();
@@ -588,6 +596,7 @@ export async function render(el, { id, query }) {
         const sid = row.dataset.sid, k = `${sid}|${nav.week}|${nav.day}|btq`, m = markMap.get(k); if (!m) return;
         const v = m.compensated_at ? null : new Date().toISOString();
         await run(sb.from('sup_marks').update({ compensated_at: v }).eq('id', m.id)); m.compensated_at = v;
+        resetMissing(); drawCards();
         toast(v ? 'تم التعويض — تستطيع المعلمة إدخالها التصحيح' : 'أُلغي التعويض');
         const idx = row.querySelector('.sg-idx').textContent; row.outerHTML = rowHtml(sid, idx); return;
       }

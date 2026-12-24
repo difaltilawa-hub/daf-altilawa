@@ -5,7 +5,7 @@ import { sb, run, fetchAll, getCourses, getFieldOptions, getSettings, getCourseS
 import { openLevelChange } from '../components.js';
 import { esc, options, emptyState, formModal, modal, toast, toastError, confirmDialog, arCompare, debounce, participationBadge } from '../ui.js';
 import { icon } from '../icons.js';
-import { normalizeName, parseNameList, matchEntries, plainName } from '../normalize.js';
+import { normalizeName, parseNameList, matchEntries, similarity, plainName } from '../normalize.js';
 import { exportXlsx } from '../xlsx.js';
 import { openPeriodMessage } from '../periodmsg.js';
 import { openTeacherForm } from './teachers.js';
@@ -403,12 +403,20 @@ export async function render(el, { id, query }) {
   const notesField = p => `<div class="field"><label>ملاحظات</label><textarea name="notes" maxlength="1000" style="min-height:60px">${esc(p?.notes)}</textarea></div>`;
   const periodPayload = d => ({ name: d.name.trim(), time_text: d.time_text.trim() || null, notes: d.notes.trim() || null, sort_order: +d.sort_order || 0 });
 
+  /** حفظ الفترة، مع رسالة واضحة إذا كان للمعلمة فترة بنفس الاسم في الدورة (تحديث 056) */
+  async function savePeriodRow(query, name) {
+    try { return await run(query); } catch (err) {
+      if (err.raw?.code === '23505') throw new Error(`عند هذه المعلمة فترة اسمها «${name}» في نفس الدورة. اكتبي اسمًا مختلفًا، مثل «${name} 2»، أو أضيفي الطالبات للفترة الموجودة.`);
+      throw err;
+    }
+  }
+
   function periodForm(p) {
     if (!p) return newPeriodForm();
     formModal({
       title: `تعديل الفترة: ${p.name}`, fields: periodFields(p) + notesField(p),
       onSubmit: async d => {
-        await run(sb.from('teacher_periods').update(periodPayload(d)).eq('id', p.id).select().single());
+        await savePeriodRow(sb.from('teacher_periods').update(periodPayload(d)).eq('id', p.id).select().single(), d.name.trim());
         toast('تم حفظ الفترة'); state.period = p.id; await refresh();
       },
     });
@@ -455,8 +463,8 @@ export async function render(el, { id, query }) {
         if (conflicts.length && !(await confirmDialog(conflictText(conflicts, d.name.trim()), { title: 'طالبات مكررات', confirmText: 'نعم، أضيفيهن' }))) return false;
         // إن فشلت إضافة الطالبات بعد إنشاء الفترة فإعادة الحفظ تكمل على نفس الفترة ولا تكررها
         const payload = { ...periodPayload(d), course_id: target };
-        saved = saved ? await run(sb.from('teacher_periods').update(payload).eq('id', saved.id).select().single())
-          : await run(sb.from('teacher_periods').insert({ ...payload, teacher_id: id }).select().single());
+        saved = saved ? await savePeriodRow(sb.from('teacher_periods').update(payload).eq('id', saved.id).select().single(), payload.name)
+          : await savePeriodRow(sb.from('teacher_periods').insert({ ...payload, teacher_id: id }).select().single(), payload.name);
         if (ids.length) await run(sb.from('period_students').insert(ids.map(sid => ({ period_id: saved.id, student_id: sid, course_id: target }))));
         toast(ids.length ? `تم حفظ الفترة وإضافة ${ids.length} طالبة` : 'تم حفظ الفترة');
         if (target !== course.id) { // الفترة في دورة أخرى: ننتقل إليها، ومراجعة الأسماء الملصوقة تُفتح هناك
@@ -476,32 +484,46 @@ export async function render(el, { id, query }) {
     const students = enr.map(e => ({ id: e.student_id, full_name: e.full_name, student_no: e.student_no }));
     const inThis = new Set(rows.filter(r => r.period_id === p.id).map(r => r.student_id));
     const res = matchEntries(entries, students, [], inThis, { threshold: 0.75 });
+    // كل طالبات الدورة للاختيار منها عند اختلاف الاسم، والأقرب للاسم المكتوب أولًا (تحديث 056)
+    const roster = enr.filter(e => !inThis.has(e.student_id)).sort(byName);
+    const first = n => normalizeName(n).split(' ')[0];
+    const choose = r => {
+      const near = new Map((r.candidates || []).map(c => [c.student.id, c.score]));
+      const same = roster.filter(e => !near.has(e.student_id) && first(e.full_name) === first(r.name)).map(e => ({ e, s: similarity(r.name, e.full_name) })).sort((a, b) => b.s - a.s);
+      const top = [...r.candidates.filter(c => !inThis.has(c.student.id)).map(c => enrOf(c.student.id)), ...same.map(x => x.e)], used = new Set(top.map(e => e.student_id));
+      const opt = e => `<option value="${e.student_id}">${esc(e.full_name)} — ${e.student_no}${isWithdrawn(e) ? ' (منسحبة)' : ''}</option>`;
+      const rest = roster.filter(e => !used.has(e.student_id));
+      return `<select class="inline-input" data-choose aria-label="الطالبة في الدورة: ${esc(r.name)}"><option value="">— اختاري الطالبة من أسماء الدورة —</option>${top.length ? `<optgroup label="الأقرب لهذا الاسم">${top.map(opt).join('')}</optgroup>` : ''}${rest.length ? `<optgroup label="${top.length ? 'بقية' : 'كل'} طالبات الدورة">${rest.map(opt).join('')}</optgroup>` : ''}</select>`;
+    };
+    const canChoose = r => (r.kind === 'review' || r.kind === 'new') && roster.length > 0;
+    const NOT_FOUND = '<span class="badge warn">الاسم غير مطابق — اختاريها من القائمة</span>';
     const m = modal({
       title: `مراجعة الأسماء — ${p.name}`, wide: true,
-      body: `<div class="alert">راجعي النتيجة ثم اضغطي «إضافة المحددات». الأسماء غير الموجودة في الدورة لن تُضاف؛ سجّليها في الدورة أولًا من صفحة الدورة أو الاستيراد.</div>
+      body: `<div class="alert">راجعي النتيجة ثم اضغطي «إضافة المحددات». الاسم المختلف عن المسجل في الدورة (اسم الأب أو العائلة مثلًا): اختاري الطالبة نفسها من القائمة التي أمامه. وإن لم تكن في أسماء الدورة فسجّليها فيها أولًا.</div>
         <div class="table-wrap" style="max-height:55vh"><table><thead><tr><th></th><th>الاسم كما كُتب</th><th>الطالبة في الدورة</th><th>تنبيه</th></tr></thead><tbody>
         ${res.map((r, i) => {
           let sel = '', pick = '', warn = '';
           if (r.kind === 'dup') warn = '<span class="badge grey">مكرر داخل القائمة</span>';
           else if (r.kind === 'match') { sel = `<b>${esc(r.student.full_name)}</b> <small class="muted">${r.student.student_no}</small>`; pick = r.alreadyEnrolled ? '' : r.student.id; }
-          else if (r.kind === 'review') sel = `<select class="inline-input" data-choose><option value="">— اختاري (تشابه غير مؤكد) —</option>${r.candidates.map(c => `<option value="${c.student.id}">${esc(c.student.full_name)} (${Math.round(c.score * 100)}%)</option>`).join('')}</select>`;
+          else if (canChoose(r)) { sel = choose(r); warn = NOT_FOUND; }
           else warn = '<span class="badge err">غير مسجلة في هذه الدورة</span>';
           if (r.alreadyEnrolled) warn = '<span class="badge grey">موجودة في هذه الفترة</span>';
           const sid = pick || '';
           const others = sid ? otherPlaces(sid, p.id) : [];
           if (others.length) warn = `<span class="badge warn">⚠ موجودة عند: ${esc(others.map(label).join('، '))}</span>`;
-          return `<tr data-i="${i}" data-sid="${sid}"><td><input type="checkbox" data-pick ${sid && !others.length ? 'checked' : ''} ${r.kind === 'match' && !r.alreadyEnrolled || r.kind === 'review' ? '' : 'disabled'}></td>
+          return `<tr data-i="${i}" data-sid="${sid}"><td><input type="checkbox" data-pick ${sid && !others.length ? 'checked' : ''} ${sid ? '' : 'disabled'}></td>
             <td>${esc(r.name)}</td><td>${sel || '—'}</td><td data-warn>${warn}</td></tr>`; }).join('')}
         </tbody></table></div>`,
       foot: `<button class="btn" id="n-go">${icon('check')} إضافة المحددات</button><button class="btn ghost" data-close>إلغاء</button>`,
     });
     m.el.addEventListener('change', e => {
       const ch = e.target.closest('[data-choose]'); if (!ch) return;
-      const tr = ch.closest('tr'); tr.dataset.sid = ch.value;
-      const others = ch.value ? otherPlaces(ch.value, p.id) : [];
-      const inP = ch.value && inThis.has(ch.value);
-      tr.querySelector('[data-warn]').innerHTML = inP ? '<span class="badge grey">موجودة في هذه الفترة</span>' : others.length ? `<span class="badge warn">⚠ موجودة عند: ${esc(others.map(label).join('، '))}</span>` : '';
-      tr.querySelector('[data-pick]').checked = !!ch.value && !inP;
+      const tr = ch.closest('tr'), sid = ch.value, box = tr.querySelector('[data-pick]'); tr.dataset.sid = sid;
+      const twin = sid && [...m.el.querySelectorAll('tr[data-i]')].find(x => x !== tr && x.dataset.sid === sid);
+      const others = sid ? otherPlaces(sid, p.id) : [];
+      tr.querySelector('[data-warn]').innerHTML = !sid ? NOT_FOUND : twin ? `<span class="badge warn">⚠ مختارة أيضًا لاسم «${esc(res[+twin.dataset.i].name)}»</span>`
+        : others.length ? `<span class="badge warn">⚠ موجودة عند: ${esc(others.map(label).join('، '))}</span>` : '<span class="badge ok">تم اختيارها</span>';
+      box.disabled = !sid; box.checked = !!sid && !twin;
     });
     m.el.querySelector('#n-go').addEventListener('click', async ev => {
       const ids = [...new Set([...m.el.querySelectorAll('tr[data-i]')].filter(tr => tr.querySelector('[data-pick]').checked && tr.dataset.sid && !inThis.has(tr.dataset.sid)).map(tr => tr.dataset.sid))];
