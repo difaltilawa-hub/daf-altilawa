@@ -5,6 +5,7 @@ import { icon } from '../icons.js';
 import { PARTICIPATION, REQ_KINDS } from '../constants.js';
 import { normalizeName } from '../normalize.js';
 import { isAbsentStatus } from '../lapsed.js';
+import { loadNotes, notesHtml, asNote } from '../teachernotes.js';
 import { openEnrollForm, openLevelChange, openStatusChange, tagButtons, bindTagEvents, notesBlock, bindNoteEvents, openStudentForm } from '../components.js';
 import { openCourseForm } from './courses.js';
 import { exportXlsx } from '../xlsx.js';
@@ -59,15 +60,17 @@ export async function render(el, { id }) {
   const tags = tagsForCourse(allTags, course.id, 'list');
   // مستويات الدورة، ومعها أي مستوى فيه طالبات (تحديث 049)
   const lvUsed = (list = enr) => levelsForCourse(allLevels, course, list.map(e => e.current_level_id));
-  let enr = [], tagVals = new Map(), notes = new Map(), prevR = new Map();
+  let enr = [], tagVals = new Map(), notes = new Map(), prevR = new Map(), adminNotes = new Map();
   const state = { q: '', level: '', status: '', tag: '' };
 
   async function load() {
-    const [e, t, n] = await Promise.all([
+    const [e, t, n, an] = await Promise.all([
       fetchAll(() => sb.from('v_enrollments').select('*').eq('course_id', id).order('full_name')),
       fetchAll(() => sb.from('enrollment_tags').select('*').eq('course_id', id)),
       fetchAll(() => sb.from('enrollment_notes').select('*').eq('course_id', id).order('note_date').order('created_at')),
+      isAdmin() ? loadNotes({ course_id: id, kind: 'admin' }) : null, // ما كتبته المعلمات للإدارة فقط (تحديث 064)
     ]);
+    adminNotes = new Map(); for (const x of an || []) adminNotes.set(x.student_id, [...(adminNotes.get(x.student_id) || []), asNote(x)]);
     enr = e.sort((a, b) => arCompare(a.full_name, b.full_name));
     prevR = await prevReachedMap(await getCourses(), course, enr.map(x => x.student_id));
     tagVals = new Map(); notes = new Map();
@@ -106,7 +109,7 @@ export async function render(el, { id }) {
       <td><span class="${canEdit('courses') ? 'badge clickable' : ''}" data-status style="padding:0;background:none">${participationBadge(e.participation_status)}</span>
         ${withdrawn ? `<br><small>منذ ${fmtDate(e.withdrawn_on)}</small>` : e.participation_status === 'paused' && e.paused_on ? `<br><small>منذ ${fmtDate(e.paused_on)}</small>` : ''}</td>
       <td>${tagButtons(tags, tagVals.get(e.student_id), { studentId: e.student_id, courseId: id })}</td>
-      <td class="notes-cell">${notesBlock(notes.get(e.student_id), { studentId: e.student_id, courseId: id, noteTypes, compact: true })}</td>
+      <td class="notes-cell">${notesBlock(notes.get(e.student_id), { studentId: e.student_id, courseId: id, noteTypes, compact: true })}${adminNotes.has(e.student_id) ? `<div data-admin-notes><small><b>🔒 من المعلمة للإدارة فقط</b></small>${notesHtml(adminNotes.get(e.student_id))}</div>` : ''}</td>
       ${isAdmin() ? `<td><button class="btn sm danger icon" data-unenroll title="إلغاء التسجيل (خطأ إدخال)">${icon('x')}</button></td>` : ''}
     </tr>`;
   }

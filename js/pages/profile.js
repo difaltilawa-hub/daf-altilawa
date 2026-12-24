@@ -10,6 +10,7 @@ import { TEST_RESULTS, juzLabel } from '../constants.js';
 import { juzChips, openCertFile } from '../juzpick.js';
 import { generalChecker, stateBadge, missedText } from '../lapsed.js';
 import { fullView, hiddenNames, loadViews } from '../studentview.js';
+import { loadNotes, notesHtml, asNote } from '../teachernotes.js';
 import { openStudentForm, openEnrollForm, openLevelChange, openStatusChange, tagButtons, bindTagEvents, notesBlock, bindNoteEvents } from '../components.js';
 
 const byNewest = (a, b) => (b.start_date || b.enrolled_on || '').localeCompare(a.start_date || a.enrolled_on || '') || (b.course_no || 0) - (a.course_no || 0);
@@ -88,7 +89,7 @@ export async function render(el, { id, query = {} }) {
 }
 
 async function staffCourseData(id, cid) {
-  const [fopts, sets, ps, twe, rch, lc, ev, reqs, at, grp, views] = await Promise.all([
+  const [fopts, sets, ps, twe, rch, lc, ev, reqs, at, grp, views, tn] = await Promise.all([
     getFieldOptions().catch(() => []), getSettingsFor(cid),
     run(sb.from('period_students').select('id, period_id, teacher_periods(name, time_text, teacher_id, teachers(full_name))').eq('student_id', id).eq('course_id', cid)).catch(() => []),
     run(sb.from('teacher_week_evals').select('*').eq('student_id', id).eq('course_id', cid).order('week_no')).catch(() => []),
@@ -99,13 +100,14 @@ async function staffCourseData(id, cid) {
     run(sb.from('attendance').select('*').eq('student_id', id).eq('course_id', cid)),
     run(sb.from('sup_students').select('sup_groups!inner(name, course_id, kind)').eq('student_id', id).eq('sup_groups.course_id', cid)).catch(() => []),
     loadViews().catch(() => null),
+    loadNotes({ student_id: id, course_id: cid, kind: 'student' }),
   ]);
   return {
     hidden: hiddenNames(views?.get(cid)), groups: [...new Set(grp.filter(x => x.sup_groups.kind !== 'absence').map(x => x.sup_groups.name))],
     options: fopts, f1: sets.teacher_field1_name, f2: sets.teacher_field2_name,
     periods: ps.map(x => ({ id: x.id, period: x.teacher_periods?.name, time_text: x.teacher_periods?.time_text, teacher: x.teacher_periods?.teachers?.full_name, teacher_id: x.teacher_periods?.teacher_id, period_id: x.period_id })),
     week_evals: twe, reached: rch[0] ? { reached: rch[0].reached, updated_at: rch[0].updated_at, teacher: rch[0].teachers?.full_name } : null,
-    level_changes: lc, evaluation: ev[0] || null, requirements: reqs, attendance: at,
+    level_changes: lc, evaluation: ev[0] || null, requirements: reqs, attendance: at, teacher_notes: tn && tn.map(asNote),
   };
 }
 
@@ -229,6 +231,10 @@ function courseHtml(P, e, C, staff) {
   const reachedBox = !show('reached', rch) ? '' : `
         <div class="section-title">🏁 أين وصلت في نهاية الدورة</div>
         ${rch ? `<div class="alert ok" style="margin:0"><b>${esc(rch.reached)}</b> <small class="muted">${rch.teacher ? '— ' + esc(rch.teacher) : ''} · ${fmtDate(String(rch.updated_at).slice(0, 10))}</small></div>` : '<div class="muted">لم يُكتب بعد.</div>'}`;
+  const tns = C.teacher_notes || []; // null قبل تنفيذ ملف 064
+  const noteBox = !C.teacher_notes || !show('tnote', tns.length) ? '' : `
+        <div class="section-title">💬 ملاحظة المعلمة</div>
+        <div data-tnotes>${tns.length ? notesHtml(tns) : '<div class="muted">لا توجد ملاحظة.</div>'}</div>`;
   const evalBox = !show('evaluation', evl) ? '' : `
         <div class="section-title">${icon('star')} التقييم</div>
         ${evl ? `<dl class="kv">${staff || evl.level_id ? `<dt>المستوى عند التقييم</dt><dd>${esc(levelName(evl.level_id))}</dd>` : ''}
@@ -265,7 +271,7 @@ function courseHtml(P, e, C, staff) {
         <td>${t ? `${badge(TEST_RESULTS, t.result)} ${t.tested_on ? fmtDate(t.tested_on) : ''} ${t.score ? '· ' + esc(t.score) : ''}` : '<span class="badge grey">لم تختبر</span>'}</td>
         <td>${c?.issued ? `<span class="badge ok">صدرت</span> ${fmtDate(c.issued_on)}${cfiles.has(c.id) ? ` <button type="button" class="badge info clickable" data-cfile="${c.id}">📄 عرض الشهادة</button>` : ''}` : '<span class="badge grey">لم تصدر</span>'}</td></tr>`; }).join('')}
     </tbody></table></div>` : `<div class="muted">لا توجد سجلات أجزاء في هذه الدورة.${staff && canEdit('juz') ? ` <a href="#/juz?course=${cid}">تسجيل إنجاز</a>` : ''}</div>`}`;
-  const right = reachedBox + evalBox;
+  const right = reachedBox + noteBox + evalBox;
   return `
     <div class="pc-head">${courseBadge(e.course_status)} ${participationBadge(e.participation_status)} ${staff || V.level ? `<span class="badge info">${esc(e.current_level_name || '—')}</span>` : ''}
       <small class="muted">${fmtDate(e.start_date)} — ${fmtDate(e.end_date)}</small>
@@ -294,7 +300,7 @@ function studentTeacherHtml(C, V, opts) {
 async function privateTab(body, P, { state }) {
   const { st, enr } = P; const id = st.id;
   enr.sort(byNewest);
-  const [allTags, noteTypes, tv, th, nt, twe, ev, jp, jt, jc] = await Promise.all([getTags(), getNoteTypes(),
+  const [allTags, noteTypes, tv, th, nt, twe, ev, jp, jt, jc, an] = await Promise.all([getTags(), getNoteTypes(),
     run(sb.from('enrollment_tags').select('*').eq('student_id', id)),
     run(sb.from('tag_history').select('*').eq('student_id', id).order('changed_at', { ascending: false }).limit(200)),
     run(sb.from('enrollment_notes').select('*').eq('student_id', id).order('note_date').order('created_at')),
@@ -303,6 +309,7 @@ async function privateTab(body, P, { state }) {
     run(sb.from('juz_progress').select('course_id, juz_no, notes').eq('student_id', id).not('notes', 'is', null)),
     run(sb.from('juz_tests').select('course_id, juz_no, notes').eq('student_id', id).not('notes', 'is', null)),
     run(sb.from('certificates').select('course_id, juz_no, notes').eq('student_id', id).not('notes', 'is', null)),
+    loadNotes({ student_id: id, kind: 'admin' }),
   ]);
   const tagName = tid => allTags.find(t => t.id === tid)?.name || 'علامة محذوفة';
   body.innerHTML = `
@@ -312,6 +319,8 @@ async function privateTab(body, P, { state }) {
       <dt>آخر الدورات</dt><dd>${state.missed ? missedText(state.missed) : enr.length ? 'مسجّلة في آخر دورة' : '—'}</dd>
       <dt>ملاحظات</dt><dd style="font-weight:400">${esc(st.notes || '—')}</dd>
     </dl></div>
+    ${an?.length ? `<div class="card" data-admin-notes><h2>🔒 ملاحظات المعلمات للإدارة فقط</h2>
+      ${notesHtml(enr.flatMap(e => an.filter(n => n.course_id === e.course_id).map(n => ({ ...asNote(n), course: e.course_name }))))}</div>` : ''}
     <div class="card"><h2>حسب الدورة <small class="muted">(الأحدث أولًا)</small></h2>
       ${enr.length ? enr.map(e => `<details class="course-item pv-course" data-course="${e.course_id}"><summary><b>${esc(e.course_name)}</b></summary><div class="course-body" data-pv="${e.course_id}"></div></details>`).join('') : emptyState('لم تُسجَّل في أي دورة بعد', 'calendar')}
     </div>`;
