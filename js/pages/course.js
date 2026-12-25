@@ -10,6 +10,7 @@ import { openEnrollForm, openLevelChange, openStatusChange, tagButtons, bindTagE
 import { openCourseForm } from './courses.js';
 import { exportXlsx } from '../xlsx.js';
 import { prevReachedMap, prevReachedHtml } from '../reached.js';
+import { openCourseReached } from '../reachedpaste.js';
 import { avatarHtml } from '../imagepick.js';
 import { openAddToCourse } from './teachers.js';
 import { loadGroups, openGroupForm, loadMembers, membersHtml } from './supervision.js';
@@ -152,6 +153,7 @@ export async function render(el, { id }) {
     <div class="actions no-print" style="margin-bottom:1rem">
       ${[['attendance', `attendance?course=${id}`, 'checklist', 'الحضور والإنجاز'], ['evaluations', `evaluations?course=${id}`, 'star', 'التقييم'], ['juz', `juz?course=${id}`, 'book', 'الأجزاء'], ['reports', `reports?type=enrollments&course=${id}`, 'chart', 'تقرير الدورة']]
         .filter(x => canOpen(x[0])).map(x => `<a class="btn ghost sm" href="#/${x[1]}">${icon(x[2])} ${x[3]}</a>`).join('')}
+      ${canEdit('teacher_evals') ? '<button class="btn ghost sm" id="reached-paste">🏁 أين وصلت الطالبات</button>' : ''}
       ${canEdit('courses') ? `<button class="btn ghost sm" id="reqs">${icon('calendar')} إدارة الاستحقاقات</button><button class="btn ghost sm" id="edit">${icon('edit')} تعديل الدورة</button>` : ''}
       <button class="btn ghost sm" id="exp">${icon('download')} تصدير القائمة</button>
     </div>
@@ -206,6 +208,7 @@ export async function render(el, { id }) {
   el.querySelector('#new-student')?.addEventListener('click', () => openStudentForm(null, s => openEnrollForm({ course, student: s, onSaved: reloadAll })));
   el.querySelector('#edit')?.addEventListener('click', () => openCourseForm(course, () => { invalidate('courses'); location.reload(); }));
   el.querySelector('#transfer')?.addEventListener('click', () => openTransfer(course, allLevels, enr, reloadAll));
+  el.querySelector('#reached-paste')?.addEventListener('click', () => openCourseReached(course).catch(toastError)); // تحديث 069
   el.querySelector('#reqs')?.addEventListener('click', () => openRequirements(course));
   el.querySelector('#exp').addEventListener('click', () => {
     const rowsX = [['الرقم التعريفي', 'اسم الطالبة', 'المستوى الحالي', 'حالة المشاركة', ...tags.map(t => t.name), 'الملاحظات'],

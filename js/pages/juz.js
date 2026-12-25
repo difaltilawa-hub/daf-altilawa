@@ -17,7 +17,7 @@ export async function render(el, { query }) {
   const course = courses.find(c => c.id === query.course);
   if (!course) return renderAll(el); // بدون دورة محددة: كل الدورات (تحديث 068)
   setPageCourse(course.id);
-  let enr, prog, tests, certs, due, files = new Map(), teachersById = new Map();
+  let enr, prog, tests, certs, due, locked, files = new Map(), teachersById = new Map();
   const load = async () => {
     let d;
     [enr, prog, tests, certs, d] = await Promise.all([
@@ -27,6 +27,7 @@ export async function render(el, { query }) {
       fetchAll(() => sb.from('certificates').select('*').eq('course_id', course.id)),
       loadDue(course),
     ]);
+    locked = d.locked;
     due = new Map(['due', 'later'].flatMap(f => d[f].map(x => [`${f}|${x.s.student_id}`, x.juz]))); // المستحقات: due في هذه الدورة، later في دورتها القادمة
     // ملفات الشهادات (بدون محتوى الملف) + أسماء المعلمات اللواتي سجّلن الإنجاز
     files = new Map();
@@ -146,6 +147,12 @@ export async function render(el, { query }) {
       </tbody></table></div>`)}`;
   }
 
+  // تنبيه فقط ولا يمنع، حتى تقدر الإدارة تسجّل نتائج الدورات القديمة (تحديث 070)
+  const warnOrder = (sid, ns, passed = []) => {
+    const x = (locked.get(sid) || []).find(y => ns.includes(y.n) && !passed.includes(y.wait));
+    if (x) toast(`تنبيه: سُجّلت نتيجة ${juzLabel(x.n)} والطالبة ما اجتازت ${juzLabel(x.wait)} الذي قبله.`, 'warn', 7000);
+  };
+
   // حفظ الاختيار المتعدد: الإضافات والحذف
   async function saveMulti(sid, kind, want) {
     const cur = new Set(K[kind].get(sid));
@@ -159,6 +166,7 @@ export async function render(el, { query }) {
     } else if (kind === 'passed' || kind === 'failed') {
       const r = kind;
       if (add.length) await run(sb.from('juz_tests').upsert(add.map(n => { const t = find(tests, sid, n); return { ...base(n), result: r, tested_on: t?.tested_on || today(), score: t?.score || null }; }), { onConflict: 'student_id,course_id,juz_no' }));
+      warnOrder(sid, add, r === 'passed' ? add : []);
       for (const n of del) { const t = find(tests, sid, n); if (!t || t.result !== r) continue; if (admin && !t.score && !t.notes) await run(sb.from('juz_tests').delete().eq('id', t.id)); else await run(sb.from('juz_tests').update({ result: 'not_tested', tested_on: null }).eq('id', t.id)); }
     } else if (kind === 'cert') {
       const withFile = del.filter(n => files.has(find(certs, sid, n)?.id));
@@ -231,6 +239,7 @@ export async function render(el, { query }) {
       else await run(sb.from('juz_progress').upsert({ ...base, completed: completed === '1', completed_on: completed === '1' ? v('completed_on').value : (v('completed_on').value || null), notes: v('notes').value.trim() || null }, { onConflict: 'student_id,course_id,juz_no' }));
       if (result === 'not_tested' && !v('score').value.trim()) { if (t) await run(sb.from('juz_tests').delete().eq('id', t.id)); }
       else await run(sb.from('juz_tests').upsert({ ...base, result, tested_on: v('tested_on').value || null, score: v('score').value.trim() || null }, { onConflict: 'student_id,course_id,juz_no' }));
+      if (result !== 'not_tested' && result !== t?.result) warnOrder(sid, [j]);
       if (!issued) { if (c) await run(sb.from('certificates').delete().eq('id', c.id)); }
       else await run(sb.from('certificates').upsert({ ...base, issued: true, issued_on: v('issued_on').value }, { onConflict: 'student_id,course_id,juz_no' }));
       await load(); toast('تم الحفظ'); drawStats(); drawAsk();

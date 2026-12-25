@@ -8,14 +8,14 @@ import { juzOptions, bindJuzSearch } from '../components.js';
 import { exportXlsx } from '../xlsx.js';
 import { openCertFile } from '../juzpick.js';
 import { courseSequence } from '../lapsed.js';
-import { dueOf } from '../duetests.js';
+import { dueOf, juzPaths, testOrder } from '../duetests.js';
 
 export const ALL = 'all';
 export const courseOptions = (courses, selected) => `<option value="${ALL}" ${selected === ALL ? 'selected' : ''}>كل الدورات</option>${options([...courses].reverse(), selected)}`;
 
 const inChunks = async (ids, get) => { const out = []; for (let i = 0; i < ids.length; i += 150) out.push(...await fetchAll(() => get(ids.slice(i, i + 150)))); return out; };
 
-/** [{ id, name, no, juz: [{ n, done, tests, certs, state, dueIn }] }]. state: passed اجتازت، due اختبارها في دورة مسجّلة فيها الآن (dueIn)، next في دورتها القادمة */
+/** [{ id, name, no, juz: [{ n, done, tests, certs, state, dueIn, wait, off }] }]. wait: جزء يلزم اجتيازه قبله، off: من مسارها القديم (تحديث 070). state: passed اجتازت، due اختبارها في دورة مسجّلة فيها الآن (dueIn)، next في دورتها القادمة */
 async function loadAll(courses) {
   const q = (t, c, f) => fetchAll(() => f(sb.from(t).select(c)).order('id'));
   const open = courses.filter(c => c.status !== 'finished').map(c => c.id);
@@ -33,11 +33,14 @@ async function loadAll(courses) {
   const put = (f, x) => { const s = by.get(x.student_id); if (!s) return; if (!s.juz.has(x.juz_no)) s.juz.set(x.juz_no, { n: x.juz_no, done: [], tests: [], certs: [] }); s.juz.get(x.juz_no)[f].push(x); };
   prog.forEach(p => put('done', { ...p, teacher: tName.get(p.teacher_id) })); tests.forEach(t => put('tests', t)); certs.forEach(c => put('certs', { ...c, file: hasFile.has(c.id) }));
   const byCourse = (a, b) => at(a.course_id) - at(b.course_id);
-  return [...by.values()].map(s => ({ ...s, juz: [...s.juz.values()].sort((a, b) => a.n - b.n).map(j => {
-    const k = `${s.id}|${j.n}`, passed = j.certs.length || j.tests.some(t => t.result === 'passed');
+  const isPassed = j => j.certs.length > 0 || j.tests.some(t => t.result === 'passed');
+  return [...by.values()].map(s => { const ns = [...s.juz.keys()], recs = [...s.juz.values()].flatMap(j => [...j.done, ...j.tests, ...j.certs]);
+   const order = new Map(testOrder(recs, new Set(ns.filter(n => !isPassed(s.juz.get(n)))), at).map(o => [o.n, o]));
+   return { ...s, juz: juzPaths(ns).flat().map(n => s.juz.get(n)).map(j => {
+    const k = `${s.id}|${j.n}`, passed = isPassed(j);
     ['done', 'tests', 'certs'].forEach(f => j[f].sort(byCourse));
-    return { ...j, state: passed ? 'passed' : dueIn.has(k) ? 'due' : 'next', dueIn: dueIn.get(k) || null };
-  }) })).sort((a, b) => arCompare(a.name, b.name));
+    return { ...j, state: passed ? 'passed' : dueIn.has(k) ? 'due' : 'next', dueIn: dueIn.get(k) || null, wait: order.get(j.n)?.wait || null, off: !!order.get(j.n)?.off };
+  }) }; }).sort((a, b) => arCompare(a.name, b.name));
 }
 
 /** نافذة حذف جزء من طالبة: كل ما سُجّل له ودورته، وتختار ما يُحذف */
@@ -82,15 +85,16 @@ export async function renderAll(el) {
       </div><div id="body"></div></div>`;
   const $ = s => el.querySelector(s);
   bindJuzSearch($('#juz-q'), $('#juz'));
-  const fits = j => (!st.juz || j.n === +st.juz) && (!st.filter || (st.filter === 'wait' ? j.state !== 'passed' : st.filter === 'cert' ? j.certs.length : j.state === 'passed'));
+  const mustTest = j => j.state !== 'passed' && !j.wait && !j.off;
+  const fits = j => (!st.juz || j.n === +st.juz) && (!st.filter || (st.filter === 'wait' ? mustTest(j) : st.filter === 'cert' ? j.certs.length : j.state === 'passed'));
   const shown = () => { const q = normalizeName(st.q); return data.filter(s => !q || normalizeName(s.name).includes(q)).map(s => ({ ...s, juz: s.juz.filter(fits) })).filter(s => s.juz.length); };
   const line = (x, d, extra = '') => `<div>${esc(nameOf(x.course_id))}${d ? ` <small class="muted" style="display:inline-block">${fmtDate(d)}</small>` : ''}${extra}</div>`;
-  const dueText = j => j.state === 'due' ? `اختبارها في ${nameOf(j.dueIn)}` : 'اختبارها في دورتها القادمة';
+  const dueText = j => j.off ? 'من مسارها السابق' : j.wait ? `بعد اجتياز ${juzLabel(j.wait)}` : j.state === 'due' ? `اختبارها في ${nameOf(j.dueIn)}` : 'اختبارها في دورتها القادمة';
   const testCell = j => j.tests.map(t => `<div><span class="badge ${t.result === 'passed' ? 'ok' : 'err'}">${esc(TEST_RESULTS[t.result].label)}</span> ${esc(nameOf(t.course_id))}${t.tested_on ? ` <small class="muted" style="display:inline-block">${fmtDate(t.tested_on)}</small>` : ''}</div>`).join('')
-    + (j.state === 'passed' ? (j.tests.length ? '' : '<span class="muted">—</span>') : j.state === 'due' && ed ? `<a class="badge warn" href="#/juz?course=${j.dueIn}&tests=1" title="فتح الموافقات لتسجيل النتيجة">📝 ${esc(dueText(j))}</a>` : `<span class="badge ${j.state === 'due' ? 'warn' : 'grey'}">📝 ${esc(dueText(j))}</span>`);
+    + (j.state === 'passed' ? (j.tests.length ? '' : '<span class="muted">—</span>') : j.wait || j.off ? `<small class="muted">${esc(dueText(j))}</small>` : j.state === 'due' && ed ? `<a class="badge warn" href="#/juz?course=${j.dueIn}&tests=1" title="فتح الموافقات لتسجيل النتيجة">📝 ${esc(dueText(j))}</a>` : `<span class="badge ${j.state === 'due' ? 'warn' : 'grey'}">📝 ${esc(dueText(j))}</span>`);
   function draw() {
     const list = shown(), all = list.flatMap(s => s.juz), n = f => all.filter(f).length, stat = (l, v, c = '') => `<div class="stat ${c}"><div class="label">${l}</div><div class="value">${v}</div></div>`;
-    $('#stats').innerHTML = stat('الطالبات', list.length, 'accent') + stat('أجزاء منجزة', n(j => j.done.length), 'ok') + stat('عليها اختبار', n(j => j.state !== 'passed'), 'warn') + stat('اجتزن الاختبار', n(j => j.state === 'passed'), 'ok') + stat('شهادات صادرة', n(j => j.certs.length));
+    $('#stats').innerHTML = stat('الطالبات', list.length, 'accent') + stat('أجزاء منجزة', n(j => j.done.length), 'ok') + stat('عليها اختبار', n(mustTest), 'warn') + stat('اجتزن الاختبار', n(j => j.state === 'passed'), 'ok') + stat('شهادات صادرة', n(j => j.certs.length));
     $('#body').innerHTML = !list.length ? emptyState(data.length ? 'لا توجد نتائج مطابقة' : 'لم يُسجَّل أي جزء بعد') : `<div class="table-wrap"><table id="ja-table"><thead><tr><th>الطالبة</th><th>الجزء</th><th>أنهته في</th><th>الاختبار</th><th>الشهادة</th>${ed ? '<th></th>' : ''}</tr></thead><tbody>
       ${list.map(s => s.juz.map((j, i) => `<tr data-sid="${s.id}" data-n="${j.n}">${i ? '' : `<td rowspan="${s.juz.length}" style="min-width:140px;vertical-align:top"><a href="#/student/${s.id}"><b>${esc(s.name)}</b></a></td>`}
         <td style="min-width:120px">${esc(juzLabel(j.n))}</td>

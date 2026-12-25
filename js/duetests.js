@@ -2,6 +2,8 @@
 // اختبار الجزء يكون في دورة بعد الدورة التي أنهته فيها، لا في الدورة نفسها.
 // تدخل: من أنهت الجزء في دورة قبل هذه الدورة، أو اختبرت فيه قبلها ولم تجتزه، ما دام اسمها في هذه الدورة وغير منسحبة.
 // تخرج: إذا سُجّل لها اجتياز الجزء (أو شهادته) في أي دورة. ومن أنهت الجزء في هذه الدورة، أو اختبرت فيها ولم تجتز، فاختبارها في دورتها القادمة.
+// الترتيب (تحديث 070): القوائم تذكر الجزء الذي عليه الدور فقط. فإذا اجتازته استحقت الذي بعده في دورتها التالية، لا في الدورة نفسها.
+// وما ينتظر دوره (locked) يظهر مظللًا عند المعلمة فقط.
 // الإدارة ترى القائمة في صفحة الدورة مقسّمة حسب المعلمة، والمعلمة ترى الجزء بجانب اسم طالبتها في جدولها. الاختبار نفسه في juzexam.js.
 import { sb, fetchAll, getCourses, canOpen } from './db.js';
 import { esc, arCompare, toast } from './ui.js';
@@ -10,8 +12,38 @@ import { courseSequence } from './lapsed.js';
 import { isWithdrawn } from './withdrawn.js';
 import { plainName } from './normalize.js';
 
+// التنسيق هنا لا في style.css حتى لا يعتمد التحديث على رقم نسخة الملف في index.html
+if (!document.getElementById('jw-css')) document.head.insertAdjacentHTML('beforeend', '<style id="jw-css">.jw{background:#eeeaec!important;color:#6f6369!important;border:1px dashed #b9adb3!important;cursor:pointer;box-shadow:none}.jw:focus-visible{outline:3px solid var(--rose-400);outline-offset:1px}</style>');
+/** سمة الجزء الذي لم يحن وقته: الضغط عليه في أي صفحة يوضح السبب */
+export const waitAttr = x => `data-wait="${x.n}|${x.wait}" title="بعد اجتياز ${esc(juzLabel(x.wait))}"`;
+document.addEventListener('click', e => { const b = e.target.closest?.('[data-wait]'); if (!b) return; const [n, w] = b.dataset.wait.split('|');
+  toast(`هذا مش وقته الآن. ما تقدر الطالبة تختبر ${juzLabel(n)} إلا بعد ما تجتاز ${juzLabel(w)}.`, 'warn', 6000); });
+
+/**
+ * مسار الطالبة من أرقام أجزائها كلها (المنجزة والمختبَرة والمجتازة): قائمة صاعدة من الجزء 1، وقائمة نازلة من الجزء 30 (سورة الناس).
+ * الفاصل بينهما أكبر فراغ في أرقامها، فغالبًا إحداهما فارغة.
+ */
+export function juzPaths(ns) {
+  const l = [...new Set(ns)].sort((a, b) => a - b); if (!l.length) return [[], []];
+  let cut = 30 - l.at(-1) >= l[0] - 1 ? l.length : 0, gap = Math.max(30 - l.at(-1), l[0] - 1);
+  for (let i = 1; i < l.length; i++) if (l[i] - l[i - 1] - 1 > gap) { gap = l[i] - l[i - 1] - 1; cut = i; }
+  return [l.slice(0, cut), l.slice(cut).reverse()];
+}
+/**
+ * الأجزاء غير المجتازة بترتيب اختبارها: [{ n, wait, before }]. wait = الجزء الذي يلزم اجتيازه قبله (null = عليه الدور)، before = ما قبله في مسارها.
+ * للطالبة مسار واحد: إن غيّرته فمسارها الحالي هو الذي أنهت فيه جزءًا آخر مرة، وأجزاء مسارها القديم { n, off: true } بلا اختبار (ولا يُحذف شيء).
+ * recs: كل سجلاتها (إنجاز واختبار وشهادة). at: ترتيب الدورة. إن لم يُعرف الأحدث بقي المساران.
+ */
+export function testOrder(recs, open, at) {
+  const paths = juzPaths(recs.map(x => x.juz_no)).filter(p => p.length);
+  const last = p => recs.filter(x => x.completed && p.includes(x.juz_no)).map(x => [at(x.course_id), x.completed_on || '']).reduce((m, x) => x[0] > m[0] || (x[0] === m[0] && x[1] > m[1]) ? x : m, [-1, '']);
+  const [a, b] = paths.map(last), old = !b || (a[0] === b[0] && a[1] === b[1]) ? -1 : a[0] > b[0] || (a[0] === b[0] && a[1] > b[1]) ? 1 : 0;
+  return paths.flatMap((p, i) => { const l = p.filter(n => open.has(n)); return l.map((n, x) => i === old ? { n, off: true } : { n, wait: x ? l[x - 1] : null, before: p.slice(0, p.indexOf(n)) }); });
+}
+
 /**
  * due = [{ s, juz: [{ n, from }] }] اختبارهن في هذه الدورة، later = [{ s, juz }] اختبارهن في دورتهن القادمة.
+ * locked = طالبة ← [{ n, wait, old }] أجزاء تنتظر اجتياز wait. old = أنهته قبل هذه الدورة.
  * enr: طالبات الدورة. rn: ترتيب الدورات بتاريخها. from = الدورة السابقة التي أنهت فيها الجزء، أو null.
  */
 export function dueOf(courseId, enr, { prog, tests, certs, rn }) {
@@ -24,15 +56,27 @@ export function dueOf(courseId, enr, { prog, tests, certs, rn }) {
   const put = (f, key, from) => { const [sid, n] = key.split('|'), x = by.get(sid); if (x && !over.has(key)) x[f].push({ n: +n, from }); };
   for (const [key, from] of cand) if (!failedHere.has(key)) put('due', key, from);
   for (const key of new Set([...prog.filter(p => p.course_id === courseId).map(k), ...failedHere])) if (failedHere.has(key) || !cand.has(key)) put('later', key, null);
-  const pick = f => [...by.values()].filter(x => x[f].length).map(x => ({ s: x.s, juz: x[f].sort((a, b) => a.n - b.n) })).sort((a, b) => arCompare(a.s.full_name, b.s.full_name));
-  return { due: pick('due'), later: pick('later') };
+  const all = new Map([...by.keys()].map(id => [id, []])); for (const x of [...prog, ...tests, ...certs]) all.get(x.student_id)?.push(x);
+  const passedAt = new Map(), locked = new Map(); // طالبة|جزء ← ترتيب الدورة التي اجتازته فيها
+  for (const x of [...tests.filter(t => t.result === 'passed'), ...certs]) passedAt.set(k(x), Math.min(passedAt.get(k(x)) ?? Infinity, x.course_id === courseId ? mine : at(x.course_id)));
+  for (const [id, x] of by) {
+    const d = new Map(x.due.map(j => [j.n, j])), l = new Map(x.later.map(j => [j.n, j])); x.due = []; x.later = [];
+    for (const { n, wait, off, before: prev } of testOrder(all.get(id), new Set([...d.keys(), ...l.keys()]), at)) {
+      if (off) continue;
+      if (wait) { if (!locked.has(id)) locked.set(id, []); locked.get(id).push({ n, wait, old: d.has(n) }); }
+      else if (d.has(n) && !prev.some(p => passedAt.get(`${id}|${p}`) >= mine)) x.due.push(d.get(n)); // اجتازت ما قبله في هذه الدورة: دورتها القادمة
+      else x.later.push(d.get(n) || l.get(n));
+    }
+  }
+  const pick = f => [...by.values()].filter(x => x[f].length).map(x => ({ s: x.s, juz: x[f] })).sort((a, b) => arCompare(a.s.full_name, b.s.full_name));
+  return { due: pick('due'), later: pick('later'), locked };
 }
 
-/** { due, later, teachers } لدورة. teacherId: طالبات هذه المعلمة فقط. teachers: طالبة ← معلماتها في الدورة */
+/** { due, later, locked, teachers } لدورة. teacherId: طالبات هذه المعلمة فقط. teachers: طالبة ← معلماتها في الدورة */
 export async function loadDue(course, teacherId = null) {
   const q = (t, c, f) => fetchAll(() => f(sb.from(t).select(c)).order('id'));
-  const [seq, prog, tests, certs, ps, enr] = await Promise.all([courseSequence(), q('juz_progress', 'id, student_id, course_id, juz_no', x => x.eq('completed', true)),
-    q('juz_tests', 'id, student_id, course_id, juz_no, result', x => x.neq('result', 'not_tested')), q('certificates', 'id, student_id, juz_no', x => x.eq('issued', true)),
+  const [seq, prog, tests, certs, ps, enr] = await Promise.all([courseSequence(), q('juz_progress', 'id, student_id, course_id, juz_no, completed, completed_on', x => x.eq('completed', true)),
+    q('juz_tests', 'id, student_id, course_id, juz_no, result', x => x.neq('result', 'not_tested')), q('certificates', 'id, student_id, course_id, juz_no', x => x.eq('issued', true)),
     q('period_students', 'id, student_id, course_id, teacher_periods(teacher_id, teachers(full_name))', x => x.eq('course_id', course.id)),
     fetchAll(() => sb.from('v_enrollments').select('student_id, full_name, participation_status, current_level_name').eq('course_id', course.id).order('student_id'))]);
   const rn = new Map(seq.map(s => [s.course_id, s.rn]));
@@ -61,7 +105,7 @@ export async function mountDue(box, course) {
   try {
     const [{ due, later, teachers }, names] = await Promise.all([loadDue(course), courseNames()]), groups = byTeacher(due, teachers), title = g => g.id ? `طالبات المعلمة ${g.name}` : 'بدون معلمة في هذه الدورة';
     box.innerHTML = `<div class="card" id="due-card"><div class="card-head"><h3>📝 المستحقات للاختبار (${due.length})</h3>${due.length ? '<button class="btn sm ghost" data-copy>📋 نسخ القائمة</button>' : ''}</div>
-      ${due.length ? `<div class="muted" style="font-size:.85rem">أنهين الجزء في دورة سابقة، واختبارهن في هذه الدورة. اضغطي على الجزء لفتح الموافقات.</div>
+      ${due.length ? `<div class="muted" style="font-size:.85rem">أنهين الجزء في دورة سابقة، واختبارهن في هذه الدورة. اضغطي على الجزء لفتح الموافقات. ومن عندها أكثر من جزء يظهر الذي عليه الدور فقط.</div>
         ${groups.map(g => `<section data-due-teacher="${g.id}" style="margin-top:1rem"><h4 style="margin:0;color:var(--rose-700)">👩‍🏫 ${esc(title(g))} <span class="badge grey">${g.items.length}</span></h4>${g.items.map(x => rowHtml(x, course, names)).join('')}</section>`).join('')}` : '<div class="bc-none">ما في طالبة عليها اختبار في هذه الدورة</div>'}
       ${later.length ? `<details data-later style="margin-top:.9rem"><summary style="cursor:pointer">${LATER} (${later.length})</summary>${later.map(x => rowHtml(x, course, names)).join('')}</details>` : ''}</div>`;
     box.querySelector('[data-copy]')?.addEventListener('click', async () => {

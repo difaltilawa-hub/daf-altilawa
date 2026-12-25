@@ -1,6 +1,7 @@
 import { juzChips, juzShort, juzDoneModal } from '../juzpick.js';
 import { save, typing, pendingOps, saveInfo, ensureSaved, problemText, changesText } from '../savequeue.js';
 import { prevReachedMap, prevReachedHtml } from '../reached.js';
+import { openReachedPaste } from '../reachedpaste.js';
 import { sb, run, fetchAll, getCourses, getFieldOptions, getSettings, getCourseSetups, settingsWith, optionsForCourse, getLevels, levelsForCourse, currentCourseOf, canEdit, canOpen, isAdmin, isStaff, isMyTeacherPage, invalidate } from '../db.js';
 import { setPageCourse } from '../theme.js';
 import { openLevelChange } from '../components.js';
@@ -9,7 +10,7 @@ import { icon } from '../icons.js';
 import { juzLabel } from '../constants.js';
 import { normalizeName, parseNameList, matchEntries, similarity, plainName } from '../normalize.js';
 import { exportXlsx } from '../xlsx.js';
-import { loadDue } from '../duetests.js';
+import { loadDue, waitAttr } from '../duetests.js';
 import { loadExams, isTested, openExam, openExamMessage } from '../juzexam.js';
 import { loadTeacherNotes, noteButton, openNotes } from '../teachernotes.js';
 import { openPeriodMessage } from '../periodmsg.js';
@@ -86,7 +87,7 @@ export async function render(el, { id, query }) {
   const ro = !canEdit('teachers');
   const canEval = canEdit('teacher_evals') || own; // المعلمة تقيّم طالباتها فقط، ولا تدير الفترات
   const canLevel = canEdit('courses') || own, canJuz = canEdit('juz') || own, canExam = own || canEdit('juz') || canEdit('teacher_evals'), linked = isStaff() || own; // linked: يفتح اسم الطالبة ملفها
-  let periods = [], rows = [], enr = [], courseAssign = [], blocks = new Map(), evals = new Map(), edits = [], juzP = [], dueJuz = new Map(), exams = null, tnotes = null, reached = new Map(), prevR = new Map();
+  let periods = [], rows = [], enr = [], courseAssign = [], blocks = new Map(), evals = new Map(), edits = [], juzP = [], dueJuz = new Map(), lockJuz = new Map(), exams = null, tnotes = null, reached = new Map(), prevR = new Map();
   // أسابيع الدورة: لكل أسبوع لقاءان. الأسبوع الافتراضي = الأسبوع الحالي حسب تاريخ بداية الدورة
   const WEEKS = Math.max(1, course.weeks_count || 5);
   const weekNow = () => { if (!course.start_date) return 1; const d = Math.floor((Date.now() - new Date(course.start_date + 'T00:00:00').getTime()) / 864e5); return Math.min(WEEKS, Math.max(1, Math.floor(d / 7) + 1)); };
@@ -127,7 +128,7 @@ export async function render(el, { id, query }) {
     // المستحقات للاختبار من طالبات المعلمة، وعلاماتهن (تحديث 063)
     if (canExam || canOpen('juz')) {
       const [d, x] = await Promise.all([loadDue(course, id), loadExams(course.id)]);
-      dueJuz = new Map(d.due.map(y => [y.s.student_id, y.juz.map(j => j.n)])); exams = x;
+      dueJuz = new Map(d.due.map(y => [y.s.student_id, y.juz.map(j => j.n)])); lockJuz = d.locked; exams = x;
     }
     if (canEval) tnotes = await loadTeacherNotes(course.id, id); // ملاحظتا المعلمة عن الطالبة (تحديث 064)
     courseAssign = await fetchAll(() => sb.from('period_students').select('id, student_id, period_id, teacher_periods(name, teacher_id, teachers(full_name))').eq('course_id', course.id));
@@ -145,9 +146,10 @@ export async function render(el, { id, query }) {
 
   // زر «اختبار» في آخر لقاء. ما اعتمدت الإدارة نتيجته يبقى للعلم فقط
   const lastWeek = () => state.week === WEEKS && canExam && !!exams;
-  const examCell = r => { const due = dueJuz.get(r.student_id) || [], done = [...exams.values()].filter(x => x.student_id === r.student_id && isTested(x) && !due.includes(x.juz_no)), many = due.length + done.length > 1, j = n => many ? `<small>${esc(juzShort(n))}</small>` : '';
+  const examCell = r => { const due = dueJuz.get(r.student_id) || [], done = [...exams.values()].filter(x => x.student_id === r.student_id && isTested(x) && !due.includes(x.juz_no)), lock = (lockJuz.get(r.student_id) || []).filter(x => x.old && !done.some(y => y.juz_no === x.n)), many = due.length + done.length + lock.length > 1, j = n => many ? `<small>${esc(juzShort(n))}</small>` : '';
     return due.map(n => { const t = isTested(exams.get(`${r.student_id}|${n}`)); return `<button type="button" class="btn sm ${t ? 'jx-done' : ''}" data-exam="${n}" title="اختبار ${esc(juzLabel(n))}"><span>${t ? '✓ اختُبرت' : 'اختبار'}${j(n)}</span></button>`; }).join('')
-      + done.map(x => `<span class="badge ok" title="${esc(juzLabel(x.juz_no))}">✓ اختُبرت${j(x.juz_no)}</span>`).join(''); };
+      + done.map(x => `<span class="badge ok" title="${esc(juzLabel(x.juz_no))}">✓ اختُبرت${j(x.juz_no)}</span>`).join('')
+      + lock.map(x => `<button type="button" class="btn sm jw" ${waitAttr(x)}><span>🔒 اختبار${j(x.n)}</span></button>`).join(''); };
 
   function visibleRows() {
     const q = normalizeName(state.q);
@@ -284,7 +286,7 @@ export async function render(el, { id, query }) {
         <div class="table-wrap"><table><thead><tr><th class="num">#</th><th>الطالبة</th><th>أين وصلت</th></tr></thead><tbody>
         ${studs.map((x, i) => `<tr><td class="num muted">${i + 1}</td><td><b>${esc(x.name)}</b></td><td><input class="inline-input" data-reach="${x.sid}" maxlength="300" value="${esc(reached.get(x.sid) || '')}" placeholder="مثال: سورة البقرة آية 50"></td></tr>`).join('')}
         </tbody></table></div>`,
-      foot: `<button class="btn" id="rc-save">حفظ</button><button class="btn ghost" data-close>إغلاق</button>`,
+      foot: `<button class="btn" id="rc-save">حفظ</button><button class="btn secondary" id="rc-paste">📋 لصق قائمة</button><button class="btn ghost" data-close>إغلاق</button>`,
       onClose: () => { sync(); typing.delete(sync); drawTable(); },
     });
     // تُحفظ أثناء الكتابة مثل خانات التقييم، فلا يضيع شيء بإغلاق النافذة
@@ -296,6 +298,13 @@ export async function render(el, { id, query }) {
         : { ...base, action: 'delete', match: { student_id: sid, course_id: course.id } });
     });
     typing.add(sync); m.el.addEventListener('input', debounce(sync, 800));
+    // لصق القائمة دفعة واحدة بعد حفظ ما كُتب باليد (تحديث 069)
+    m.el.querySelector('#rc-paste').addEventListener('click', async ev => {
+      ev.target.disabled = true; sync();
+      if (!(await ensureSaved({ leaving: false }))) { ev.target.disabled = false; return; }
+      m.close();
+      openReachedPaste({ course, students: sids.map(enrOf).filter(e => e.student_id), reached, teacherOf: () => id, scope: per ? per.name : teacher.full_name, courseWide: false, onSaved: refresh }).catch(toastError);
+    });
     m.el.querySelector('#rc-save').addEventListener('click', async ev => {
       ev.target.disabled = true; sync();
       if (await ensureSaved({ leaving: false })) { toast('تم الحفظ'); m.close(); } else ev.target.disabled = false;
