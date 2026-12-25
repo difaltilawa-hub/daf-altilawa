@@ -4,7 +4,7 @@
 // لا تُحسب: الأسابيع التي لم تنتهِ، والمنسحبات، والمجموعات المؤرشفة، وأول لقاء بلا رمز، والغياب التابع، وبطاقة آخر لقاء، وما أخفته الإدارة.
 // المديرة ترى كل المجموعات، والمشرفة مجموعاتها فقط (صلاحيات قاعدة البيانات)، ويزول التنبيه وحده عند التعبئة.
 import { sb, run, rpc, fetchAll, getCourses, isAdmin, isSupervisor, isStaff, myGroupIds, session } from './db.js';
-import { esc, arCompare } from './ui.js';
+import { arCompare } from './ui.js';
 import { studentsText, countText } from './bycourse.js';
 import { withdrawnMap } from './withdrawn.js';
 import { isHoliday } from './holidays.js';
@@ -68,6 +68,23 @@ export function groupCards(G, students, mark) {
   }
   return list.sort((a, b) => arCompare(a.s.full_name, b.s.full_name));
 }
+/**
+ * غائبات عن آخر لقاء تلاوة سُجّل لهن (تحديث 066): [{ s, cells: [{ w, d, t }] الغيابات المتتالية حتى الآن, total }]
+ * يخرج الاسم إذا سُجّل لها حضور في لقاء بعده. البطاقة المسجّلة تعني أنها حضرت (أول لقاء مع المعلمة بلا رمز تلاوة).
+ */
+export function groupAway(G, students, mark) {
+  const spw = G.sessions_per_week || 1, list = [];
+  for (const s of students) {
+    const cells = []; let back = false, total = 0;
+    for (let w = G.total_weeks || 1; w >= 1; w--) for (let d = spw; d >= 1; d--) {
+      if (isHoliday(G, w, d)) continue;
+      const m = mark(`${s.id}|${w}|${d}|lqa`);
+      if (m?.meaning === 'absence') { total++; if (!back) cells.unshift({ w, d, t: m.label }); } else if (m || mark(`${s.id}|${w}|${d}|btq`)) back = true;
+    }
+    if (cells.length) list.push({ s, cells, total });
+  }
+  return list.sort((a, b) => arCompare(a.s.full_name, b.s.full_name));
+}
 export const cardText = c => `الأسبوع ${c.w} اللقاء ${c.d}${c.inc ? ' (ناقصة)' : ''}`;
 export const cardsTitle = n => `🔁 ${studentsText(n)} ${n === 1 ? 'باقي ما عوّضت بطاقتها' : n === 2 ? 'باقي ما عوّضتا بطاقتيهما' : 'باقي ما عوّضن بطاقاتهن'}`;
 
@@ -88,12 +105,12 @@ export async function unhideMissing(keys) {
 
 // ------------------------------------------------ كل المجموعات، مع حفظ النتيجة دقيقة
 let memo = null;
-export const resetMissing = () => { memo = null; };
-export function loadMissing() {
-  if (!memo || memo.user !== session.user?.id || Date.now() - memo.at > 60000) { const m = { user: session.user?.id, at: Date.now(), data: compute() }; memo = m; m.data.catch(() => { if (memo === m) memo = null; }); }
+export const resetMissing = () => { memo = null; document.dispatchEvent(new Event('missing-changed')); }; // يسمعها جرس التنبيهات (alerts.js)
+export function loadMissing(keep = 60000) {
+  if (!memo || memo.user !== session.user?.id || Date.now() - memo.at > keep) { const m = { user: session.user?.id, at: Date.now(), data: compute() }; memo = m; m.data.catch(() => { if (memo === m) memo = null; }); }
   return memo.data;
 }
-/** { skip, groups: [{ g, course, weeks }] للمجموعات التي فيها نواقص فقط، cards: [{ g, course, list }] بطاقات لم تُعوَّض في الدورات غير المنتهية } */
+/** { skip, groups: [{ g, course, weeks }] للمجموعات التي فيها نواقص فقط، cards: [{ g, course, list }] بطاقات لم تُعوَّض، away: [{ g, course, away }] غائبات عن آخر لقاء؛ كلاهما في الدورات غير المنتهية } */
 async function compute() {
   let [courses, all, skip, mine] = await Promise.all([getCourses(), run(sb.from('sup_groups').select('*')), loadSkip(), isStaff() && !isAdmin() ? myGroupIds() : null]);
   if (mine) all = all.filter(g => mine.has(g.id)); // مشرفة لها صلاحية أخرى: مجموعاتها هي فقط
@@ -101,12 +118,12 @@ async function compute() {
   await Promise.all([...new Set(groups.map(g => g.course_id))].map(async c => gone.set(c, await withdrawnMap(c))));
   const res = await Promise.all(groups.map(async g => {
     const q = (t, c) => fetchAll(() => sb.from(t).select(c).eq('group_id', g.id).order('id'));
-    const [students, marks, syms] = await Promise.all([q('sup_students', 'id, student_id, full_name'), q('sup_marks', 'id, sup_student_id, week_no, day_no, kind, symbol_id, compensated_at'), q('sup_symbols', 'id, meaning')]);
+    const [students, marks, syms] = await Promise.all([q('sup_students', 'id, student_id, full_name'), q('sup_marks', 'id, sup_student_id, week_no, day_no, kind, symbol_id, compensated_at'), q('sup_symbols', 'id, meaning, label')]);
     const sym = new Map(syms.map(s => [s.id, s])), m = new Map(marks.map(x => [`${x.sup_student_id}|${x.week_no}|${x.day_no}|${x.kind}`, { ...sym.get(x.symbol_id), comp: x.compensated_at }])), active = students.filter(s => !gone.get(g.course_id).has(s.student_id));
     const course = courses.find(c => c.id === g.course_id), done = weeksDone(course, g.total_weeks || 1, marks.reduce((a, x) => Math.max(a, x.week_no), 0));
-    return { g, course, weeks: groupMissing(g, active, { done, skip, has: k => m.has(k), absent: k => m.get(k)?.meaning === 'absence' }), list: course?.status === 'finished' ? [] : groupCards(g, active, k => m.get(k)) };
+    return { g, course, weeks: groupMissing(g, active, { done, skip, has: k => m.has(k), absent: k => m.get(k)?.meaning === 'absence' }), list: course?.status === 'finished' ? [] : groupCards(g, active, k => m.get(k)), away: course?.status === 'finished' ? [] : groupAway(g, active, k => m.get(k)) };
   }));
-  return { skip, groups: res.filter(x => x.weeks.length), cards: res.filter(x => x.list.length) };
+  return { skip, groups: res.filter(x => x.weeks.length), cards: res.filter(x => x.list.length), away: res.filter(x => x.away.length) };
 }
 
 const weeksCount = n => countText(n, 'أسبوع واحد', 'أسبوعين', 'أسابيع', 'أسبوعًا');
@@ -121,22 +138,5 @@ export async function fillMissing(box) {
       s.innerHTML = x.weeks.length > 2 ? bit(`#/missing?course=${x.g.course_id}`, `بيانات ناقصة في ${weeksCount(x.weeks.length)}`)
         : x.weeks.map(w => bit(`#/sgroup/${x.g.id}?tab=track&week=${w.w}`, weekText(w.w, w.items.length))).join(' ');
     }
-  } catch (e) { console.warn('missing', e); }
-}
-/** تذكير التعويض في الصفحة الرئيسية: اسم كل طالبة وبطاقاتها، والضغط يفتح خانتها */
-function cardsHtml(cards) {
-  if (!cards.length) return '';
-  const n = cards.reduce((a, x) => a + x.list.length, 0), many = new Set(cards.map(x => x.g.course_id)).size > 1;
-  return `<div class="alert warn" id="cards-notice"><b>${cardsTitle(n)}</b>
-    ${cards.map(x => `<details data-cards="${x.g.id}" ${n <= 15 ? 'open' : ''} style="margin-top:.4rem"><summary style="cursor:pointer">${esc(x.g.name)}${many ? ` <small>(${esc(x.course?.name || '')})</small>` : ''} — ${x.list.length}</summary>
-      <ul style="margin:.3rem 0;padding-inline-start:1.2rem">${x.list.map(({ s, cards: c }) => `<li><a href="#/sgroup/${x.g.id}?tab=track&week=${c[0].w}&day=${c[0].d}&student=${s.id}"><b>${esc(s.full_name)}</b></a> <small>${c.map(k => cardText(k)).join('، ')}</small></li>`).join('')}</ul></details>`).join('')}</div>`;
-}
-/** تنبيها الصفحة الرئيسية: التعويض ثم البيانات الناقصة */
-export async function missingNotice(box) {
-  if (!box || !seesMissing()) return;
-  try {
-    const { groups, cards } = await loadMissing();
-    const by = new Map(); for (const x of groups) { const k = x.course?.name || 'دورة'; by.set(k, [...(by.get(k) || []), x.g.name]); }
-    box.innerHTML = cardsHtml(cards) + (!groups.length ? '' : `<div class="alert warn" id="miss-notice"><b>⏳ بيانات ناقصة</b><div style="margin:.3rem 0 .5rem">${[...by].map(([c, gs]) => `${esc(c)}: ${gs.map(esc).join('، ')}`).join('<br>')}</div><a class="btn sm secondary" href="#/missing">عرض الناقص وإكماله</a></div>`);
   } catch (e) { console.warn('missing', e); }
 }

@@ -2,7 +2,7 @@
 // كل تغيير يُكتب في هذا الجهاز (localStorage) قبل إرساله، ولا يُحذف منه إلا بعد أن يؤكد الخادم حفظه.
 //  • تعذّر الإرسال (انقطاع، خطأ مؤقت في الخادم، انتهاء الجلسة): يبقى ويُعاد إرساله تلقائيًا.
 //  • رفضه الخادم (مثل بطاقة مقفلة): يبقى مع سبب الرفض حتى تعيد المحاولة أو تلغيه المستخدمة بنفسها.
-import { sb, session, arabicError } from './db.js';
+import { sb, session, arabicError, newAct } from './db.js';
 import { toast, modal, esc } from './ui.js';
 
 const KEY = () => 'dt_pending_' + (session.user?.id || 'anon');
@@ -75,12 +75,21 @@ function showStatus(state) {
 const isRejection = err => /^(22|23|42|P0)/.test(err?.code || '') || /^PGRST[12]/.test(err?.code || '');
 const temporary = kind => Object.assign(new Error(PROBLEM[kind]), { kind });
 
+// كل خانة عملٌ وحدها في زر «تراجع». والكتابة المتواصلة في خانة نص واحدة عمل واحد (تحديث 067)
+let lastAct = { id: '', act: '', t: 0 };
+function actOf(op) {
+  const id = idOf(op), text = /^(TEXTAREA|INPUT)$/.test(document.activeElement?.tagName || '');
+  if (!(text && lastAct.id === id && Date.now() - lastAct.t < 60000)) lastAct = { id, act: newAct(), t: 0 };
+  lastAct.t = Date.now(); return lastAct.act;
+}
+
 async function send(op) {
   const { data } = await sb.auth.getSession();
   if (!session.user || data.session?.user?.id !== session.user.id) throw temporary('auth'); // بدون جلسة يُرفض كل شيء
   let q;
   if (op.action === 'upsert') q = sb.from(op.table).upsert(op.row, { onConflict: op.onConflict }).select().single();
   else { q = sb.from(op.table).delete(); for (const [k, v] of Object.entries(op.match)) q = q.eq(k, v); }
+  q = q.setHeader('x-client-info', 'supabase-js-web ' + actOf(op));
   const stop = new AbortController(), t = setTimeout(() => stop.abort(), TIMEOUT);
   let res;
   try { res = await q.abortSignal(stop.signal); } finally { clearTimeout(t); }

@@ -1,7 +1,7 @@
 import { sb, run, rpc, fetchAll, getCourses, canEdit } from '../db.js';
 import { esc, options, mapOptions, emptyState, fmtDate, formModal, toast, debounce, today, arCompare } from '../ui.js';
 import { icon } from '../icons.js';
-import { ACTION_TYPES } from '../constants.js';
+import { ACTION_TYPES, levelActionWeek } from '../constants.js';
 import { normalizeName } from '../normalize.js';
 import { exportXlsx } from '../xlsx.js';
 
@@ -42,7 +42,7 @@ export async function render(el, { query }) {
   const draw = () => {
     const list = filtered();
     el.querySelector('#count').textContent = `عدد الإجراءات: ${list.length}`;
-    el.querySelector('#rows').innerHTML = list.length ? list.map(r => `<tr><td>${fmtDate(r.action_date)}</td>
+    el.querySelector('#rows').innerHTML = list.length ? list.map(r => `<tr><td>${r.action_type === 'level_change' ? levelActionWeek(r) : fmtDate(r.action_date)}</td>
       <td><a href="#/student/${r.student_id}">${esc(r.students?.full_name)}</a> <small>(${r.students?.student_no})</small></td>
       <td><span class="badge ${r.action_type === 'withdraw' ? 'err' : r.action_type === 'pause' ? 'warn' : r.action_type === 'level_change' ? 'info' : ''}">${esc(ACTION_TYPES[r.action_type])}</span></td>
       <td>${r.courses ? `<a href="#/course/${r.course_id}">${esc(r.courses.name)}</a>` : '—'}</td><td>${esc(r.details || '—')}</td><td>${esc(r.note || '—')}</td></tr>`).join('')
@@ -53,7 +53,7 @@ export async function render(el, { query }) {
   ['type', 'course', 'from', 'to'].forEach(k => el.querySelector('#' + k).addEventListener('change', e => { state[k] = e.target.value; reload(); }));
   el.querySelector('#q').addEventListener('input', debounce(e => { state.q = e.target.value; draw(); }));
   el.querySelector('#exp').addEventListener('click', () => exportXlsx([['التاريخ', 'الرقم', 'الطالبة', 'الإجراء', 'الدورة', 'التفاصيل', 'ملاحظات'],
-    ...filtered().map(r => [r.action_date, r.students?.student_no, r.students?.full_name, ACTION_TYPES[r.action_type], r.courses?.name || '', r.details || '', r.note || ''])], 'الإجراءات', 'الإجراءات'));
+    ...filtered().map(r => [r.action_type === 'level_change' ? levelActionWeek(r) : r.action_date, r.students?.student_no, r.students?.full_name, ACTION_TYPES[r.action_type], r.courses?.name || '', r.details || '', r.note || ''])], 'الإجراءات', 'الإجراءات'));
 
   el.querySelector('#add')?.addEventListener('click', async () => {
     const students = (await fetchAll(() => sb.from('students').select('id, full_name, student_no'))).sort((a, b) => arCompare(a.full_name, b.full_name));

@@ -4,7 +4,9 @@ import { esc, $, toast, loader, modal } from './ui.js';
 import { ROLES, ROLE_SHORT } from './constants.js';
 import { avatarHtml, iconPicker } from './imagepick.js';
 import { ensureSaved, resumePending } from './savequeue.js';
+import { initUndo } from './undo.js';
 import { loadThemes, applyTheme, pageStart, pageEnd, leavePages } from './theme.js';
+import { bellHtml, bellRoute, openBell } from './alerts.js';
 
 const routes = {
   '': () => import('./pages/dashboard.js'),
@@ -214,7 +216,7 @@ function renderPasswordReset() {
 function renderShell() {
   const p = session.profile;
   $('#app').innerHTML = `<div class="layout">
-    <aside class="sidebar" id="sidebar">${brandHtml()}
+    <aside class="sidebar" id="sidebar">${brandHtml()}${bellHtml('row')}
       <nav class="nav" id="nav">${navHtml()}</nav>
       <div class="sidebar-foot">
         <div class="user-chip"><button class="av-btn" id="my-avatar" title="حسابي">${avatarHtml(p.avatar, p.full_name || p.email, 34)}</button>
@@ -223,13 +225,14 @@ function renderShell() {
       </div>
     </aside>
     <div class="main">
-      <div class="topbar"><button class="btn ghost icon" id="menu-btn" aria-label="القائمة">${icon('menu')}</button><b style="color:var(--rose-800)">دفء التلاوة</b><span></span></div>
+      <div class="topbar"><button class="btn ghost icon" id="menu-btn" aria-label="القائمة">${icon('menu')}</button><b style="color:var(--rose-800)">دفء التلاوة</b>${bellHtml('top') || '<span></span>'}</div>
       <main class="content" id="view"></main>
     </div>
   </div>`;
   $('#logout').onclick = async () => { if (onTeacherPage() && !(await ensureSaved())) return; await sb.auth.signOut(); };
   $('#my-avatar').onclick = () => { location.hash = '#/account'; toggleSidebar(false); };
   $('#menu-btn').onclick = () => toggleSidebar(true);
+  document.querySelectorAll('[data-bell]').forEach(b => { b.onclick = () => { toggleSidebar(false); openBell(); }; }); // جرس التنبيهات (تحديث 066)
   $('#nav').addEventListener('click', () => toggleSidebar(false));
   applyTheme();
 }
@@ -278,6 +281,7 @@ async function route() {
     view.innerHTML = `<div class="alert err">${esc(e.message || arabicError(e))}</div><button class="btn secondary" onclick="location.reload()">إعادة المحاولة</button>`;
   }
   window.scrollTo(0, 0);
+  bellRoute(page);
 }
 export const rerender = route;
 
@@ -299,6 +303,7 @@ async function boot() {
   invalidate();
   if (/^#\/?login/.test(location.hash)) history.replaceState(null, '', '#/');
   renderShell();
+  initUndo(route);
   route();
   resumePending();
   if (isAdmin() || isSupervisor() || isTeacher()) import('./messages.js').then(m => m.refreshMsgBadge()).catch(() => {});

@@ -2,7 +2,7 @@ import { generalChecker, isAbsentStatus, GENERAL_ALL } from '../lapsed.js';
 import { sb, run, rpc, fetchAll, getCourses, getLevels, levelsForCourse, getTags, getFieldOptions, getSettings, getSettingsFor, currentCourseOf } from '../db.js';
 import { esc, options, mapOptions, emptyState, fmtDate, toast, toastError, arCompare, today } from '../ui.js';
 import { icon } from '../icons.js';
-import { PARTICIPATION, TEST_RESULTS, ACTION_TYPES, juzLabel } from '../constants.js';
+import { PARTICIPATION, TEST_RESULTS, ACTION_TYPES, juzLabel, weekLabel } from '../constants.js';
 import { normalizeName } from '../normalize.js';
 import { exportCSV, exportXlsx } from '../xlsx.js';
 import { juzOptions } from '../components.js';
@@ -123,8 +123,8 @@ export async function render(el, { query }) {
       const list = rows.filter(r => qMatch(r.full_name));
       const up = list.filter(r => r.direction === 'up').length, down = list.filter(r => r.direction === 'down').length;
       return { summary: `عدد الانتقالات: ${list.length} — من الأدنى إلى الأعلى: ${up} — من الأعلى إلى الأدنى: ${down} — عدد الطالبات: ${new Set(list.map(r => r.student_id + r.course_id)).size}`,
-        columns: ['الرقم', 'اسم الطالبة', 'الدورة', 'من مستوى', 'إلى مستوى', 'تاريخ الانتقال', 'ملاحظة'],
-        rows: list.map(r => [r.student_no, r.full_name, r.course_name, r.from_level_name, r.to_level_name, r.changed_on, r.note || '']) };
+        columns: ['الرقم', 'اسم الطالبة', 'الدورة', 'من مستوى', 'إلى مستوى', 'أسبوع الانتقال', 'ملاحظة'],
+        rows: list.map(r => [r.student_no, r.full_name, r.course_name, r.from_level_name, r.to_level_name, r.week_no ? weekLabel(r.week_no) : 'غير محدد', r.note || '']) };
     }
     if (t === 'levels_date') {
       needCourse();
@@ -240,7 +240,7 @@ export async function render(el, { query }) {
       enr.sort((a, b) => (a.start_date || '').localeCompare(b.start_date || '') || a.course_no - b.course_no);
       const rows = enr.map(e => { const a = att.find(x => x.course_id === e.course_id) || {}; const ev = evs.find(x => x.course_id === e.course_id) || {};
         const tg = tv.filter(x => x.course_id === e.course_id && (x.value_bool || x.value_text)).map(x => { const tt = tags.find(y => y.id === x.tag_id); return tt ? (x.value_bool ? tt.name : `${tt.name}: ${x.value_text}`) : ''; }).join('، ');
-        const lvl = lcs.filter(x => x.course_id === e.course_id).map(x => `${x.changed_on}: ${x.from_level_id ? levelName(x.from_level_id) + ' ← ' : ''}${levelName(x.to_level_id)}`).join(' | ');
+        const lvl = lcs.filter(x => x.course_id === e.course_id).map(x => `${x.from_level_id ? levelName(x.from_level_id) + ' ← ' : ''}${levelName(x.to_level_id)}${x.week_no ? ` (${weekLabel(x.week_no)})` : ''}`).join(' | ');
         return [e.course_name, P(e.participation_status), levelName(e.start_level_id), e.current_level_name || '', lvl, ev.curriculum || '', ev.recitation_status || '', ev.recommendation || '',
           a.attendance_rate ?? '', `${a.cards_done ?? 0}/${a.cards_eligible ?? 0}`,
           prog.filter(x => x.course_id === e.course_id && x.completed).map(x => x.juz_no).join('، '), tests.filter(x => x.course_id === e.course_id && x.result === 'passed').map(x => x.juz_no).join('، '),
@@ -248,7 +248,7 @@ export async function render(el, { query }) {
       const done = new Set(prog.filter(x => x.completed).map(x => x.juz_no));
       return { title: `مسيرة الطالبة: ${st.full_name} (${st.student_no})`,
         summary: `عدد الدورات: ${enr.length} — الأجزاء المنجزة: ${done.size} — اختبارات مجتازة: ${new Set(tests.filter(x => x.result === 'passed').map(x => x.juz_no)).size} — شهادات: ${certs.filter(c => c.issued).length}`,
-        extra: acts.length ? `<h3>سجل الإجراءات</h3><ul class="timeline">${acts.map(a => `<li><b>${esc(ACTION_TYPES[a.action_type])}</b> ${a.courses ? '— ' + esc(a.courses.name) : ''} ${a.details ? `<small>(${esc(a.details)})</small>` : ''}<div class="t-date">${fmtDate(a.action_date)} ${a.note ? '· ' + esc(a.note) : ''}</div></li>`).join('')}</ul>` : '',
+        extra: acts.length ? `<h3>سجل الإجراءات</h3><ul class="timeline">${acts.map(a => `<li><b>${esc(ACTION_TYPES[a.action_type])}</b> ${a.courses ? '— ' + esc(a.courses.name) : ''} ${a.details ? `<small>(${esc(a.details)})</small>` : ''}<div class="t-date">${a.action_type === 'level_change' ? '' : fmtDate(a.action_date)} ${a.note ? '· ' + esc(a.note) : ''}</div></li>`).join('')}</ul>` : '',
         columns: ['الدورة', 'المشاركة', 'مستوى البداية', 'المستوى الحالي/النهائي', 'انتقالات المستوى', 'المقرر', 'حالة التلاوة', 'التوصية', 'نسبة الحضور %', 'بطاقات الإنجاز', 'أجزاء أتمتها', 'اجتازت اختبار', 'شهادات', 'العلامات', 'الملاحظات'], rows };
     }
     throw new Error('نوع تقرير غير معروف');

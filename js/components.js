@@ -2,7 +2,7 @@
 import { sb, run, rpc, getLevels, getCourses, levelsForCourse, lastLevels, getNoteTypes, canEdit } from './db.js';
 import { esc, formModal, options, mapOptions, today, toast, confirmDialog, fmtDate, toastError } from './ui.js';
 import { icon } from './icons.js';
-import { GENERAL_STATUS, PARTICIPATION, juzLabel } from './constants.js';
+import { GENERAL_STATUS, PARTICIPATION, juzLabel, weekLabel } from './constants.js';
 import { normalizeName, similarity } from './normalize.js';
 
 // ------------------------------------------------------------ الطالبة
@@ -89,26 +89,48 @@ export async function openEnrollForm({ course, student = null, onSaved }) {
 }
 
 // ------------------------------------------------------------ تغيير المستوى
+/** قائمة «أسبوع الانتقال» (تحديث 065): أسابيع الدورة حتى الأسبوع الحالي. now = الأسبوع الحالي، وفارغ إذا الدورة انتهت أو لم تبدأ */
+function courseWeeks(c) {
+  const total = c.weeks_count || 5, t = today();
+  const running = c.start_date && t >= c.start_date && (c.end_date ? t <= c.end_date : c.status !== 'finished');
+  const now = running ? Math.min(total, Math.floor((Date.parse(t) - Date.parse(c.start_date)) / 6048e5) + 1) : null;
+  return { now, list: n => Array.from({ length: Math.max(now || total, n || 0) }, (_, i) => ({ id: String(i + 1), name: weekLabel(i + 1) + (i + 1 === now ? ' (الحالي)' : '') })) };
+}
+const weekField = (c, selected) => `<div class="field"><label>أسبوع الانتقال (اختياري)</label><select name="week">${options([{ id: '', name: 'غير محدد' }, ...courseWeeks(c).list(selected)], String(selected || ''))}</select></div>`;
+const need065 = e => /change_level|set_level_change_week/.test(e.raw?.message || '') && e.raw?.code === 'PGRST202' ? new Error('نفّذي ملف 065_level_week.sql في Supabase أولًا، ثم حدّثي الصفحة.') : e;
+
+/** تصحيح أسبوع انتقال مسجّل */
+export async function openLevelWeek({ change, enrollment, from, to, onSaved }) {
+  const c = (await getCourses()).find(x => x.id === enrollment.course_id) || {};
+  return formModal({
+    title: `أسبوع الانتقال: ${enrollment.full_name}`,
+    fields: `<div class="alert">${esc(from)} ← <b>${esc(to)}</b> في ${esc(enrollment.course_name)}</div>${weekField(c, change.week_no)}`,
+    onSubmit: async d => {
+      try { await rpc('set_level_change_week', { p_id: change.id, p_week: d.week ? +d.week : null }); } catch (e) { throw need065(e); }
+      toast('تم تعديل أسبوع الانتقال');
+      onSaved && onSaved();
+    },
+  });
+}
+
 export async function openLevelChange({ enrollment, newLevelId = null, onSaved, onCancel }) {
   const [all, courses] = await Promise.all([getLevels(), getCourses()]);
   const levels = levelsForCourse(all, courses.find(c => c.id === enrollment.course_id), [newLevelId]);
   if (!levels.some(l => l.id !== enrollment.current_level_id)) { toast('هذه الدورة فيها مستوى واحد فقط. لإضافة مستوى لها: الإعدادات ← دورات جديدة ← قوائم المعلمات', 'warn'); onCancel && onCancel(); return; }
-  // التاريخ المقترح داخل أيام الدورة نفسها، حتى يبقى تعديل دورة قديمة في تاريخها
   const c = courses.find(x => x.id === enrollment.course_id) || {};
-  const date = [c.end_date && c.end_date < today() ? c.end_date : today(), c.start_date, enrollment.enrolled_on].filter(Boolean).sort().pop();
   let saved = false;
   return formModal({
     title: `تغيير مستوى: ${enrollment.full_name}`,
     fields: `
-      <div class="alert">المستوى الحالي: <b>${esc(enrollment.current_level_name || '—')}</b>. سيُحفظ المستوى السابق والجديد وتاريخ الانتقال، ولن تتأثر الدورات الأخرى.</div>
+      <div class="alert">المستوى الحالي: <b>${esc(enrollment.current_level_name || '—')}</b>. سيُحفظ المستوى السابق والجديد وأسبوع الانتقال، ولن تتأثر الدورات الأخرى.</div>
       <div class="form-grid">
         <div class="field"><label>المستوى الجديد *</label><select name="level_id" required>${options(levels.filter(l => l.id !== enrollment.current_level_id), newLevelId)}</select></div>
-        <div class="field"><label>تاريخ الانتقال *</label><input type="date" name="date" required value="${esc(date)}"></div>
+        ${weekField(c, courseWeeks(c).now)}
       </div>
       <div class="field"><label>ملاحظة (اختياري)</label><input name="note" maxlength="500"></div>`,
     onClose: () => { if (!saved && onCancel) onCancel(); },
     onSubmit: async d => {
-      await rpc('change_level', { p_student: enrollment.student_id, p_course: enrollment.course_id, p_level: d.level_id, p_date: d.date, p_note: d.note || null });
+      try { await rpc('change_level', { p_student: enrollment.student_id, p_course: enrollment.course_id, p_level: d.level_id, p_week: d.week ? +d.week : null, p_note: d.note || null }); } catch (e) { throw need065(e); }
       saved = true;
       toast('تم تسجيل انتقال المستوى');
       onSaved && onSaved();

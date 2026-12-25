@@ -3,7 +3,30 @@ import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js';
 export const configured = !SUPABASE_URL.includes('YOUR-PROJECT') && !SUPABASE_ANON_KEY.includes('YOUR-');
 export const sb = configured ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
   auth: { persistSession: true, autoRefreshToken: true },
+  global: { fetch: taggedFetch },
 }) : null;
+
+// ------------------------------------------------------------ زر «تراجع» (تحديث 067)
+// كل طلب تعديل يحمل رمز الضغطة التي سببته، فيرجع كل ما نتج عنها معًا. الرمز داخل ترويسة يرسلها Supabase أصلًا
+const TAG = 'x-client-info', pageId = Math.random().toString(36).slice(2, 8) + Date.now().toString(36);
+let actNo = 0, cellNo = 0, gesture = true, busy = 0, lastEnd = 0;
+if (typeof window !== 'undefined') ['pointerdown', 'keydown', 'change', 'drop', 'paste'].forEach(e => window.addEventListener(e, () => { gesture = true; }, true));
+export const newAct = () => `act/${pageId}-c${++cellNo}`;
+/** ضغطة جديدة تبدأ عملًا جديدًا، إلا إذا كانت طلبات العمل السابق ما زالت متتابعة */
+function currentAct() {
+  const gap = busy ? 0 : Date.now() - lastEnd;
+  if (!actNo || (gesture && gap > 250) || gap > 10000) actNo++;
+  gesture = false;
+  return `act/${pageId}-${actNo}`;
+}
+const READS = /\/rpc\/(undo_list|undo_last|get_|home_|public_|site_|my_|card_|course_|dashboard|levels_on|message_|msg_|reaction_|student_|sup_my|sup_absence|sup_course|supervisors_|teacher_option)/;
+async function taggedFetch(url, init = {}) {
+  if (['GET', 'HEAD'].includes((init.method || 'GET').toUpperCase()) || !String(url).includes('/rest/v1/') || READS.test(url)) return fetch(url, init);
+  const headers = new Headers(init.headers), old = headers.get(TAG) || 'supabase-js', own = old.includes('act/');
+  if (!own) { headers.set(TAG, `${old} ${currentAct()}`); busy++; }
+  try { return await fetch(url, { ...init, headers }); }
+  finally { if (!own) { busy--; lastEnd = Date.now(); } window.dispatchEvent(new CustomEvent('dt-wrote')); }
+}
 
 /** ترجمة أخطاء قاعدة البيانات والاتصال إلى رسائل عربية واضحة */
 export function arabicError(err) {

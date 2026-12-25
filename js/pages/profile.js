@@ -4,14 +4,14 @@
 import { themeAttr } from '../theme.js';
 import { sb, run, getLevels, getTags, getNoteTypes, getCourses, getFieldOptions, getSettingsFor, tagsForCourse, canEdit, canOpen, isAdmin } from '../db.js';
 import { optionChip } from './teacher.js';
-import { esc, fmtDate, fmtDateTime, pct, participationBadge, courseBadge, emptyState, badge, toast, toastError } from '../ui.js';
+import { esc, today, fmtDate, fmtDateTime, pct, participationBadge, courseBadge, emptyState, badge, toast, toastError } from '../ui.js';
 import { icon } from '../icons.js';
-import { TEST_RESULTS, juzLabel } from '../constants.js';
+import { TEST_RESULTS, juzLabel, weekLabel } from '../constants.js';
 import { juzChips, openCertFile } from '../juzpick.js';
 import { generalChecker, stateBadge, missedText } from '../lapsed.js';
 import { fullView, hiddenNames, loadViews } from '../studentview.js';
 import { loadNotes, notesHtml, asNote } from '../teachernotes.js';
-import { openStudentForm, openEnrollForm, openLevelChange, openStatusChange, tagButtons, bindTagEvents, notesBlock, bindNoteEvents } from '../components.js';
+import { openStudentForm, openEnrollForm, openLevelChange, openLevelWeek, openStatusChange, tagButtons, bindTagEvents, notesBlock, bindNoteEvents } from '../components.js';
 
 const byNewest = (a, b) => (b.start_date || b.enrolled_on || '').localeCompare(a.start_date || a.enrolled_on || '') || (b.course_no || 0) - (a.course_no || 0);
 const coverHtml = (img, name) => img
@@ -56,6 +56,8 @@ export async function render(el, { id, query = {} }) {
     <div id="pf-body"></div>`;
   const body = el.querySelector('#pf-body');
   const rerender = () => render(el, { id, query });
+  const levelName = lid => P.levels.find(l => l.id === lid)?.name || '—';
+  const reopen = async e => { await rerender(); const d = el.querySelector(`details[data-course="${e.course_id}"]`); if (d) { d.open = true; d.scrollIntoView({ block: 'nearest' }); } };
 
   if (tab === 'main') {
     body.innerHTML = profileHtml(P, { staff: true });
@@ -63,7 +65,8 @@ export async function render(el, { id, query = {} }) {
       staff: true,
       openCert: certId => openCertFile(certId),
       loadCourse: cid => staffCourseData(id, cid),
-      onLevel: e => openLevelChange({ enrollment: e, onSaved: rerender }),
+      onLevel: e => openLevelChange({ enrollment: e, onSaved: () => reopen(e) }),
+      onLevelWeek: (e, x) => openLevelWeek({ change: x, enrollment: e, from: levelName(x.from_level_id), to: levelName(x.to_level_id), onSaved: () => reopen(e) }),
       onStatus: e => openStatusChange({ enrollment: e, onSaved: rerender }),
     });
     // رمز الدخول وحالة كلمة السر
@@ -192,10 +195,11 @@ function bindProfile(root, P, ctx) {
   root.querySelectorAll('details.pc-item').forEach(d => d.addEventListener('toggle', async () => {
     if (!d.open || d.dataset.loaded) return; d.dataset.loaded = '1';
     const e = P.enr.find(x => x.course_id === d.dataset.course), body = d.querySelector('.course-body');
-    try { const C = await ctx.loadCourse(e.course_id); body.innerHTML = courseHtml(P, e, C, ctx.staff); }
+    let C; try { C = await ctx.loadCourse(e.course_id); body.innerHTML = courseHtml(P, e, C, ctx.staff); }
     catch (err) { body.innerHTML = `<div class="alert err">${esc(err.message || String(err))}</div>`; return; }
     body.addEventListener('click', ev => {
       if (ev.target.closest('[data-lvl]')) ctx.onLevel?.(e);
+      const lw = ev.target.closest('[data-lweek]'); if (lw) ctx.onLevelWeek?.(e, C.level_changes.find(x => x.id === lw.dataset.lweek));
       if (ev.target.closest('[data-st]')) ctx.onStatus?.(e);
     });
   }));
@@ -215,19 +219,18 @@ function courseHtml(P, e, C, staff) {
   // الطالبة ترى ما سمحت به الإدارة لهذه الدورة، والخانة الفارغة تختفي عندها إذا فُعّل ذلك (تحديث 051). الإدارة ترى الكل
   const V = staff ? null : fullView(C.view), noEmpty = !!V?.hide_empty;
   const show = (key, has) => staff || (V[key] && (has || !noEmpty));
-  const row = (t, lid) => lid || !noEmpty ? `<dt>${t}</dt><dd>${esc(levelName(lid))}</dd>` : '';
+  // سطر واحد للمستوى (تحديث 065): مستواها، وإذا انتقلت خلال الدورة فالانتقال وأسبوعه
+  const moves = (C.level_changes || []).filter(x => x.from_level_id);
+  const ended = e.course_status === 'finished' || (e.end_date && e.end_date < today());
+  const levelLine = moves.length ? esc(levelName(moves[0].from_level_id)) + moves.map(x => ` ← <b>${esc(levelName(x.to_level_id))}</b>${x.week_no ? ` (${esc(weekLabel(x.week_no))})` : ''}`).join('') : esc(e.current_level_name || '—');
+  const weekButtons = !staff || !canEdit('courses') ? '' : moves.filter(x => x.week_no !== undefined).map(x => `<button class="btn sm ghost" data-lweek="${x.id}">${icon('edit')} ${x.week_no ? 'تعديل' : 'تحديد'} أسبوع الانتقال${moves.length > 1 ? ` إلى ${esc(levelName(x.to_level_id))}` : ''}</button> `).join('');
   const levelBox = !show('level', e.current_level_name) ? '' : `
         <div class="section-title">${icon('layers')} المستوى في هذه الدورة</div>
-        <dl class="kv"><dt>المستوى الحالي</dt><dd>${esc(e.current_level_name || '—')}</dd>
-          ${row('عند بداية الدورة', e.start_level_id)}
-          ${row('عند نهاية الدورة', e.end_level_id)}
+        <dl class="kv"><dt>${ended || moves.length ? 'المستوى' : 'المستوى الحالي'}</dt><dd data-level-line>${levelLine}</dd>
           <dt>تاريخ الالتحاق</dt><dd>${fmtDate(e.enrolled_on)}</dd>
-          ${e.withdrawn_on ? `<dt>تاريخ الانسحاب</dt><dd>${fmtDate(e.withdrawn_on)}</dd>` : ''}</dl>
-        ${(C.level_changes || []).length || !noEmpty ? `<div class="section-title">${icon('swap')} انتقالات المستوى</div>
-        <ul class="timeline">${(C.level_changes || []).map(x => `<li><div>${x.from_level_id ? `${esc(levelName(x.from_level_id))} ← <b>${esc(levelName(x.to_level_id))}</b>` : `المستوى الأولي: <b>${esc(levelName(x.to_level_id))}</b>`}</div>
-          <div class="t-date">${fmtDate(x.changed_on)}</div></li>`).join('')}</ul>` : ''}`;
+          ${e.withdrawn_on ? `<dt>تاريخ الانسحاب</dt><dd>${fmtDate(e.withdrawn_on)}</dd>` : ''}</dl>`;
   const buttons = `
-        ${staff && canEdit('courses') ? `<button class="btn sm secondary" data-lvl>${icon('swap')} تغيير المستوى</button> <button class="btn sm ghost" data-st>تغيير حالة المشاركة</button>` : ''}`;
+        ${weekButtons}${staff && canEdit('courses') ? `<button class="btn sm secondary" data-lvl>${icon('swap')} تغيير المستوى</button> <button class="btn sm ghost" data-st>تغيير حالة المشاركة</button>` : ''}`;
   const reachedBox = !show('reached', rch) ? '' : `
         <div class="section-title">🏁 أين وصلت في نهاية الدورة</div>
         ${rch ? `<div class="alert ok" style="margin:0"><b>${esc(rch.reached)}</b> <small class="muted">${rch.teacher ? '— ' + esc(rch.teacher) : ''} · ${fmtDate(String(rch.updated_at).slice(0, 10))}</small></div>` : '<div class="muted">لم يُكتب بعد.</div>'}`;
@@ -273,7 +276,7 @@ function courseHtml(P, e, C, staff) {
     </tbody></table></div>` : `<div class="muted">لا توجد سجلات أجزاء في هذه الدورة.${staff && canEdit('juz') ? ` <a href="#/juz?course=${cid}">تسجيل إنجاز</a>` : ''}</div>`}`;
   const right = reachedBox + noteBox + evalBox;
   return `
-    <div class="pc-head">${courseBadge(e.course_status)} ${participationBadge(e.participation_status)} ${staff || V.level ? `<span class="badge info">${esc(e.current_level_name || '—')}</span>` : ''}
+    <div class="pc-head">${courseBadge(e.course_status)} ${participationBadge(e.participation_status)}
       <small class="muted">${fmtDate(e.start_date)} — ${fmtDate(e.end_date)}</small>
       ${a.attendance_rate != null ? `<small class="muted">· الحضور ${pct(a.attendance_rate)}</small>` : ''}</div>
     ${staff && C.hidden?.length ? `<div class="alert" data-hidden>🙈 مخفي عن الطالبة في هذه الدورة: ${C.hidden.join('، ')}.${isAdmin() ? ' <a href="#/settings?tab=studentView">تعديل</a>' : ''}</div>` : ''}
