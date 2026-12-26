@@ -1,12 +1,12 @@
 // اختبار الأجزاء (تحديث 063)
 //  • المعلمة: زر «اختبار» في آخر لقاء، ونافذة فيها ثلاثة أسئلة، وكل ضغطة تضيف علامة (juz_exams).
-//  • الإدارة: نافذة الموافقات في «إنجاز الأجزاء»: اجتازت أو لم تجتز، والشهادة وتواريخها (juz_tests + certificates).
+//  • الإدارة: نافذة الموافقات في «إنجاز الأجزاء»: اجتازت (وشهادتها معها) أو لم تجتز، بدون تواريخ (juz_tests + certificates).
 // من لا نتيجة لها لا يُسجَّل عليها شيء، ويرجع اسمها وحده في أي دورة تالية تسجّل فيها (duetests.js).
 import { sb, run, fetchAll } from './db.js';
 import { esc, modal, toast, toastError, today, debounce } from './ui.js';
 import { juzLabel } from './constants.js';
 import { save, typing, pendingOps, ensureSaved } from './savequeue.js';
-import { saveCertificate } from './juzpick.js';
+import { savePassed, juzDate } from './juzpick.js';
 import { loadDue, byTeacher } from './duetests.js';
 
 const MARKS = { ok: ['✓', 'بدون توقف', 'ok'], al: ['-', 'تنبيه', 'warn'], x: ['x', 'خطأ', 'err'] }, QS = ['q1', 'q2', 'q3'], AR = ['١', '٢', '٣'];
@@ -94,13 +94,13 @@ export function openApprovals({ course, data, onClose }) {
   let a = data, pick = null, undo = null, changed = false, restOpen = !data.asked.length;
   const m = modal({ title: '📝 الموافقة على الاختبارات', wide: true, body: '<div id="ja-body"></div>', foot: '<button class="btn ghost" data-close>إغلاق</button>', onClose: () => onClose?.(changed) });
   const box = m.el.querySelector('#ja-body'), key = x => `${x.s.student_id}|${x.n}`, find = k => [...a.asked, ...a.rest].find(x => key(x) === k);
-  const day = x => x.exam?.updated_at ? new Date(x.exam.updated_at).toLocaleDateString('en-CA') : today();
+  let courseDay = today(); juzDate(course).then(d => { courseDay = d.date; }).catch(() => {}); // تاريخ داخلي فقط، لا يُعرض (تحديث 072)
+  const day = x => x.exam?.updated_at ? new Date(x.exam.updated_at).toLocaleDateString('en-CA') : courseDay;
   const row = x => { const p = pick?.k === key(x) ? pick.r : '';
     return `<div class="jx-ask" data-k="${key(x)}"><div><b>${esc(x.s.full_name)}</b> <span class="badge info">${esc(juzLabel(x.n))}</span> <span class="badge grey">${esc(x.s.current_level_name || 'بدون مستوى')}</span></div>
       ${isTested(x.exam) ? `<div class="jx-ls">${marksHtml(x.exam)}</div>` : ''}
       <div class="jx-pick"><button type="button" class="jx-k ok" data-r="passed" aria-pressed="${p === 'passed'}">اجتازت</button><button type="button" class="jx-k err" data-r="failed" aria-pressed="${p === 'failed'}">لم تجتز</button></div>
-      ${p ? `<div class="form-grid" style="margin-top:.7rem"><div class="field"><label>تاريخ الاختبار</label><input type="date" id="ja-day" value="${day(x)}"></div>
-        ${p === 'passed' ? `<div class="field"><label>ملف الشهادة (اختياري، صورة أو PDF)</label><input type="file" id="ja-file" accept="image/*,application/pdf"></div><div class="field"><label>تاريخ إصدار الشهادة</label><input type="date" id="ja-issued" value="${today()}"></div>` : ''}
+      ${p ? `<div class="form-grid" style="margin-top:.7rem">${p === 'passed' ? `<div class="field"><label>ملف الشهادة (اختياري، صورة أو PDF)</label><input type="file" id="ja-file" accept="image/*,application/pdf"></div>` : ''}
         <div class="field"><label>ملاحظات (اختياري)</label><input id="ja-note" maxlength="300"></div></div><button type="button" class="btn" data-ok style="width:100%;justify-content:center">اعتماد: ${p === 'passed' ? 'اجتازت' : 'لم تجتز'}</button>` : ''}</div>`; };
   const groups = l => byTeacher(l, a.teachers, x => x.exam?.teacher_id).map(g => `<section data-teacher="${g.id}"><h4 style="margin:1rem 0 0">👩‍🏫 ${g.id ? `طالبات المعلمة ${esc(g.name)}` : 'بدون معلمة في هذه الدورة'}</h4>${g.items.map(row).join('')}</section>`).join('');
   const draw = () => { box.innerHTML = `${a.ready ? '' : '<div class="alert warn">لتسجيل علامات المعلمات نفّذي ملف 063_juz_exams.sql في Supabase.</div>'}
@@ -111,11 +111,10 @@ export function openApprovals({ course, data, onClose }) {
   const reload = async () => { a = await loadApprovals(course); pick = null; draw(); };
 
   async function approve(x) {
-    const $ = s => box.querySelector(s), r = pick.r, base = { student_id: x.s.student_id, course_id: course.id, juz_no: x.n }, file = $('#ja-file')?.files[0], issued = $('#ja-issued')?.value || today();
-    if (!$('#ja-day').value) return toast('حددي تاريخ الاختبار', 'warn');
-    await run(sb.from('juz_tests').upsert({ ...base, result: r, tested_on: $('#ja-day').value, score: $('#ja-note').value.trim() || null }, { onConflict: 'student_id,course_id,juz_no' }));
-    changed = true; undo = { base, r, name: x.s.full_name, cert: null };
-    if (file) try { undo.cert = await saveCertificate({ base, file, issuedOn: issued }); } catch (e) { toast(`سُجّل الاجتياز، لكن لم تُرفع الشهادة: ${e.message} ارفعيها من «📎 رفع شهادة» في الجدول.`, 'warn', 9000); }
+    const $ = s => box.querySelector(s), r = pick.r, base = { student_id: x.s.student_id, course_id: course.id, juz_no: x.n }, file = $('#ja-file')?.files[0], date = day(x), score = $('#ja-note').value.trim() || null;
+    const cert = r === 'passed' ? await savePassed({ base, date, score, file }) : null;
+    if (r === 'failed') await run(sb.from('juz_tests').upsert({ ...base, result: r, tested_on: date, score }, { onConflict: 'student_id,course_id,juz_no' }));
+    changed = true; undo = { base, r, name: x.s.full_name, cert };
     await reload();
   }
   async function revert() {

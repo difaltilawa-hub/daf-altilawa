@@ -211,7 +211,7 @@ function courseHtml(P, e, C, staff) {
   const a = P.att.find(x => x.course_id === cid) || {};
   const attMap = new Map((C.attendance || []).map(r => [r.requirement_id, r]));
   const reqs = C.requirements || [];
-  const jp = P.juzP.filter(j => j.course_id === cid), jt = P.juzT.filter(j => j.course_id === cid), jc = P.certs.filter(j => j.course_id === cid);
+  const jp = P.juzP.filter(j => j.course_id === cid), jt = P.juzT.filter(j => j.course_id === cid && j.result === 'passed'), /* ما لم تجتزه لا يظهر في سجلها (تحديث 072) */ jc = P.certs.filter(j => j.course_id === cid && j.issued);
   const cfiles = new Set(P.files.map(f => f.certificate_id));
   const juzNos = [...new Set([...jp, ...jt, ...jc].map(x => x.juz_no))].sort((x, y) => x - y);
   const evl = C.evaluation, rch = C.reached, opts = C.options || [];
@@ -268,11 +268,10 @@ function courseHtml(P, e, C, staff) {
     </tbody></table></div>` : ''}`;
   const juzBox = !show('juz', juzNos.length) ? '' : `
     <div class="section-title">${icon('book')} الأجزاء والاختبارات والشهادات</div>
-    ${juzNos.length ? `<div class="table-wrap"><table><thead><tr><th>الجزء</th><th>الإتمام</th><th>الاختبار</th><th>الشهادة</th></tr></thead><tbody>
+    ${juzNos.length ? `<div class="table-wrap"><table><thead><tr><th>الجزء</th><th>الإتمام</th><th>الاختبار والشهادة</th></tr></thead><tbody>
       ${juzNos.map(n => { const p = jp.find(x => x.juz_no === n), t = jt.find(x => x.juz_no === n), c = jc.find(x => x.juz_no === n);
         return `<tr><td>${esc(juzLabel(n))}</td><td>${p?.completed ? `<span class="badge ok">أتمّته</span> ${fmtDate(p.completed_on)}` : '<span class="badge grey">لم تُتمّه</span>'}</td>
-        <td>${t ? `${badge(TEST_RESULTS, t.result)} ${t.tested_on ? fmtDate(t.tested_on) : ''} ${t.score ? '· ' + esc(t.score) : ''}` : '<span class="badge grey">لم تختبر</span>'}</td>
-        <td>${c?.issued ? `<span class="badge ok">صدرت</span> ${fmtDate(c.issued_on)}${cfiles.has(c.id) ? ` <button type="button" class="badge info clickable" data-cfile="${c.id}">📄 عرض الشهادة</button>` : ''}` : '<span class="badge grey">لم تصدر</span>'}</td></tr>`; }).join('')}
+        <td>${t || c ? badge(TEST_RESULTS, 'passed') : '<span class="muted">—</span>'} ${t?.score ? '· ' + esc(t.score) : ''}${c && cfiles.has(c.id) ? ` <button type="button" class="badge info clickable" data-cfile="${c.id}">📄 عرض الشهادة</button>` : ''}</td></tr>`; }).join('')}
     </tbody></table></div>` : `<div class="muted">لا توجد سجلات أجزاء في هذه الدورة.${staff && canEdit('juz') ? ` <a href="#/juz?course=${cid}">تسجيل إنجاز</a>` : ''}</div>`}`;
   const right = reachedBox + noteBox + evalBox;
   return `

@@ -67,27 +67,33 @@ export async function openCertFile(certId) {
   } catch (err) { w?.close(); toastError(err); }
 }
 
-/** يحفظ شهادة صادرة مع ملفها، ويرجع رقمها. base: { student_id, course_id, juz_no } */
-export async function saveCertificate({ base, file, issuedOn }) {
+/**
+ * الاجتياز والشهادة شيء واحد مربوط بالدورة (تحديث 072): يسجّل الاجتياز وشهادته معًا، ومعهما ملف الشهادة إن وُجد. يرجع رقم الشهادة.
+ * base: { student_id, course_id, juz_no }. date: تاريخ داخلي تشترطه القاعدة، لا يُطلب ولا يُعرض. test و cert: السجلان السابقان، ويبقى تاريخهما كما هو.
+ */
+export async function savePassed({ base, date, score, file, test, cert }) {
   let data;
-  if (file.type.startsWith('image/')) data = await shrinkImage(file, 1600, 0.85);
-  else if (file.type === 'application/pdf') { data = await readDataUrl(file); if (data.length > MAX_FILE) throw new Error('ملف PDF كبير. الحد الأقصى 2 ميجابايت تقريبًا. جرّبي ضغطه أو ارفعيه صورة.'); }
-  else throw new Error('نوع الملف غير مدعوم. اختاري صورة أو PDF');
-  const [cert] = await run(sb.from('certificates').upsert({ ...base, issued: true, issued_on: issuedOn }, { onConflict: 'student_id,course_id,juz_no' }).select());
-  await run(sb.from('certificate_files').upsert({ certificate_id: cert.id, student_id: base.student_id, file_name: file.name.slice(0, 200), file_type: data.slice(5, data.indexOf(';')), data }, { onConflict: 'certificate_id' }));
-  return cert.id;
+  if (file) { // الملف أولًا، فلا يُسجَّل شيء إن كان غير صالح
+    if (file.type.startsWith('image/')) data = await shrinkImage(file, 1600, 0.85);
+    else if (file.type === 'application/pdf') { data = await readDataUrl(file); if (data.length > MAX_FILE) throw new Error('ملف PDF كبير. الحد الأقصى 2 ميجابايت تقريبًا. جرّبي ضغطه أو ارفعيه صورة.'); }
+    else throw new Error('نوع الملف غير مدعوم. اختاري صورة أو PDF');
+  }
+  const on = { onConflict: 'student_id,course_id,juz_no' };
+  await run(sb.from('juz_tests').upsert({ ...base, result: 'passed', tested_on: test?.tested_on || date, ...(score === undefined ? {} : { score }) }, on));
+  const [c] = await run(sb.from('certificates').upsert({ ...base, issued: true, issued_on: cert?.issued_on || date }, on).select());
+  if (data) await run(sb.from('certificate_files').upsert({ certificate_id: c.id, student_id: base.student_id, file_name: file.name.slice(0, 200), file_type: data.slice(5, data.indexOf(';')), data }, { onConflict: 'certificate_id' }));
+  return c.id;
 }
 
-/** نافذة رفع شهادة لطالبة: تختار الجزء والملف. تُسجَّل الشهادة «صدرت» تلقائيًا. */
-export function uploadCertModal({ student, courseId, certs, files, onSaved }) {
+/** نافذة رفع شهادة لطالبة: تختار الجزء والملف. ويُسجَّل اجتياز الجزء معها. date كما في savePassed */
+export function uploadCertModal({ student, courseId, tests, certs, files, date, onSaved }) {
   const issued = certs.filter(c => c.issued);
   const firstNoFile = issued.find(c => !files.has(c.id))?.juz_no || '';
   const m = modal({
     title: `رفع شهادة — ${student.full_name}`,
     body: `<div class="field"><label>الجزء</label><select id="cf-juz">${Array.from({ length: 30 }, (_, i) => i + 1).map(n => { const c = certs.find(x => x.juz_no === n); return `<option value="${n}" ${n === firstNoFile ? 'selected' : ''}>${n} — ${esc(juzLabel(n))}${c && files.has(c.id) ? ' 📄 (يوجد ملف، سيُستبدل)' : c?.issued ? ' ★' : ''}</option>`; }).join('')}</select></div>
       <div class="field"><label>ملف الشهادة (صورة أو PDF)</label><input type="file" id="cf-file" accept="image/*,application/pdf"></div>
-      <div class="field"><label>تاريخ الإصدار</label><input type="date" id="cf-date" value="${today()}"></div>
-      <div class="muted" style="font-size:.85rem">الصور تُصغَّر تلقائيًا. ملف PDF حتى 2 ميجابايت تقريبًا. بعد الرفع تظهر الشهادة في صفحة الطالبة.</div>`,
+      <div class="muted" style="font-size:.85rem">الصور تُصغَّر تلقائيًا. ملف PDF حتى 2 ميجابايت تقريبًا. بعد الرفع يُسجَّل اجتياز الجزء في هذه الدورة، وتظهر الشهادة في صفحة الطالبة.</div>`,
     foot: `<button class="btn" id="cf-save">رفع وحفظ</button><button class="btn ghost" data-close>إلغاء</button>`,
   });
   m.el.querySelector('#cf-save').addEventListener('click', async e => {
@@ -95,8 +101,7 @@ export function uploadCertModal({ student, courseId, certs, files, onSaved }) {
     if (!file) return toast('اختاري ملف الشهادة', 'warn');
     e.target.disabled = true;
     try {
-      const old = certs.find(c => c.juz_no === j);
-      await saveCertificate({ base: { student_id: student.student_id, course_id: courseId, juz_no: j }, file, issuedOn: old?.issued ? old.issued_on : (m.el.querySelector('#cf-date').value || today()) });
+      await savePassed({ base: { student_id: student.student_id, course_id: courseId, juz_no: j }, file, date, test: tests.find(t => t.juz_no === j), cert: certs.find(c => c.juz_no === j) });
       toast('تم رفع الشهادة'); m.close(); onSaved && onSaved();
     } catch (err) { e.target.disabled = false; toastError(err); }
   });

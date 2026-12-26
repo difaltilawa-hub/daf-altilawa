@@ -20,7 +20,7 @@ const REPORTS = {
   cards: { label: 'تقرير بطاقات الإنجاز', filters: ['course', 'status', 'level', 'q'] },
   juz: { label: 'تقرير إنجاز الأجزاء', filters: ['courseAll', 'juz', 'completion', 'level', 'q'] },
   tests: { label: 'تقرير اختبارات الأجزاء', filters: ['courseAll', 'juz', 'testResult', 'level', 'q'] },
-  certificates: { label: 'الطالبات الحاصلات على شهادات', filters: ['courseAll', 'juz', 'q'] },
+  certificates: { label: 'الطالبات اللاتي اجتزن وأخذن الشهادة', filters: ['courseAll', 'juz', 'q'] },
   year_juz: { label: 'الأجزاء التي أنجزتها كل طالبة خلال عام', filters: ['year', 'q'] },
   teachers: { label: 'طالبات المعلمات حسب الفترة', filters: ['courseAll', 'teacher', 'q'] },
   compare: { label: 'مقارنة نتائج الدورات', filters: [] },
@@ -165,19 +165,21 @@ export async function render(el, { query }) {
       const [prog, tests, certs, em] = await Promise.all([fetchAll(() => sel('juz_progress')), fetchAll(() => sel('juz_tests')), fetchAll(() => sel('certificates')), enrMap(f.course)]);
       const key = x => x.student_id + '|' + x.course_id + '|' + x.juz_no;
       const T = new Map(tests.map(x => [key(x), x])), C = new Map(certs.map(x => [key(x), x])), Pm = new Map(prog.map(x => [key(x), x]));
-      const base = t === 'juz' ? prog : t === 'tests' ? tests : certs.filter(c => c.issued);
+      // الاجتياز والشهادة شيء واحد (تحديث 072)
+      const issued = certs.filter(c => c.issued), res = r => r.c?.issued ? 'passed' : r.t?.result || 'not_tested', noTest = issued.filter(c => !T.has(key(c)));
+      const base = t === 'juz' ? prog : t === 'tests' ? [...tests, ...noTest] : [...tests.filter(x => x.result === 'passed' || C.get(key(x))?.issued), ...noTest];
       let list = base.map(x => ({ x, e: em.get(x.student_id + '|' + x.course_id), p: Pm.get(key(x)), t: T.get(key(x)), c: C.get(key(x)) }))
         .filter(r => r.e && qMatch(r.e.full_name) && levelOk(r.e));
-      if (t === 'juz' && f.completion) list = list.filter(r => f.completion === 'done' ? r.p?.completed : f.completion === 'notdone' ? !r.p?.completed : (r.p?.completed && r.t?.result !== 'passed'));
-      if (t === 'tests' && f.testResult) list = list.filter(r => r.t?.result === f.testResult);
+      if (t === 'juz' && f.completion) list = list.filter(r => f.completion === 'done' ? r.p?.completed : f.completion === 'notdone' ? !r.p?.completed : (r.p?.completed && res(r) !== 'passed'));
+      if (t === 'tests' && f.testResult) list = list.filter(r => res(r) === f.testResult);
       list.sort((a, b) => a.x.juz_no - b.x.juz_no || arCompare(a.e.full_name, b.e.full_name));
       const distinctDone = new Set(list.filter(r => r.p?.completed).map(r => r.x.student_id + '|' + r.x.juz_no)).size;
       const summary = t === 'juz' ? `السجلات: ${list.length} — أجزاء منجزة (دون تكرار للطالبة نفسها): ${distinctDone} — عدد الطالبات: ${new Set(list.map(r => r.x.student_id)).size}`
-        : t === 'tests' ? `اجتزن: ${list.filter(r => r.t?.result === 'passed').length} — لم يجتزن: ${list.filter(r => r.t?.result === 'failed').length}`
-        : `شهادات صادرة: ${list.length}`;
-      return { summary, columns: ['الرقم', 'اسم الطالبة', 'الدورة', 'المستوى', 'الجزء', 'أتمّت الجزء', 'تاريخ الإتمام', 'الاختبار', 'تاريخ الاختبار', 'النتيجة/ملاحظات', 'الشهادة', 'تاريخ الإصدار'],
+        : t === 'tests' ? `اجتزن: ${list.filter(r => res(r) === 'passed').length} — لم يجتزن: ${list.filter(r => res(r) === 'failed').length}`
+        : `اجتزن وأخذن الشهادة: ${list.length}`;
+      return { summary, columns: ['الرقم', 'اسم الطالبة', 'الدورة', 'المستوى', 'الجزء', 'أتمّت الجزء', 'تاريخ الإتمام', 'الاختبار والشهادة', 'ملاحظات الاختبار'],
         rows: list.map(r => [r.e.student_no, r.e.full_name, r.e.course_name, r.e.current_level_name || '', juzLabel(r.x.juz_no), r.p ? (r.p.completed ? 'نعم' : 'لا') : '—', r.p?.completed_on || '',
-          TEST_RESULTS[r.t?.result || 'not_tested'].label, r.t?.tested_on || '', r.t?.score || '', r.c?.issued ? 'صدرت' : '', r.c?.issued_on || '']) };
+          TEST_RESULTS[res(r)].label, r.t?.score || '']) };
     }
     if (t === 'year_juz') {
       const y = parseInt(f.year, 10); if (!y) throw new Error('حددي العام');
@@ -214,11 +216,11 @@ export async function render(el, { query }) {
       const [stats, att, lv, prog, tests, certs] = await Promise.all([
         run(sb.from('v_course_stats').select('*').order('course_no')), fetchAll(() => sb.from('v_attendance_summary').select('*')),
         fetchAll(() => sb.from('enrollments').select('course_id, current_level_id, participation_status')), fetchAll(() => sb.from('juz_progress').select('course_id, student_id, juz_no').eq('completed', true)),
-        fetchAll(() => sb.from('juz_tests').select('course_id, student_id').eq('result', 'passed')), fetchAll(() => sb.from('certificates').select('course_id').eq('issued', true))]);
+        fetchAll(() => sb.from('juz_tests').select('course_id, student_id, juz_no').eq('result', 'passed')), fetchAll(() => sb.from('certificates').select('course_id, student_id, juz_no').eq('issued', true))]);
       const transitions = await fetchAll(() => sb.from('v_level_transitions').select('course_id, direction'));
       // المتوقفات: المسجّلات متوقفات في الدورة + من كانت معنا وما سجلت فيها (تحديث 050)
       const away = new Map(await Promise.all(stats.map(async s => [s.id, (await rpc('course_absent', { p_course: s.id }).catch(() => [])).filter(r => isAbsentStatus(r.missed) === 'paused').length])));
-      return { columns: ['الدورة', 'المشاركات', 'جديدات', 'مستمرات', 'متوقفات', 'عائدات', 'منسحبات', ...levels.map(l => l.name), 'انتقالات للأعلى', 'انتقالات للأدنى', 'نسبة الحضور %', 'بطاقات منجزة', 'أجزاء منجزة', 'اجتياز اختبارات', 'شهادات'],
+      return { columns: ['الدورة', 'المشاركات', 'جديدات', 'مستمرات', 'متوقفات', 'عائدات', 'منسحبات', ...levels.map(l => l.name), 'انتقالات للأعلى', 'انتقالات للأدنى', 'نسبة الحضور %', 'بطاقات منجزة', 'أجزاء منجزة', 'اجتياز وشهادات'],
         rows: stats.map(s => { const a = att.filter(x => x.course_id === s.id); const p = a.reduce((m, x) => m + x.present, 0), r = a.reduce((m, x) => m + x.present + x.absent_excused + x.absent_unexcused, 0);
           return [s.name, s.total_enrolled, s.new_count, s.continuing_count, s.paused_count + away.get(s.id), s.returned_count, s.withdrawn_count,
             // مستوى ليس من مستويات الدورة ولا طالبات فيه: «—» وليس صفرًا (تحديث 049)
@@ -226,7 +228,7 @@ export async function render(el, { query }) {
               || (levelsForCourse(levels, courses.find(c => c.id === s.id)).includes(l) ? 0 : '—')),
             transitions.filter(x => x.course_id === s.id && x.direction === 'up').length, transitions.filter(x => x.course_id === s.id && x.direction === 'down').length,
             r ? Math.round(1000 * p / r) / 10 : '', a.reduce((m, x) => m + x.cards_done, 0), new Set(prog.filter(x => x.course_id === s.id).map(x => x.student_id + '|' + x.juz_no)).size,
-            tests.filter(x => x.course_id === s.id).length, certs.filter(x => x.course_id === s.id).length]; }) };
+            new Set([...tests, ...certs].filter(x => x.course_id === s.id).map(x => x.student_id + '|' + x.juz_no)).size]; }) };
     }
     if (t === 'journey') {
       if (!f.student) throw new Error('اختاري الطالبة');
@@ -238,18 +240,18 @@ export async function render(el, { query }) {
         run(sb.from('student_actions').select('*, courses(name)').eq('student_id', sid).order('action_date')), run(sb.from('enrollment_notes').select('*').eq('student_id', sid).order('note_date')),
         run(sb.from('enrollment_tags').select('*').eq('student_id', sid)), run(sb.from('level_changes').select('*').eq('student_id', sid).order('changed_on').order('created_at'))]);
       enr.sort((a, b) => (a.start_date || '').localeCompare(b.start_date || '') || a.course_no - b.course_no);
+      const passedIn = f => [...new Set([...tests.filter(x => x.result === 'passed'), ...certs.filter(x => x.issued)].filter(f).map(x => x.juz_no))].sort((a, b) => a - b);
       const rows = enr.map(e => { const a = att.find(x => x.course_id === e.course_id) || {}; const ev = evs.find(x => x.course_id === e.course_id) || {};
         const tg = tv.filter(x => x.course_id === e.course_id && (x.value_bool || x.value_text)).map(x => { const tt = tags.find(y => y.id === x.tag_id); return tt ? (x.value_bool ? tt.name : `${tt.name}: ${x.value_text}`) : ''; }).join('، ');
         const lvl = lcs.filter(x => x.course_id === e.course_id).map(x => `${x.from_level_id ? levelName(x.from_level_id) + ' ← ' : ''}${levelName(x.to_level_id)}${x.week_no ? ` (${weekLabel(x.week_no)})` : ''}`).join(' | ');
         return [e.course_name, P(e.participation_status), levelName(e.start_level_id), e.current_level_name || '', lvl, ev.curriculum || '', ev.recitation_status || '', ev.recommendation || '',
           a.attendance_rate ?? '', `${a.cards_done ?? 0}/${a.cards_eligible ?? 0}`,
-          prog.filter(x => x.course_id === e.course_id && x.completed).map(x => x.juz_no).join('، '), tests.filter(x => x.course_id === e.course_id && x.result === 'passed').map(x => x.juz_no).join('، '),
-          certs.filter(x => x.course_id === e.course_id && x.issued).map(x => x.juz_no).join('، '), tg, notes.filter(n => n.course_id === e.course_id).map(n => n.body).join(' | ')]; });
+          prog.filter(x => x.course_id === e.course_id && x.completed).map(x => x.juz_no).join('، '), passedIn(x => x.course_id === e.course_id).join('، '), tg, notes.filter(n => n.course_id === e.course_id).map(n => n.body).join(' | ')]; });
       const done = new Set(prog.filter(x => x.completed).map(x => x.juz_no));
       return { title: `مسيرة الطالبة: ${st.full_name} (${st.student_no})`,
-        summary: `عدد الدورات: ${enr.length} — الأجزاء المنجزة: ${done.size} — اختبارات مجتازة: ${new Set(tests.filter(x => x.result === 'passed').map(x => x.juz_no)).size} — شهادات: ${certs.filter(c => c.issued).length}`,
+        summary: `عدد الدورات: ${enr.length} — الأجزاء المنجزة: ${done.size} — اجتازتها وأخذت شهادتها: ${passedIn(() => true).length}`,
         extra: acts.length ? `<h3>سجل الإجراءات</h3><ul class="timeline">${acts.map(a => `<li><b>${esc(ACTION_TYPES[a.action_type])}</b> ${a.courses ? '— ' + esc(a.courses.name) : ''} ${a.details ? `<small>(${esc(a.details)})</small>` : ''}<div class="t-date">${a.action_type === 'level_change' ? '' : fmtDate(a.action_date)} ${a.note ? '· ' + esc(a.note) : ''}</div></li>`).join('')}</ul>` : '',
-        columns: ['الدورة', 'المشاركة', 'مستوى البداية', 'المستوى الحالي/النهائي', 'انتقالات المستوى', 'المقرر', 'حالة التلاوة', 'التوصية', 'نسبة الحضور %', 'بطاقات الإنجاز', 'أجزاء أتمتها', 'اجتازت اختبار', 'شهادات', 'العلامات', 'الملاحظات'], rows };
+        columns: ['الدورة', 'المشاركة', 'مستوى البداية', 'المستوى الحالي/النهائي', 'انتقالات المستوى', 'المقرر', 'حالة التلاوة', 'التوصية', 'نسبة الحضور %', 'بطاقات الإنجاز', 'أجزاء أتمتها', 'اجتازت وأخذت الشهادة', 'العلامات', 'الملاحظات'], rows };
     }
     throw new Error('نوع تقرير غير معروف');
   }
