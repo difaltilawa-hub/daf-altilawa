@@ -8,10 +8,11 @@ export const TEACHER_VIEW = {
   none: ['لا يظهر شيء', 'لا اسم المعلمة ولا التقييم', 'مخفية', 'grey'],
 };
 export const VIEW_ITEMS = [
-  ['attendance', '✅', 'الحضور والإنجاز', 'حضورها وغيابها وبطاقاتها'], ['evaluation', '⭐', 'التقييم النهائي', 'حالة التلاوة والتوصية'],
+  ['attendance', '✅', 'الحضور والإنجاز', 'سطر نسبة الحضور وأعداد الغياب والبطاقات'], ['report', '📊', 'تقرير الإنجاز', 'رموزها في تقرير المشرفة، لكل أسابيع الدورة'],
   ['reached', '🏁', 'أين وصلت', 'ما كتبته المعلمة في نهاية الدورة'], ['tnote', '💬', 'ملاحظة المعلمة', 'ما كتبته المعلمة للطالبة في هذه الدورة'], ['juz', '📖', 'الأجزاء والشهادات', 'أجزاء هذه الدورة واختباراتها'],
   ['level', '📶', 'المستوى', 'مستواها وانتقالاتها في الدورة']];
-export const fullView = v => ({ teacher: 'full', group: true, hide_empty: true, ...Object.fromEntries(VIEW_ITEMS.map(([k]) => [k, true])), ...(v || {}) });
+// wnotes: ما كتبته المعلمة بجانب كل لقاء. مخفي ما لم تفعّله الإدارة، لأنه كُتب على أنه لا يصل للطالبة (تحديث 073)
+export const fullView = v => ({ teacher: 'full', group: true, hide_empty: true, wnotes: false, ...Object.fromEntries(VIEW_ITEMS.map(([k]) => [k, true])), ...(v || {}) });
 
 /** ما أُخفي عن الطالبة في الدورة، بالأسماء */
 export function hiddenNames(view) {

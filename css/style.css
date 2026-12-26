@@ -844,3 +844,15 @@ h1 small, h2 small, h3 small, .bc-t b .badge, table, .badge, .stat .value, .stat
 .cp-nums { display: flex; flex-wrap: wrap; gap: .4rem; }
 @media (max-width: 640px) { .st-group { grid-template-columns: repeat(2, 1fr); gap: .5rem; } .st-box { padding: .6rem .65rem; column-gap: .45rem; } .st-ic { width: 2rem; height: 2rem; font-size: 1rem; } .cp-cand { flex-direction: column; } }
 .st-table td:last-child { white-space: nowrap; }
+
+/* خانات ملف الطالبة التي تنفتح بالضغط (تحديث 073) */
+.pfd { border: 1px solid var(--rose-200); border-radius: 14px; overflow: hidden; background: #fff; margin-bottom: .6rem; }
+.pfd > summary, .pfd-head { display: flex; align-items: center; gap: .7rem; padding: .7rem .9rem; background: var(--rose-50); }
+.pfd > summary { list-style: none; cursor: pointer; } .pfd > summary::-webkit-details-marker { display: none; }
+.pfd-ic { font-size: 1.35rem; line-height: 1; } .pfd-t { flex: 1; min-width: 0; } .pfd-t b, .pfd-t small { display: block; } .pfd-t small { color: var(--muted); }
+.pfd-ch { font-size: 1.4rem; line-height: 1; color: var(--rose-500); transition: transform .2s; } .pfd[open] .pfd-ch { transform: rotate(180deg); }
+.pfd-body { padding: .7rem; } .pfd-body table { min-width: 0; width: 100%; } .pfd-body th, .pfd-body td { text-align: center; }
+.pfd-note { font-size: .85rem; white-space: pre-wrap; overflow-wrap: anywhere; margin-top: .25rem; }
+.pfd-sym { font-size: 1.2rem; line-height: 1.8; } .pfd-sym span { display: inline-block; margin: 0 .08rem; }
+.pfd-legend { display: flex; flex-wrap: wrap; gap: .3rem .9rem; font-size: .82rem; margin-top: .7rem; } .pfd-legend b { flex-basis: 100%; }
+.pfd-line { display: flex; flex-wrap: wrap; gap: .3rem 1.3rem; margin-bottom: .7rem; font-size: .92rem; }

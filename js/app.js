@@ -16,7 +16,6 @@ const routes = {
   course: () => import('./pages/course.js'),
   import: () => import('./pages/import.js'),
   attendance: () => import('./pages/attendance.js'),
-  evaluations: () => import('./pages/evaluations.js'),
   juz: () => import('./pages/juz.js'),
   actions: () => import('./pages/actions.js'),
   teachers: () => import('./pages/teachers.js'),
@@ -44,7 +43,6 @@ const NAV = [
   ['missing', 'clock', 'بيانات ناقصة', 'admin'],
   ['import-reports', 'upload', 'إدراج تقارير قديمة', 'old_reports'], // للمديرة زرها في الإعدادات (تحديث 046)
   ['attendance', 'checklist', 'الحضور والإنجاز'],
-  ['evaluations', 'star', 'التقييم والمناهج'],
   ['juz', 'book', 'إنجاز الأجزاء'],
   ['reports', 'chart', 'التقارير'],
   null,

@@ -233,25 +233,25 @@ export async function render(el, { query }) {
     if (t === 'journey') {
       if (!f.student) throw new Error('اختاري الطالبة');
       const sid = f.student;
-      const [st, enr, att, evs, prog, tests, certs, acts, notes, tv, lcs] = await Promise.all([
+      const [st, enr, att, rch, prog, tests, certs, acts, notes, tv, lcs] = await Promise.all([
         run(sb.from('students').select('*').eq('id', sid).single()), run(sb.from('v_enrollments').select('*').eq('student_id', sid)),
-        run(sb.from('v_attendance_summary').select('*').eq('student_id', sid)), run(sb.from('evaluations').select('*').eq('student_id', sid)),
+        run(sb.from('v_attendance_summary').select('*').eq('student_id', sid)), run(sb.from('course_reached').select('course_id, reached').eq('student_id', sid)),
         run(sb.from('juz_progress').select('*').eq('student_id', sid)), run(sb.from('juz_tests').select('*').eq('student_id', sid)), run(sb.from('certificates').select('*').eq('student_id', sid)),
         run(sb.from('student_actions').select('*, courses(name)').eq('student_id', sid).order('action_date')), run(sb.from('enrollment_notes').select('*').eq('student_id', sid).order('note_date')),
         run(sb.from('enrollment_tags').select('*').eq('student_id', sid)), run(sb.from('level_changes').select('*').eq('student_id', sid).order('changed_on').order('created_at'))]);
       enr.sort((a, b) => (a.start_date || '').localeCompare(b.start_date || '') || a.course_no - b.course_no);
       const passedIn = f => [...new Set([...tests.filter(x => x.result === 'passed'), ...certs.filter(x => x.issued)].filter(f).map(x => x.juz_no))].sort((a, b) => a - b);
-      const rows = enr.map(e => { const a = att.find(x => x.course_id === e.course_id) || {}; const ev = evs.find(x => x.course_id === e.course_id) || {};
+      const rows = enr.map(e => { const a = att.find(x => x.course_id === e.course_id) || {};
         const tg = tv.filter(x => x.course_id === e.course_id && (x.value_bool || x.value_text)).map(x => { const tt = tags.find(y => y.id === x.tag_id); return tt ? (x.value_bool ? tt.name : `${tt.name}: ${x.value_text}`) : ''; }).join('، ');
         const lvl = lcs.filter(x => x.course_id === e.course_id).map(x => `${x.from_level_id ? levelName(x.from_level_id) + ' ← ' : ''}${levelName(x.to_level_id)}${x.week_no ? ` (${weekLabel(x.week_no)})` : ''}`).join(' | ');
-        return [e.course_name, P(e.participation_status), levelName(e.start_level_id), e.current_level_name || '', lvl, ev.curriculum || '', ev.recitation_status || '', ev.recommendation || '',
+        return [e.course_name, P(e.participation_status), levelName(e.start_level_id), e.current_level_name || '', lvl, rch.find(x => x.course_id === e.course_id)?.reached || '',
           a.attendance_rate ?? '', `${a.cards_done ?? 0}/${a.cards_eligible ?? 0}`,
           prog.filter(x => x.course_id === e.course_id && x.completed).map(x => x.juz_no).join('، '), passedIn(x => x.course_id === e.course_id).join('، '), tg, notes.filter(n => n.course_id === e.course_id).map(n => n.body).join(' | ')]; });
       const done = new Set(prog.filter(x => x.completed).map(x => x.juz_no));
       return { title: `مسيرة الطالبة: ${st.full_name} (${st.student_no})`,
         summary: `عدد الدورات: ${enr.length} — الأجزاء المنجزة: ${done.size} — اجتازتها وأخذت شهادتها: ${passedIn(() => true).length}`,
         extra: acts.length ? `<h3>سجل الإجراءات</h3><ul class="timeline">${acts.map(a => `<li><b>${esc(ACTION_TYPES[a.action_type])}</b> ${a.courses ? '— ' + esc(a.courses.name) : ''} ${a.details ? `<small>(${esc(a.details)})</small>` : ''}<div class="t-date">${a.action_type === 'level_change' ? '' : fmtDate(a.action_date)} ${a.note ? '· ' + esc(a.note) : ''}</div></li>`).join('')}</ul>` : '',
-        columns: ['الدورة', 'المشاركة', 'مستوى البداية', 'المستوى الحالي/النهائي', 'انتقالات المستوى', 'المقرر', 'حالة التلاوة', 'التوصية', 'نسبة الحضور %', 'بطاقات الإنجاز', 'أجزاء أتمتها', 'اجتازت وأخذت الشهادة', 'العلامات', 'الملاحظات'], rows };
+        columns: ['الدورة', 'المشاركة', 'مستوى البداية', 'المستوى الحالي/النهائي', 'انتقالات المستوى', 'أين وصلت', 'نسبة الحضور %', 'بطاقات الإنجاز', 'أجزاء أتمتها', 'اجتازت وأخذت الشهادة', 'العلامات', 'الملاحظات'], rows };
     }
     throw new Error('نوع تقرير غير معروف');
   }

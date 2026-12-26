@@ -36,7 +36,8 @@ export async function studentViewPane(el) {
       body: `<div id="sv-form">
         ${many ? `<div class="alert ${mixed ? 'warn' : ''}">سيُحفظ نفس الاختيار لكل من: <b>${cs.map(c => esc(c.name)).join('، ')}</b>.${mixed ? ' إعداداتها الحالية مختلفة، والمعروض هنا إعداد أولها.' : ''}</div>` : ''}
         <div style="display:flex;justify-content:space-between;align-items:center;gap:.6rem;flex-wrap:wrap;margin-bottom:.8rem"><span class="muted">شيلي العلامة عن أي شيء ما تبغينه يظهر للطالبة.</span><button type="button" class="btn sm ghost" data-show-all>إظهار الكل</button></div>
-        <h3>🌷 معلمتها في الدورة</h3><div style="display:grid;gap:.55rem;margin-bottom:1.1rem">${Object.entries(TEACHER_VIEW).map(([k, [t, s]]) => opt(`type="radio" name="sv-t" value="${k}" ${v.teacher === k ? 'checked' : ''}`, t, s)).join('')}</div>
+        <h3>🌷 معلمتها في الدورة</h3><div style="display:grid;gap:.55rem;margin-bottom:1.1rem">${Object.entries(TEACHER_VIEW).map(([k, [t, s]]) => opt(`type="radio" name="sv-t" value="${k}" ${v.teacher === k ? 'checked' : ''}`, t, s)).join('')}
+          ${opt(`type="checkbox" data-k="wnotes" ${v.wnotes ? 'checked' : ''}`, '✍️ الملاحظات المكتوبة بجانب كل لقاء', 'مخفية تلقائيًا. إذا فعّلتيها تقرأ الطالبة كل ما كتبته المعلمة، حتى القديم')}</div>
         <h3>🌸 مجموعتها</h3><div style="margin-bottom:1.1rem">${opt(`type="checkbox" data-k="group" ${v.group ? 'checked' : ''}`, 'اسم المجموعة', 'تشوف اسم المجموعة اللي كانت فيها')}</div>
         <h3>باقي بيانات الدورة</h3><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:.55rem;margin-bottom:1.1rem">${VIEW_ITEMS.map(([k, ic, t, s]) => opt(`type="checkbox" data-k="${k}" ${v[k] ? 'checked' : ''}`, `${ic} ${t}`, s)).join('')}</div>
         <h3>الخانات اللي ما لها بيانات</h3>${opt(`type="checkbox" data-k="hide_empty" ${v.hide_empty ? 'checked' : ''}`, '🙈 إخفاء الخانات الفارغة تلقائيًا', 'إذا ما عندنا بيانات لطالبة في خانة، ما تظهر لها الخانة بدل ما تطلع فاضية')}
@@ -44,9 +45,9 @@ export async function studentViewPane(el) {
       foot: '<button class="btn" data-save>حفظ</button><button class="btn secondary" data-preview>👁️ معاينة صفحة الطالبة</button><button class="btn ghost" data-close>إلغاء</button>' });
     const f = m.el.querySelector('#sv-form');
     const read = () => ({ teacher: f.querySelector('[name=sv-t]:checked').value, ...Object.fromEntries([...f.querySelectorAll('[data-k]')].map(x => [x.dataset.k, x.checked])) });
-    const sum = () => { const off = hiddenNames(read()); f.querySelector('#sv-sum').innerHTML = `<b>النتيجة:</b> ${off.length ? `ما يظهر للطالبة: ${off.join('، ')}. والباقي يظهر لها.` : 'يظهر للطالبة كل شيء.'}`; };
+    const sum = () => { const off = hiddenNames(read()); f.querySelector('#sv-sum').innerHTML = `<b>النتيجة:</b> ${off.length ? `ما يظهر للطالبة: ${off.join('، ')}. والباقي يظهر لها.` : 'يظهر للطالبة كل شيء.'}${read().teacher === 'full' && !read().wnotes ? ' الملاحظات المكتوبة بجانب اللقاءات مخفية.' : ''}`; };
     sum(); f.addEventListener('change', sum);
-    f.querySelector('[data-show-all]').onclick = () => { f.querySelector('[value=full]').checked = true; f.querySelectorAll('[data-k]').forEach(x => { x.checked = true; }); sum(); };
+    f.querySelector('[data-show-all]').onclick = () => { f.querySelector('[value=full]').checked = true; f.querySelectorAll('[data-k]:not([data-k=wnotes])').forEach(x => { x.checked = true; }); sum(); };
     m.el.querySelector('[data-save]').onclick = async e => {
       const b = e.currentTarget, view = read(); b.disabled = true;
       try {

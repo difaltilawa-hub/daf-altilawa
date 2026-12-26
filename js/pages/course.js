@@ -151,7 +151,7 @@ export async function render(el, { id }) {
       </div>
     </div>
     <div class="actions no-print" style="margin-bottom:1rem">
-      ${[['attendance', `attendance?course=${id}`, 'checklist', 'الحضور والإنجاز'], ['evaluations', `evaluations?course=${id}`, 'star', 'التقييم'], ['juz', `juz?course=${id}`, 'book', 'الأجزاء'], ['reports', `reports?type=enrollments&course=${id}`, 'chart', 'تقرير الدورة']]
+      ${[['attendance', `attendance?course=${id}`, 'checklist', 'الحضور والإنجاز'], ['juz', `juz?course=${id}`, 'book', 'الأجزاء'], ['reports', `reports?type=enrollments&course=${id}`, 'chart', 'تقرير الدورة']]
         .filter(x => canOpen(x[0])).map(x => `<a class="btn ghost sm" href="#/${x[1]}">${icon(x[2])} ${x[3]}</a>`).join('')}
       ${canEdit('teacher_evals') ? '<button class="btn ghost sm" id="reached-paste">🏁 أين وصلت الطالبات</button>' : ''}
       ${canEdit('courses') ? `<button class="btn ghost sm" id="reqs">${icon('calendar')} إدارة الاستحقاقات</button><button class="btn ghost sm" id="edit">${icon('edit')} تعديل الدورة</button>` : ''}

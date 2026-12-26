@@ -157,7 +157,7 @@ export const seesAll = () => isAdmin() || has('viewer') || (has('editor') && !se
 /** صفحتها هي كمعلمة؟ */
 export const isMyTeacherPage = id => isTeacher() && !!id && id === session.profile.teacher_id;
 
-const SECTION_PAGES = { students: ['students'], courses: ['courses', 'course', 'import', 'actions'], attendance: ['attendance'], evaluations: ['evaluations'], juz: ['juz'],
+const SECTION_PAGES = { students: ['students'], courses: ['courses', 'course', 'import', 'actions'], attendance: ['attendance'], juz: ['juz'],
   teachers: ['teachers', 'teacher'], teacher_evals: ['teachers', 'teacher'], groups: ['supervision', 'sgroup'], old_reports: ['import-reports'] };
 /** هل تفتح هذه الصفحة بصلاحيات حسابها؟ */
 export function canOpen(page, id = null) {

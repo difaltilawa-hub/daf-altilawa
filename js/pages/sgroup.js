@@ -11,17 +11,13 @@ import { esc, modal, toast, toastError, confirmDialog, arCompare, emptyState, de
 import { icon } from '../icons.js';
 import { matchKey, matchEntries, plainName } from '../normalize.js';
 import { withdrawnMap, withdrawnPoints, withdrawnHtml, withdrawStudent, undoWithdraw } from '../withdrawn.js';
-import { isHoliday, HOLIDAY } from '../holidays.js';
+import { HOLIDAY } from '../holidays.js';
+import { markLogic, ordName, toAr, stripStars, fill } from '../marklogic.js';
 import { syncTeachers } from '../teachersync.js';
 import { groupMissing, groupCards, cardText, cardsTitle, weeksDone, weekText, cellText, loadSkip, resetMissing } from '../missing.js';
 
-const ORD = ['الأول', 'الثاني', 'الثالث', 'الرابع', 'الخامس', 'السادس', 'السابع', 'الثامن', 'التاسع', 'العاشر'];
-const toAr = n => String(n).replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[d]);
-const ordName = n => ORD[n - 1] || 'رقم ' + toAr(n);
 const stripNum = s => String(s).replace(/^[\s]*[\d٠-٩]+[\s]*[.\-)ـ:،]?[\s]*/, '').replace(/\s+/g, ' ').trim();
 const MEANINGS = { normal: 'عادي', absence: 'يُحسب غيابًا', incomplete: 'إنجاز ناقص' };
-const stripStars = t => String(t).replace(/[*_~>]/g, '').trim();
-const fill = (tpl, vars) => String(tpl ?? '').replace(/\{([^{}]+)\}/g, (m, k) => k in vars ? vars[k] : m);
 const TABS = [['track', '📋 المتابعة'], ['weekly', '📊 التقرير الأسبوعي'], ['absence', '🚫 الغيابات'], ['final', '🏁 نهاية الدورة'], ['setup', '⚙️ الإعداد']];
 
 async function copyText(text) {
@@ -51,13 +47,9 @@ export async function render(el, { id, query }) {
   let openSid = null, listIds = []; // الطالبة المفتوحة في المتابعة، وطالبات القائمة المعروضة (تحديث 059)
   let merge = null; // أسابيع التقرير المدمج [1, 2] (تحديث 054)
   let markMap, actMap, psBySt, stById, symById, course = null, skip = new Set(), pendMap = new Map(); // pendMap: خانات متروكة من تقرير قديم (تحديث 044)
-  // الرموز الموحدة من «إعدادات الإدارة» (الرموز القديمة غير الموحدة تبقى لعرض ما سُجّل بها فقط)
-  const live = () => syms.some(s => s.master_id) ? syms.filter(s => s.master_id) : syms;
-  const T = () => live().filter(s => s.kind === 'tilawa'), B = () => live().filter(s => s.kind === 'bataqa'), A = () => live().filter(s => s.kind === 'activity');
-  const C = () => live().find(s => s.kind === 'challenge') || null; // رمز التحدي
-  const chlWeeks = () => (G.challenge_weeks || []).filter(n => n >= 1 && n <= (G.total_weeks || 1));
-  // التحدي مفعّل في هذا الأسبوع؟ (بدون تحديد أسابيع = كل الأسابيع)
-  const chlOn = w => !!(G.challenge_enabled && C()) && (w == null || !chlWeeks().length || chlWeeks().includes(w));
+  // منطق الرموز مشترك مع ملف الطالبة (js/marklogic.js، تحديث 073)
+  const { live, T, B, A, C, chlWeeks, chlOn, spw, noCard, hol, sessionKeys, val, isAbs, followup, isFirst, chlDone, excellentAll, slots: slotsOf, legend } = markLogic({
+    get G() { return G; }, get syms() { return syms; }, get markMap() { return markMap; }, get symById() { return symById; }, get pendMap() { return pendMap; } });
   const rs = () => rsMerge(GS); // إعدادات التقرير العامة لكل المجموعات
 
   async function load() {
@@ -122,36 +114,11 @@ export async function render(el, { id, query }) {
   const chip = oid => optionChip(fopts.find(o => o.id === oid));
 
   // ------------------------------------------------ منطق الرموز (منقول من ملف المتابعة)
-  const spw = () => G.sessions_per_week || 1;
-  // آخر لقاء في الدورة (آخر أسبوع، آخر يوم): تلاوة فقط بدون بطاقة
-  const noCard = (w, d) => w === (G.total_weeks || 0) && d === spw();
-  // إجازة رسمية: لا خانات لهذا اللقاء، فلا يدخل في التقارير ولا الغياب ولا التميز، وما سُجّل فيه قبلها محفوظ ومخفي (تحديث 054)
-  const hol = (w, d) => isHoliday(G, w, d);
-  const sessionKeys = (w = 0) => { const k = []; for (let d = 1; d <= spw(); d++) { if (hol(w, d)) continue; k.push({ kind: 'lqa', d }); if (!noCard(w, d)) k.push({ kind: 'btq', d }); } return k; };
-  const val = (w, kind, d, sid) => { if (hol(w, d)) return null; const m = markMap.get(`${sid}|${w}|${d}|${kind}`); return m ? symById.get(m.symbol_id) || null : null; };
-  const isAbs = s => s?.meaning === 'absence';
   const isInc = s => s?.meaning === 'incomplete';
-  const followup = (w, d, sid) => isAbs(val(w, 'lqa', d, sid)); // غياب التلاوة = غياب تابع في البطاقة
   // «مزهرية» 🏺: بلغت غيابات بطاقتها قبل هذا اللقاء العدد المحدد في إعدادات الدورة. الغياب المعوَّض يبقى محسوبًا، والغياب التابع لا يُحسب (تحديث 043)
   const cardAbsBefore = (w, d, sid) => { let n = 0; for (let x = 1; x <= w; x++) for (let y = 1; y <= (x === w ? d - 1 : spw()); y++) if (!noCard(x, y) && !followup(x, y, sid) && isAbs(val(x, 'btq', y, sid))) n++; return n; };
   const isVase = (w, d, sid) => cardAbsBefore(w, d, sid) >= vaseN;
   const actVal = (w, sid, aid) => { let best = -1, v = false; for (const a of actMap.get(sid + '|' + aid) || []) if (a.week_no <= w && a.week_no > best) { best = a.week_no; v = a.is_on; } return v; };
-  // أول لقاء تحضره الطالبة مع المعلمة (أول لقاء تلاوة غير مسجّل كغياب) لا يكون له رمز
-  const firstMeeting = sid => { for (let w = 1; w <= (G.total_weeks || 1); w++) for (let d = 1; d <= spw(); d++) if (!hol(w, d) && !isAbs(val(w, 'lqa', d, sid))) return { w, d }; return null; };
-  // الخانة المتروكة من تقرير قديم لها رمز ينتظر التعبئة، فلا تُعامل كأول لقاء بلا رمز
-  const isFirst = (w, d, sid) => { if (pendMap.has(`${sid}|${w}|${d}|lqa`)) return false; const f = firstMeeting(sid); return !!f && f.w === w && f.d === d; };
-  const allTop = (w, sid) => sessionKeys(w).length > 0 && sessionKeys(w).every(s => {
-    if (s.kind === 'lqa' && isFirst(w, s.d, sid) && !val(w, 'lqa', s.d, sid)) return true; // أول لقاء بلا رمز لا يُسقط التميز
-    const top = (s.kind === 'lqa' ? T() : B()).find(x => x.is_basic !== false); if (!top) return false; // أعلى رمز = أول رمز أساسي
-    if (s.kind === 'btq' && followup(w, s.d, sid)) return false;
-    return val(w, s.kind, s.d, sid)?.id === top.id;
-  });
-  // إنجاز التحدي في الأسبوع (في يوم التحدي المحدد)
-  const chlDone = (w, sid) => { for (let d = 1; d <= 7; d++) if (markMap.has(`${sid}|${w}|${d}|chl`)) return true; return false; };
-  // التميز: أعلى رمز في كل اللقاءات، وفي أسابيع التحدي يلزم معه إنجاز التحدي (من لا تنجزه يسقط عنها التميز حتى لو أنجزت المطلوب)
-  const isExcellent = (w, sid) => allTop(w, sid) && (!chlOn(w) || hol(w, G.challenge_day) || chlDone(w, sid));
-  // متميزة في عدة أسابيع: كل أسبوع فيه لقاءات (أسبوع الإجازة الكامل لا يُحسب عليها)
-  const excellentAll = (weeks, sid) => { const l = weeks.filter(w => sessionKeys(w).length); return l.length > 0 && l.every(w => isExcellent(w, sid)); };
 
   async function setAct(sid, aid, w, on) {
     const data = { group_id: id, sup_student_id: sid, activity_id: aid, week_no: w, is_on: on };
@@ -332,22 +299,12 @@ export async function render(el, { id, query }) {
     const base = { 'الأسبوع': wName, 'رقم الأسبوع': W.map(num).join(' و'), 'اسم التميز': G.excellence_label, 'رمز التميز': G.excellence_emoji, 'المجموعة': G.name, 'الدورة': courseName };
     const exc = [];
     const rowsT = R.map((s, i) => {
-      const slots = [];
-      for (const w of W) {
-      for (const k of sessionKeys(w)) {
-        if (k.kind === 'lqa' && isFirst(w, k.d, s.id) && !val(w, 'lqa', k.d, s.id)) { if (S.first_meeting) slots.push(S.first_meeting); continue; } // أول لقاء بلا رمز
-        if (k.kind === 'btq' && followup(w, k.d, s.id)) { slots.push(S.followup); continue; }
-        const v = val(w, k.kind, k.d, s.id); slots.push(v && v.is_basic !== false ? v.emoji : S.empty_slot);
-      }
-      if (chlOn(w) && C().is_basic !== false && chlDone(w, s.id)) slots.push(C().emoji);
-      }
-      if (excellentAll(W, s.id)) { slots.push(G.excellence_emoji); exc.push(s.full_name); }
+      const slots = slotsOf(W, s.id, S); if (excellentAll(W, s.id)) exc.push(s.full_name);
       return fill(S.row, { ...base, 'الرقم': num(i + 1), 'الاسم': s.full_name, 'الرموز': slots.join(' ') });
     });
     const general = [fill(S.title, base), '', ...rowsT].join('\n') + '\n';
     const excT = fill(S.exc_title, base) + '\n\n' + (exc.length ? exc.map((n, i) => `${num(i + 1)}. ${n}`).join('\n') : S.exc_empty) + '\n';
-    const symT = fill(S.legend_title, base) + '\n\n' + [...T(), ...B()].filter(s => s.is_basic !== false).map(s => `${s.emoji} : ${s.label}`).join('\n') + `\n${S.followup} : ${S.followup_label}`
-      + (S.first_meeting ? `\n${S.first_meeting} : أول لقاء مع المعلمة` : '') + (W.some(x => chlOn(x)) && C().is_basic !== false ? `\n${C().emoji} : ${C().label}` : '') + `\n${G.excellence_emoji} : ${G.excellence_label}`;
+    const symT = fill(S.legend_title, base) + '\n\n' + legend(W, S).join('\n');
     const namesOf = a => R.filter(s => W.some(x => actVal(x, s.id, a.id))).map(s => s.full_name);
     const list = (names, empty) => names.length ? names.map((n, i) => `${num(i + 1)}. ${n}`).join('\n') : empty;
     // التقارير الإضافية (من صفحة إعدادات التقرير): كل تقرير مربوط برمز فعالية
@@ -544,11 +501,10 @@ export async function render(el, { id, query }) {
   }
 
   async function openStudentInfo(sid) {
-    const [st, enr, ps, ev, fopts, sets] = await Promise.all([
+    const [st, enr, ps, fopts, sets] = await Promise.all([
       run(sb.from('students').select('*').eq('id', sid)).then(r => r[0]),
       G.course_id ? run(sb.from('v_enrollments').select('*').eq('student_id', sid).eq('course_id', G.course_id)).then(r => r[0]) : null,
       G.course_id ? run(sb.from('period_students').select('*, teacher_periods(name, time_text, teacher_id, teachers(full_name))').eq('student_id', sid).eq('course_id', G.course_id)).catch(() => []) : [],
-      G.course_id ? run(sb.from('evaluations').select('*').eq('student_id', sid).eq('course_id', G.course_id)).then(r => r[0]).catch(() => null) : null,
       getFieldOptions().catch(() => []), getSettingsFor(G.course_id)]);
     if (!st) return toast('لا يمكن عرض بيانات هذه الطالبة', 'warn');
     const f1 = sets.teacher_field1_name || 'القائمة 1', f2 = sets.teacher_field2_name || 'القائمة 2';
@@ -567,9 +523,7 @@ export async function render(el, { id, query }) {
       ${ps.length ? `<div class="table-wrap"><table><thead><tr><th rowspan="2">المعلمة / الفترة</th><th colspan="3">اللقاء الأول</th><th colspan="3">اللقاء الثاني</th></tr>
         <tr>${[1, 2].map(() => `<th>${esc(f1)}</th><th>${esc(f2)}</th><th>ملاحظات</th>`).join('')}</tr></thead><tbody>
         ${ps.map(x => `<tr><td>${esc(x.teacher_periods?.teachers?.full_name)} / ${esc(x.teacher_periods?.name)}</td>${['m1', 'm2'].map(k => `<td>${chip(x[k + '_opt1_id'])}</td><td>${chip(x[k + '_opt2_id'])}</td><td>${esc(x[k + '_note'] || '—')}</td>`).join('')}</tr>`).join('')}
-        </tbody></table></div>` : '<div class="muted">لم تُوزَّع على معلمة في هذه الدورة.</div>'}
-      ${ev ? `<div class="section-title">${icon('star')} التقييم</div><dl class="kv">${ev.curriculum ? `<dt>المقرر (قديم)</dt><dd>${esc(ev.curriculum)}</dd>` : ''}<dt>حالة التلاوة</dt><dd>${esc(ev.recitation_status || '—')}</dd>
-        <dt>اللحون الجلية</dt><dd>${esc(ev.clear_errors || '—')}</dd><dt>الملاحظات</dt><dd>${esc(ev.notes || '—')}</dd><dt>التوصية</dt><dd>${esc(ev.recommendation || '—')}</dd></dl>` : ''}`, foot: '<button class="btn ghost" data-close>إغلاق</button>' });
+        </tbody></table></div>` : '<div class="muted">لم تُوزَّع على معلمة في هذه الدورة.</div>'}`, foot: '<button class="btn ghost" data-close>إغلاق</button>' });
     m.el.querySelector('#st-save')?.addEventListener('click', async () => {
       const f = m.el.querySelector('#st-f'); if (!f.reportValidity()) return;
       const phone = f.phone.value.trim();
