@@ -54,5 +54,7 @@ export const ORDINALS_F = ['الأولى', 'الثانية', 'الثالثة', '
 export const weekLabel = n => `الأسبوع ${ORDINALS[n - 1] || n}`;
 /** خانة التاريخ في سجل الإجراءات: انتقال المستوى يظهر بأسبوعه، لأن تاريخه تقريبي */
 export const levelActionWeek = a => (a.details || '').match(/· (الأسبوع [^·(]+)/)?.[1].trim() || '—';
+/** مستوى «غير محدد / لم يحدد»: يبقى في القوائم، ولا يُعد في الأرقام والإحصائيات (تحديث 076) */
+export const isUnsetLevel = name => /(^|\s)(غير|لم)\s+(ال)?[ميت]حدد/.test(String(name || '').replace(/[\u064B-\u0652\u0640]/g, ''));
 export const juzLabel = n => `الجزء ${ORDINALS[n - 1] || n} (${JUZ_NAMES[n - 1] || ''})`;
 export const TAG_COLORS = ['#b5577a', '#9a4f69', '#d4889f', '#c9944a', '#7a6fb0', '#5f8f74', '#4f86a8', '#8f7c84', '#c0605e', '#a36fa0'];

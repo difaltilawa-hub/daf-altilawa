@@ -2,6 +2,7 @@
 // نفس الصفحة للعامة ولطاقم العمل؛ طاقم العمل يرى كل الأرقام + ملخص الحضور.
 import { esc, pct, fmtDate, courseBadge } from './ui.js';
 import { themeAttr } from './theme.js';
+import { isUnsetLevel } from './constants.js';
 
 export const TOTAL_NUMS = [['t_students', 'إجمالي الطالبات'], ['t_courses', 'إجمالي الدورات'], ['t_meetings', 'لقاءات التلاوة', 'حضرتها الطالبات في كل الدورات'],
   ['t_juz', 'الأجزاء المنجزة'], ['t_certs', 'الشهادات الصادرة'], ['t_levels', 'طالبات كل مستوى', 'حسب آخر مستوى وصلت له الطالبة']];
@@ -10,8 +11,6 @@ export const COURSE_NUMS = [['c_total', 'المشاركات في الدورة'],
 const CLS = { c_total: 'accent', c_continuing: 'ok', c_paused: 'warn', c_withdrawn: 'err', t_students: 'accent', t_juz: 'ok', t_meetings: 'ok' };
 
 const fmtN = n => Number(n || 0).toLocaleString('en-US');
-// تحديث 074: مستوى «غير محدد / لم يحدد» لا يظهر في أرقام الصفحة الرئيسية (يبقى في قائمة المستويات وسجلات الطالبات)
-const isUnsetLevel = name => /(^|\s)(غير|لم)\s+(ال)?[ميت]حدد/.test(String(name || '').replace(/[\u064B-\u0652\u0640]/g, ''));
 const safeLink = u => /^https?:\/\//i.test(u || '') ? u : null;
 export function announcementsHtml(list) {
   return (list || []).length ? `<div class="ann-list">${list.map(a => { const l = safeLink(a.link); return `<div class="ann ${a.image ? 'has-img' : ''} wide">

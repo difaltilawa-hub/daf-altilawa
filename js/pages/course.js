@@ -2,7 +2,7 @@ import { sb, run, rpc, fetchAll, getLevels, levelsForCourse, lastLevels, getTags
 import { setPageCourse } from '../theme.js';
 import { esc, options, mapOptions, courseBadge, participationBadge, fmtDate, emptyState, debounce, arCompare, formModal, modal, toast, toastError, confirmDialog, today } from '../ui.js';
 import { icon } from '../icons.js';
-import { PARTICIPATION, REQ_KINDS } from '../constants.js';
+import { PARTICIPATION, REQ_KINDS, isUnsetLevel } from '../constants.js';
 import { normalizeName } from '../normalize.js';
 import { isAbsentStatus } from '../lapsed.js';
 import { loadNotes, notesHtml, asNote } from '../teachernotes.js';
@@ -95,7 +95,7 @@ export async function render(el, { id }) {
     const cnt = f => enr.filter(f).length;
     const s = (l, v, c = '') => `<div class="stat ${c}"><div class="label">${esc(l)}</div><div class="value">${v}</div></div>`;
     return s('إجمالي المشاركات', enr.length, 'accent')
-      + lvUsed(enr.filter(e => e.participation_status !== 'withdrawn')).map(l => s(l.name, cnt(e => e.current_level_id === l.id && e.participation_status !== 'withdrawn'))).join('')
+      + lvUsed(enr.filter(e => e.participation_status !== 'withdrawn')).filter(l => !isUnsetLevel(l.name)).map(l => s(l.name, cnt(e => e.current_level_id === l.id && e.participation_status !== 'withdrawn'))).join('')
       + Object.entries(PARTICIPATION).map(([k, v]) => s(v.label, cnt(e => e.participation_status === k) + (k === 'paused' ? absentN : 0), k === 'withdrawn' ? 'err' : k === 'paused' ? 'warn' : '')).join('')
       + tags.filter(t => t.value_type !== 'text').map(t => s(t.name, cnt(e => isActiveTag(e.student_id, t)))).join('');
   }

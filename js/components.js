@@ -96,8 +96,10 @@ function courseWeeks(c) {
   const now = running ? Math.min(total, Math.floor((Date.parse(t) - Date.parse(c.start_date)) / 6048e5) + 1) : null;
   return { now, list: n => Array.from({ length: Math.max(now || total, n || 0) }, (_, i) => ({ id: String(i + 1), name: weekLabel(i + 1) + (i + 1 === now ? ' (الحالي)' : '') })) };
 }
+/** الأسبوع الحالي للدورة، أو null إذا انتهت أو لم تبدأ */
+export const courseWeekNow = c => courseWeeks(c).now;
 const weekField = (c, selected) => `<div class="field"><label>أسبوع الانتقال (اختياري)</label><select name="week">${options([{ id: '', name: 'غير محدد' }, ...courseWeeks(c).list(selected)], String(selected || ''))}</select></div>`;
-const need065 = e => /change_level|set_level_change_week/.test(e.raw?.message || '') && e.raw?.code === 'PGRST202' ? new Error('نفّذي ملف 065_level_week.sql في Supabase أولًا، ثم حدّثي الصفحة.') : e;
+export const need065 = e => /change_level|set_level_change_week/.test(e.raw?.message || '') && e.raw?.code === 'PGRST202' ? new Error('نفّذي ملف 065_level_week.sql في Supabase أولًا، ثم حدّثي الصفحة.') : e;
 
 /** تصحيح أسبوع انتقال مسجّل */
 export async function openLevelWeek({ change, enrollment, from, to, onSaved }) {

@@ -2,7 +2,7 @@ import { generalChecker, isAbsentStatus, GENERAL_ALL } from '../lapsed.js';
 import { sb, run, rpc, fetchAll, getCourses, getLevels, levelsForCourse, getTags, getFieldOptions, getSettings, getSettingsFor, currentCourseOf } from '../db.js';
 import { esc, options, mapOptions, emptyState, fmtDate, toast, toastError, arCompare, today } from '../ui.js';
 import { icon } from '../icons.js';
-import { PARTICIPATION, TEST_RESULTS, ACTION_TYPES, juzLabel, weekLabel } from '../constants.js';
+import { PARTICIPATION, TEST_RESULTS, ACTION_TYPES, juzLabel, weekLabel, isUnsetLevel } from '../constants.js';
 import { normalizeName } from '../normalize.js';
 import { exportCSV, exportXlsx } from '../xlsx.js';
 import { juzOptions } from '../components.js';
@@ -120,8 +120,10 @@ export async function render(el, { query }) {
     }
     if (t === 'transitions') {
       const rows = await fetchAll(() => { let q = sb.from('v_level_transitions').select('*').order('changed_on'); if (f.course) q = q.eq('course_id', f.course); if (f.direction) q = q.eq('direction', f.direction); return q; });
-      const list = rows.filter(r => qMatch(r.full_name));
-      const up = list.filter(r => r.direction === 'up').length, down = list.filter(r => r.direction === 'down').length;
+      // تصنيف طالبة لم يتحدد مستواها ليس انتقالًا للأعلى ولا للأدنى (تحديث 076)
+      const placed = r => isUnsetLevel(r.from_level_name) || isUnsetLevel(r.to_level_name);
+      const list = rows.filter(r => qMatch(r.full_name) && !(f.direction && placed(r)));
+      const up = list.filter(r => r.direction === 'up' && !placed(r)).length, down = list.filter(r => r.direction === 'down' && !placed(r)).length;
       return { summary: `عدد الانتقالات: ${list.length} — من الأدنى إلى الأعلى: ${up} — من الأعلى إلى الأدنى: ${down} — عدد الطالبات: ${new Set(list.map(r => r.student_id + r.course_id)).size}`,
         columns: ['الرقم', 'اسم الطالبة', 'الدورة', 'من مستوى', 'إلى مستوى', 'أسبوع الانتقال', 'ملاحظة'],
         rows: list.map(r => [r.student_no, r.full_name, r.course_name, r.from_level_name, r.to_level_name, r.week_no ? weekLabel(r.week_no) : 'غير محدد', r.note || '']) };
@@ -130,7 +132,7 @@ export async function render(el, { query }) {
       needCourse();
       const rows = await rpc('levels_on_date', { p_course: f.course, p_date: f.date });
       const list = rows.filter(r => !f.level || r.level_id === f.level);
-      const counts = levelsForCourse(levels, courses.find(c => c.id === f.course), rows.map(r => r.level_id)).map(l => `${l.name}: ${rows.filter(r => r.level_id === l.id).length}`).join(' — ');
+      const counts = levelsForCourse(levels, courses.find(c => c.id === f.course), rows.map(r => r.level_id)).filter(l => !isUnsetLevel(l.name)).map(l => `${l.name}: ${rows.filter(r => r.level_id === l.id).length}`).join(' — ');
       return { title: `${courseName(f.course)} — بتاريخ ${f.date}`, summary: counts,
         columns: ['الرقم', 'اسم الطالبة', 'حالة المشاركة الآن', `المستوى في ${f.date}`, 'مستوى بداية الدورة', 'مستوى نهاية الدورة'],
         rows: list.map(r => [r.student_no, r.full_name, P(r.participation_status), r.level_name || '', r.start_level_name || '', r.end_level_name || '']) };
@@ -217,14 +219,15 @@ export async function render(el, { query }) {
         run(sb.from('v_course_stats').select('*').order('course_no')), fetchAll(() => sb.from('v_attendance_summary').select('*')),
         fetchAll(() => sb.from('enrollments').select('course_id, current_level_id, participation_status')), fetchAll(() => sb.from('juz_progress').select('course_id, student_id, juz_no').eq('completed', true)),
         fetchAll(() => sb.from('juz_tests').select('course_id, student_id, juz_no').eq('result', 'passed')), fetchAll(() => sb.from('certificates').select('course_id, student_id, juz_no').eq('issued', true))]);
-      const transitions = await fetchAll(() => sb.from('v_level_transitions').select('course_id, direction'));
+      const transitions = (await fetchAll(() => sb.from('v_level_transitions').select('course_id, direction, from_level_name, to_level_name'))).filter(x => !isUnsetLevel(x.from_level_name) && !isUnsetLevel(x.to_level_name));
+      const shownLevels = levels.filter(l => !isUnsetLevel(l.name)); // «غير محدد» لا يدخل في الإحصائيات (تحديث 076)
       // المتوقفات: المسجّلات متوقفات في الدورة + من كانت معنا وما سجلت فيها (تحديث 050)
       const away = new Map(await Promise.all(stats.map(async s => [s.id, (await rpc('course_absent', { p_course: s.id }).catch(() => [])).filter(r => isAbsentStatus(r.missed) === 'paused').length])));
-      return { columns: ['الدورة', 'المشاركات', 'جديدات', 'مستمرات', 'متوقفات', 'عائدات', 'منسحبات', ...levels.map(l => l.name), 'انتقالات للأعلى', 'انتقالات للأدنى', 'نسبة الحضور %', 'بطاقات منجزة', 'أجزاء منجزة', 'اجتياز وشهادات'],
+      return { columns: ['الدورة', 'المشاركات', 'جديدات', 'مستمرات', 'متوقفات', 'عائدات', 'منسحبات', ...shownLevels.map(l => l.name), 'انتقالات للأعلى', 'انتقالات للأدنى', 'نسبة الحضور %', 'بطاقات منجزة', 'أجزاء منجزة', 'اجتياز وشهادات'],
         rows: stats.map(s => { const a = att.filter(x => x.course_id === s.id); const p = a.reduce((m, x) => m + x.present, 0), r = a.reduce((m, x) => m + x.present + x.absent_excused + x.absent_unexcused, 0);
           return [s.name, s.total_enrolled, s.new_count, s.continuing_count, s.paused_count + away.get(s.id), s.returned_count, s.withdrawn_count,
             // مستوى ليس من مستويات الدورة ولا طالبات فيه: «—» وليس صفرًا (تحديث 049)
-            ...levels.map(l => lv.filter(x => x.course_id === s.id && x.current_level_id === l.id && x.participation_status !== 'withdrawn').length
+            ...shownLevels.map(l => lv.filter(x => x.course_id === s.id && x.current_level_id === l.id && x.participation_status !== 'withdrawn').length
               || (levelsForCourse(levels, courses.find(c => c.id === s.id)).includes(l) ? 0 : '—')),
             transitions.filter(x => x.course_id === s.id && x.direction === 'up').length, transitions.filter(x => x.course_id === s.id && x.direction === 'down').length,
             r ? Math.round(1000 * p / r) / 10 : '', a.reduce((m, x) => m + x.cards_done, 0), new Set(prog.filter(x => x.course_id === s.id).map(x => x.student_id + '|' + x.juz_no)).size,
