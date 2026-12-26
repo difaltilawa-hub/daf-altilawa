@@ -1,75 +1,191 @@
-import { sb, run, rpc, fetchAll, canEdit, isAdmin } from '../db.js';
-import { generalChecker, stateBadge, GENERAL_ALL } from '../lapsed.js';
-import { esc, mapOptions, fmtDate, emptyState, arCompare, debounce, confirmDialog, toast, toastError, formModal } from '../ui.js';
+import { sb, run, rpc, fetchAll, getCourses, canEdit, isAdmin } from '../db.js';
+import { generalChecker, courseSequence, missedText, stateBadge, GENERAL_ALL } from '../lapsed.js';
+import { esc, options, fmtDate, emptyState, loader, today, arCompare, debounce, confirmDialog, toast, toastError, formModal } from '../ui.js';
 import { icon } from '../icons.js';
-import { normalizeName } from '../normalize.js';
+import { normalizeName, plainName } from '../normalize.js';
 import { openStudentForm } from '../components.js';
-import { exportCSV, exportXlsx } from '../xlsx.js';
+import { exportXlsx } from '../xlsx.js';
+import { openContactsPaste } from '../contactspaste.js';
+
+// خيارات الصفحة (تحديث 071): كل خيار يعرض من يخصه ببياناته الكاملة. الأجزاء لها صفحتها
+const STATES = { '': ['كل الطالبات', '👩‍🎓'], active: ['نشطة', '🌸'], paused: ['متوقفة', '⏸️'], lapsed: ['منقطعة', '🍂'], withdrawn: ['منسحبة', '👋'], archived: ['مؤرشفة', '🗂️'] };
+const GAPS = { reached: ['ما عندهن «أين وصلت»', '🏁'], phone: ['بدون رقم تواصل', '📱'], teacher: ['بدون معلمة في الدورة', '🌷'] };
+const PAGE = 300;
+const loadStudents = () => fetchAll(() => sb.from('students').select('id, student_no, full_name, phone, registered_on, general_status, enrollments(course_id, participation_status, withdrawn_on)').order('student_no'));
 
 export async function render(el, { query }) {
-  let students = await fetchAll(() => sb.from('students').select('id, student_no, full_name, phone, registered_on, general_status, enrollments(course_id)').order('student_no'));
-  let check = await generalChecker();
+  let students = await loadStudents(), check = await generalChecker(), info = null; // info: المعلمات وأين وصلت، تُحمَّل بعد ظهور القائمة
+  const courses = await getCourses(), cById = new Map(courses.map(c => [c.id, c]));
+  const seq = await courseSequence(), rn = new Map(seq.map(s => [s.course_id, s.rn])), at = id => rn.get(id) ?? 1000 + (cById.get(id)?.course_no || 0);
+  const cName = id => cById.get(id)?.name || 'دورة', over = c => !!c && (c.status === 'finished' || (!!c.end_date && c.end_date < today()));
   const cntOf = s => (s.enrollments || []).length;
   const stateOf = s => check((s.enrollments || []).map(e => e.course_id), s.general_status);
-  const state = { q: query.q || '', status: query.status || '', sort: 'name' };
+  const state = { q: query.q || '', view: query.view in GAPS ? query.view : query.status in STATES ? query.status : '', sort: 'name', course: '', teacher: '', show: 'no', limit: PAGE };
+
+  const enrOf = s => [...(s.enrollments || [])].sort((a, b) => at(b.course_id) - at(a.course_id));
+  const left = s => enrOf(s).filter(e => e.participation_status === 'withdrawn');
+  const key = (sid, cid) => `${sid}|${cid}`;
+  const reachedIn = (s, cid) => info?.reached.get(key(s.id, cid)) || '';
+  const teacherIn = (s, cid) => info?.teacher.get(key(s.id, cid)) || null;
+  const stopped = s => { const e = enrOf(s).find(e => reachedIn(s, e.course_id)); return e ? { text: reachedIn(s, e.course_id), course: e.course_id } : null; };
+  const counted = s => !['withdrawn', 'archived'].includes(s.general_status); // المنسحبات والمؤرشفات لا تُحسب ناقصة
+  const inView = (s, v) => !v || (v === 'withdrawn' ? s.general_status === 'withdrawn' || left(s).length > 0 : stateOf(s).key === v);
+
+  async function loadInfo() {
+    const [periods, links, reached, teachers] = await Promise.all([
+      fetchAll(() => sb.from('teacher_periods').select('id, teacher_id, course_id, name, sort_order').order('id')),
+      fetchAll(() => sb.from('period_students').select('id, student_id, course_id, period_id').order('id')),
+      fetchAll(() => sb.from('course_reached').select('student_id, course_id, reached').order('student_id').order('course_id')),
+      fetchAll(() => sb.from('teachers').select('id, full_name').order('id')),
+    ]);
+    const pos = new Map(periods.map(p => [p.id, p])), tName = new Map(teachers.map(t => [t.id, plainName(t.full_name)])), lastP = new Map();
+    for (const l of links) { const k = key(l.student_id, l.course_id), p = pos.get(l.period_id), cur = lastP.get(k); if (p && (!cur || (p.sort_order || 0) >= (cur.sort_order || 0))) lastP.set(k, p); } // صاحبة آخر فترة لها في الدورة
+    info = { periods, tName, teacher: new Map([...lastP].map(([k, p]) => [k, { id: p.teacher_id, name: tName.get(p.teacher_id) || 'معلمة' }])), reached: new Map(reached.map(r => [key(r.student_id, r.course_id), r.reached])) };
+  }
+
+  // صفوف الناقص: طالبة ودورتها
+  const withTeachers = () => new Set(info.periods.map(p => p.course_id));
+  const gapRows = v => {
+    if (v === 'phone') return students.filter(s => counted(s) && !s.phone).map(s => ({ s }));
+    if (!info) return [];
+    const has = v === 'teacher' && withTeachers();
+    return students.filter(counted).flatMap(s => enrOf(s).filter(e => e.participation_status !== 'withdrawn' && (v === 'reached' ? over(cById.get(e.course_id)) && !reachedIn(s, e.course_id) : has.has(e.course_id) && !teacherIn(s, e.course_id))).map(e => ({ s, cid: e.course_id })));
+  };
+  const reachedRows = () => state.show === 'no' ? gapRows('reached') : students.flatMap(s => enrOf(s).filter(e => reachedIn(s, e.course_id) || (state.show === 'all' && counted(s) && e.participation_status !== 'withdrawn' && over(cById.get(e.course_id)))).map(e => ({ s, cid: e.course_id })));
 
   el.innerHTML = `
     <div class="page-head">
       <div><h1>الطالبات</h1><div class="sub">السجل الرئيسي الموحد لجميع الطالبات</div></div>
       <div class="actions">
-        ${canEdit('students') ? `<button class="btn" id="add">${icon('plus')} إضافة طالبة</button>` : ''}
+        ${canEdit('students') ? `<button class="btn" id="contacts">📱 لصق جهات الاتصال</button><button class="btn secondary" id="add">${icon('plus')} إضافة طالبة</button>` : ''}
         ${isAdmin() ? `<button class="btn secondary" id="merge">${icon('merge')} دمج سجلين مكررين</button>` : ''}
         <button class="btn ghost" id="exp">${icon('download')} تصدير Excel</button>
         ${canEdit('students') ? '<button class="btn ghost" id="codes">🔑 رموز الدخول</button>' : ''}
       </div>
     </div>
+    <div class="st-boxes" id="boxes"></div>
     <div class="card">
       <div class="filters">
         <div class="grow"><label>بحث بالاسم أو الرقم التعريفي</label><input id="q" type="search" value="${esc(state.q)}" placeholder="مثال: أسماء أو 1005"></div>
-        <div><label>الحالة العامة</label><select id="status">${mapOptions(GENERAL_ALL, state.status, 'الكل')}</select></div>
-        <div><label>الترتيب</label><select id="sort"><option value="name">أبجديًا</option><option value="no">الرقم التعريفي</option><option value="reg">الأحدث تسجيلًا</option><option value="courses">عدد الدورات</option></select></div>
+        <div><label>الحالة العامة</label><select id="status"><optgroup label="الحالة">${Object.entries(STATES).map(([k, x]) => `<option value="${k}">${k ? x[0] : 'الكل'}</option>`).join('')}</optgroup><optgroup label="بيانات ناقصة">${Object.entries(GAPS).map(([k, x]) => `<option value="${k}">${x[0]}</option>`).join('')}</optgroup></select></div>
+        <div data-for="reached"><label>العرض</label><select id="show"><option value="no">الناقصات فقط</option><option value="yes">المكتوب لهن</option><option value="all">الكل</option></select></div>
+        <div data-for="reached teacher"><label>الدورة</label><select id="f-course"></select></div>
+        <div data-for="reached"><label>المعلمة</label><select id="f-teacher"></select></div>
+        <div data-for="states"><label>الترتيب</label><select id="sort"><option value="name">أبجديًا</option><option value="no">الرقم التعريفي</option><option value="reg">الأحدث تسجيلًا</option><option value="courses">عدد الدورات</option></select></div>
       </div>
       <div id="count" class="muted" style="margin-bottom:.5rem"></div>
-      <div class="table-wrap"><table>
-        <thead><tr><th>الرقم</th><th>اسم الطالبة</th><th>رقم التواصل</th><th>تاريخ التسجيل</th><th>الحالة العامة</th><th class="num">الدورات</th><th></th></tr></thead>
-        <tbody id="rows"></tbody>
-      </table></div>
+      <div class="table-wrap"><table class="st-table"><thead id="head"></thead><tbody id="rows"></tbody></table></div>
+      <div id="more" style="text-align:center;margin-top:.8rem"></div>
     </div>`;
+  const $ = s => el.querySelector(s), wait = '<span class="muted">…</span>', none = '<span class="muted">—</span>';
 
+  // الأعمدة: [العنوان، خلية الصفحة، نص التصدير]
+  const courseDate = id => { const c = cById.get(id); return c?.end_date || c?.start_date || null; };
+  const lastEnr = s => enrOf(s)[0];
+  const C = {
+    no: ['الرقم', r => `<b>${r.s.student_no}</b>`, r => r.s.student_no],
+    name: ['اسم الطالبة', r => `<a href="#/student/${r.s.id}">${esc(r.s.full_name)}</a>`, r => r.s.full_name],
+    phone: ['رقم التواصل', r => `<span dir="ltr">${esc(r.s.phone || '—')}</span>`, r => r.s.phone || ''],
+    reg: ['تاريخ التسجيل', r => fmtDate(r.s.registered_on), r => r.s.registered_on],
+    state: ['الحالة العامة', r => stateBadge(stateOf(r.s)), r => GENERAL_ALL[stateOf(r.s).key].label],
+    cnt: ['الدورات', r => cntOf(r.s), r => cntOf(r.s)],
+    last: ['آخر دورة', r => { const e = lastEnr(r.s); return e ? `${esc(cName(e.course_id))}${e.participation_status === 'withdrawn' ? ' <span class="badge err">انسحبت منها</span>' : ''}` : none; }, r => { const e = lastEnr(r.s); return e ? cName(e.course_id) + (e.participation_status === 'withdrawn' ? ' (انسحبت منها)' : '') : ''; }],
+    since: ['من متى', r => { const e = lastEnr(r.s), d = e && (e.withdrawn_on || courseDate(e.course_id)), n = stateOf(r.s).missed; return e ? `${d ? `منذ ${fmtDate(d)}` : 'تاريخ دورتها غير مكتوب'}${n ? `<br><small class="muted">${missedText(n)}</small>` : ''}` : none; }, r => { const e = lastEnr(r.s), n = stateOf(r.s).missed; return e ? [e.withdrawn_on || courseDate(e.course_id) || '', n ? missedText(n) : ''].filter(Boolean).join(' · ') : ''; }],
+    teacher: ['معلمتها', r => { if (!info) return wait; const e = lastEnr(r.s), t = e && teacherIn(r.s, e.course_id); return t ? esc(t.name) : none; }, r => { const e = lastEnr(r.s); return (e && teacherIn(r.s, e.course_id)?.name) || ''; }],
+    stop: ['أين وصلت', r => { if (!info) return wait; const x = stopped(r.s); return x ? `🏁 ${esc(x.text)}${x.course !== lastEnr(r.s)?.course_id ? `<br><small class="muted">في ${esc(cName(x.course))}</small>` : ''}` : none; }, r => { const x = stopped(r.s); return x ? x.text + (x.course !== lastEnr(r.s)?.course_id ? ` (${cName(x.course)})` : '') : ''; }],
+    left: ['الدورات التي انسحبت منها', r => { const l = left(r.s); return l.length ? `${l.length > 1 ? `<span class="badge err">${l.length}</span>` : ''}${l.map(e => `<div class="st-left"><b>${esc(cName(e.course_id))}</b> <small class="muted">${e.withdrawn_on ? fmtDate(e.withdrawn_on) : ''}</small>${reachedIn(r.s, e.course_id) ? ` <small>🏁 ${esc(reachedIn(r.s, e.course_id))}</small>` : ''}</div>`).join('')}` : '<span class="muted">مسجلة منسحبة في ملفها، بدون دورة محددة</span>'; }, r => left(r.s).map(e => cName(e.course_id) + (e.withdrawn_on ? ` (${e.withdrawn_on})` : '')).join('، ')],
+    course: ['الدورة', r => esc(cName(r.cid)), r => cName(r.cid)],
+    cTeacher: ['المعلمة', r => { const t = teacherIn(r.s, r.cid); return t ? esc(t.name) : none; }, r => teacherIn(r.s, r.cid)?.name || ''],
+    editReached: ['أين وصلت', r => canEdit('teacher_evals') ? `<input class="inline-input" data-reached maxlength="300" placeholder="مثال: البقرة آية ٢٠٠" aria-label="أين وصلت ${esc(r.s.full_name)}" value="${esc(reachedIn(r.s, r.cid))}"><span class="st-ok" aria-live="polite"></span>` : esc(reachedIn(r.s, r.cid)) || none, r => reachedIn(r.s, r.cid)],
+    editPhone: ['رقم التواصل', r => canEdit('students') ? `<input class="inline-input" data-phone dir="ltr" inputmode="tel" maxlength="20" placeholder="05xxxxxxxx" aria-label="رقم ${esc(r.s.full_name)}" value="${esc(r.s.phone)}"><span class="st-ok" aria-live="polite"></span>` : none, r => r.s.phone || ''],
+    editTeacher: ['إضافتها عند', r => canEdit('teachers') ? `<select class="inline-input" data-period aria-label="معلمة ${esc(r.s.full_name)}"><option value="">— اختاري المعلمة والفترة —</option>${periodOptions(r.cid)}</select><span class="st-ok" aria-live="polite"></span>` : none, () => ''],
+    act: ['', r => `<a class="btn sm secondary" href="#/student/${r.s.id}">الملف</a>
+        ${canEdit('students') ? `<button class="btn sm ghost" data-edit aria-label="تعديل">${icon('edit')}</button>` : ''}
+        ${isAdmin() && !cntOf(r.s) ? `<button class="btn sm danger" data-del title="حذف">${icon('trash')}</button>` : ''}`, null],
+  };
+  const COLS = { '': 'no name phone reg state last cnt act', active: 'no name phone last teacher stop cnt act', paused: 'no name phone last since teacher stop cnt act', lapsed: 'no name phone last since teacher stop cnt act',
+    withdrawn: 'no name phone state left last stop act', archived: 'no name phone last teacher stop cnt act', reached: 'no name course cTeacher editReached', phone: 'no name editPhone state last act', teacher: 'no name course editTeacher' };
+  const cols = () => COLS[state.view].split(' ').map(k => C[k]);
+  const periodHtml = new Map();
+  const periodOptions = cid => { if (!periodHtml.has(cid)) periodHtml.set(cid, info.periods.filter(p => p.course_id === cid).map(p => [p.id, `${info.tName.get(p.teacher_id) || 'معلمة'} — ${p.name}`]).sort((a, b) => arCompare(a[1], b[1])).map(([id, n]) => `<option value="${id}">${esc(n)}</option>`).join('')); return periodHtml.get(cid); };
+
+  const base = () => state.view === 'reached' ? reachedRows() : state.view in GAPS ? gapRows(state.view) : students.filter(s => inView(s, state.view)).map(s => ({ s }));
   const filtered = () => {
-    const q = normalizeName(state.q);
-    let list = students.filter(s => (!state.status || stateOf(s).key === state.status)
-      && (!q || normalizeName(s.full_name).includes(q) || String(s.student_no).includes(q)));
-    const cnt = cntOf;
-    list.sort(state.sort === 'no' ? (a, b) => a.student_no - b.student_no
-      : state.sort === 'reg' ? (a, b) => (b.registered_on || '').localeCompare(a.registered_on || '')
-      : state.sort === 'courses' ? (a, b) => cnt(b) - cnt(a) : (a, b) => arCompare(a.full_name, b.full_name));
-    return list;
+    const q = normalizeName(state.q), cnt = r => cntOf(r.s);
+    let list = base().filter(r => !q || normalizeName(r.s.full_name).includes(q) || String(r.s.student_no).includes(q));
+    if (['reached', 'teacher'].includes(state.view) && state.course) list = list.filter(r => r.cid === state.course);
+    if (state.view === 'reached' && state.teacher) list = list.filter(r => (teacherIn(r.s, r.cid)?.id || 'none') === state.teacher);
+    const byName = (a, b) => arCompare(a.s.full_name, b.s.full_name);
+    if (state.view in GAPS) return list.sort((a, b) => (a.cid && a.cid !== b.cid ? at(b.cid) - at(a.cid) : 0) || byName(a, b));
+    return list.sort(state.sort === 'no' ? (a, b) => a.s.student_no - b.s.student_no
+      : state.sort === 'reg' ? (a, b) => (b.s.registered_on || '').localeCompare(a.s.registered_on || '')
+      : state.sort === 'courses' ? (a, b) => cnt(b) - cnt(a) : byName);
   };
+  const people = l => new Set(l.map(r => r.s.id)).size;
+  const boxes = () => {
+    const box = (k, [label, ic], n, cls = '') => `<button type="button" class="st-box ${cls}${state.view === k ? ' on' : ''}" data-view="${k}" aria-pressed="${state.view === k}"><span class="st-ic">${ic}</span><span class="st-n">${n}</span><span class="st-l">${label}</span></button>`;
+    $('#boxes').innerHTML = `<div class="st-group">${Object.entries(STATES).map(([k, x]) => { const n = students.filter(s => inView(s, k)).length; return k === 'archived' && !n && state.view !== k ? '' : box(k, x, n); }).join('')}</div>
+      <div class="st-title">بيانات ناقصة</div><div class="st-group">${Object.entries(GAPS).map(([k, x]) => { const n = k === 'phone' || info ? people(gapRows(k)) : '…'; return box(k, x, n, n ? 'gap' : 'gap full'); }).join('')}</div>`;
+  };
+  const fillFilters = () => {
+    el.querySelectorAll('[data-for]').forEach(d => { d.hidden = !d.dataset.for.split(' ').includes(state.view in GAPS ? state.view : 'states'); });
+    if (!info || !['reached', 'teacher'].includes(state.view)) return;
+    const rows = base(), cs = [...new Set(rows.map(r => r.cid))].sort((a, b) => at(b) - at(a)); if (state.course && !cs.includes(state.course)) cs.push(state.course);
+    $('#f-course').innerHTML = options(cs.map(id => ({ id, name: cName(id) })), state.course, { empty: 'كل الدورات' });
+    const ts = new Map(rows.filter(r => !state.course || r.cid === state.course).map(r => teacherIn(r.s, r.cid)).filter(Boolean).map(t => [t.id, t.name])); if (state.teacher && state.teacher !== 'none' && !ts.has(state.teacher)) ts.set(state.teacher, info.tName.get(state.teacher));
+    $('#f-teacher').innerHTML = options([...[...ts].map(([id, name]) => ({ id, name })).sort((a, b) => arCompare(a.name, b.name)), { id: 'none', name: 'بدون معلمة' }], state.teacher, { empty: 'كل المعلمات' });
+  };
+  const NOTE = { reached: 'الدورات المنتهية فقط، والمنسحبات لا تُحسب. اكتبي المكان ثم اضغطي خارج الخانة فيُحفظ.', phone: 'اكتبي الرقم ثم اضغطي خارج الخانة فيُحفظ. المنسحبات لا تُحسب.', withdrawn: 'كل من انسحبت من أي دورة، حتى لو سجلت بعدها في دورة أخرى.' };
   const draw = () => {
-    const list = filtered();
-    el.querySelector('#count').textContent = `عدد النتائج: ${list.length} من ${students.length}`;
-    el.querySelector('#rows').innerHTML = list.length ? list.map(s => `<tr data-id="${s.id}">
-      <td><b>${s.student_no}</b></td>
-      <td><a href="#/student/${s.id}">${esc(s.full_name)}</a></td>
-      <td dir="ltr" style="text-align:end">${esc(s.phone || '—')}</td>
-      <td>${fmtDate(s.registered_on)}</td>
-      <td>${stateBadge(stateOf(s))}</td>
-      <td class="num">${cntOf(s)}</td>
-      <td style="white-space:nowrap"><a class="btn sm secondary" href="#/student/${s.id}">الملف</a>
-        ${canEdit('students') ? `<button class="btn sm ghost" data-edit>${icon('edit')}</button>` : ''}
-        ${isAdmin() && !cntOf(s) ? `<button class="btn sm danger" data-del title="حذف">${icon('trash')}</button>` : ''}</td>
-    </tr>`).join('') : `<tr><td colspan="7">${emptyState(students.length ? 'لا توجد نتائج مطابقة' : 'لا توجد طالبات بعد. أضيفي طالبة أو استوردي قائمة.', 'users')}</td></tr>`;
+    const gap = state.view in GAPS, waiting = gap && state.view !== 'phone' && !info, list = waiting ? [] : filtered(), cs = cols(), n = people(list);
+    $('#status').value = state.view;
+    let note = NOTE[state.view] || '';
+    if (state.view === 'teacher' && info) { const has = withTeachers(), no = courses.filter(c => !has.has(c.id) && students.some(s => s.enrollments.some(e => e.course_id === c.id))); if (no.length) note = `لا تدخل هنا دورات لم تُضف لها أي معلمة: ${no.map(c => c.name).join('، ')}.`; }
+    $('#count').textContent = `عدد النتائج: ${n} من ${students.length}${gap && list.length !== n ? ` (${list.length} تسجيل في الدورات)` : ''}${note ? ` — ${note}` : ''}`;
+    $('#head').innerHTML = `<tr>${cs.map(c => `<th>${c[0]}</th>`).join('')}</tr>`;
+    $('#rows').innerHTML = list.length ? list.slice(0, state.limit).map(r => `<tr data-id="${r.s.id}" ${r.cid ? `data-c="${r.cid}"` : ''}>${cs.map(c => `<td>${c[1](r)}</td>`).join('')}</tr>`).join('')
+      : `<tr><td colspan="${cs.length}">${waiting ? loader() : emptyState(!students.length ? 'لا توجد طالبات بعد. أضيفي طالبة أو الصقي جهات الاتصال.' : gap && !state.q && !state.course && !state.teacher && state.show === 'no' ? 'لا يوجد ناقص هنا 🌸' : 'لا توجد نتائج مطابقة', 'users')}</td></tr>`;
+    $('#more').innerHTML = list.length > state.limit ? `<button type="button" class="btn secondary" id="more-btn">عرض المزيد (باقي ${list.length - state.limit})</button>` : '';
   };
-  const reload = async () => {
-    students = await fetchAll(() => sb.from('students').select('id, student_no, full_name, phone, registered_on, general_status, enrollments(course_id)').order('student_no'));
-    draw();
+  const all = () => { boxes(); fillFilters(); draw(); };
+  const setView = v => {
+    Object.assign(state, { view: v, course: '', teacher: '', show: 'no', limit: PAGE }); $('#show').value = 'no'; all();
+    history.replaceState(history.state, '', `#/students${v ? `?${v in GAPS ? 'view' : 'status'}=${v}` : ''}`); // الرجوع من ملف الطالبة يعيد الخيار نفسه
   };
-  draw();
+  const loadRest = () => loadInfo().then(() => { periodHtml.clear(); if (el.isConnected && el.querySelector('#boxes')) all(); }).catch(toastError);
+  const reload = async () => { students = await loadStudents(); check = await generalChecker(); all(); await loadRest(); };
+  all(); loadRest();
 
-  el.querySelector('#q').addEventListener('input', debounce(e => { state.q = e.target.value; draw(); }, 200));
-  el.querySelector('#status').addEventListener('change', e => { state.status = e.target.value; draw(); });
-  el.querySelector('#sort').addEventListener('change', e => { state.sort = e.target.value; draw(); });
+  $('#boxes').addEventListener('click', e => { const b = e.target.closest('[data-view]'); if (!b) return; setView(b.dataset.view); if (innerWidth <= 640) $('#count').closest('.card').scrollIntoView({ behavior: 'smooth' }); }); // في الجوال القائمة تحت المربعات
+  $('#status').addEventListener('change', e => setView(e.target.value));
+  $('#q').addEventListener('input', debounce(e => { state.q = e.target.value; state.limit = PAGE; draw(); }, 200));
+  $('#sort').addEventListener('change', e => { state.sort = e.target.value; draw(); });
+  $('#show').addEventListener('change', e => { state.show = e.target.value; state.limit = PAGE; fillFilters(); draw(); });
+  $('#f-course').addEventListener('change', e => { state.course = e.target.value; state.limit = PAGE; fillFilters(); draw(); });
+  $('#f-teacher').addEventListener('change', e => { state.teacher = e.target.value; state.limit = PAGE; draw(); });
+  $('#more').addEventListener('click', e => { if (e.target.closest('#more-btn')) { state.limit += PAGE; draw(); } });
+  // الكتابة في مكانها: يبقى السطر ظاهرًا بعد الحفظ وبجانبه ✓، ويتغير العدد فوق
+  $('#rows').addEventListener('change', async e => {
+    const t = e.target, tr = t.closest('tr[data-id]'), s = tr && students.find(x => x.id === tr.dataset.id), cid = tr?.dataset.c; if (!s || !t.matches('[data-reached], [data-phone], [data-period]')) return;
+    const mark = t.parentElement.querySelector('.st-ok'), v = t.value.trim(); mark.className = 'st-ok'; mark.textContent = '…';
+    try {
+      if (t.matches('[data-reached]')) {
+        if (v) await run(sb.from('course_reached').upsert({ student_id: s.id, course_id: cid, reached: v, teacher_id: teacherIn(s, cid)?.id || null }, { onConflict: 'student_id,course_id' }));
+        else await run(sb.from('course_reached').delete().eq('student_id', s.id).eq('course_id', cid));
+        if (v) info.reached.set(key(s.id, cid), v); else info.reached.delete(key(s.id, cid));
+      } else if (t.matches('[data-phone]')) {
+        const p = v.replace(/[٠-٩]/g, d => d.charCodeAt(0) - 0x660); if (p && !/^[0-9+()\- ]{5,20}$/.test(p)) throw new Error('رقم التواصل غير صالح: استخدمي الأرقام فقط (5 إلى 20 خانة)');
+        await run(sb.from('students').update({ phone: p || null }).eq('id', s.id)); s.phone = p || null; t.value = p;
+      } else {
+        if (!v) { mark.textContent = ''; return; }
+        const p = info.periods.find(x => x.id === v); t.disabled = true;
+        await run(sb.from('period_students').insert({ period_id: v, student_id: s.id, course_id: cid }));
+        info.teacher.set(key(s.id, cid), { id: p.teacher_id, name: info.tName.get(p.teacher_id) || 'معلمة' });
+      }
+      mark.classList.add('ok'); mark.textContent = '✓ انحفظ'; boxes();
+    } catch (err) { t.disabled = false; mark.classList.add('err'); mark.textContent = 'لم يُحفظ'; toastError(err); }
+  });
+  $('#contacts')?.addEventListener('click', () => openContactsPaste({ onSaved: reload }).catch(toastError));
   el.querySelector('#add')?.addEventListener('click', () => openStudentForm(null, reload));
   el.querySelector('#codes')?.addEventListener('click', async () => {
     try {
@@ -78,9 +194,8 @@ export async function render(el, { query }) {
     } catch (e) { toastError(e); }
   });
   el.querySelector('#exp').addEventListener('click', () => {
-    const rows = [['الرقم التعريفي', 'اسم الطالبة', 'رقم التواصل', 'تاريخ التسجيل', 'الحالة العامة', 'عدد الدورات'],
-      ...filtered().map(s => [s.student_no, s.full_name, s.phone || '', s.registered_on, GENERAL_ALL[stateOf(s).key].label, cntOf(s)])];
-    exportXlsx(rows, 'الطالبات', 'الطالبات');
+    const cs = cols().filter(c => c[2]), rows = [cs.map(c => c[0]), ...filtered().map(r => cs.map(c => c[2](r)))], title = (STATES[state.view] || GAPS[state.view])[0];
+    exportXlsx(rows, state.view ? `الطالبات - ${title.replace(/[«»]/g, '')}` : 'الطالبات', 'الطالبات');
   });
   el.querySelector('#rows').addEventListener('click', async e => {
     const tr = e.target.closest('tr[data-id]'); if (!tr) return;
