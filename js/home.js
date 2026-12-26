@@ -10,6 +10,8 @@ export const COURSE_NUMS = [['c_total', 'المشاركات في الدورة'],
 const CLS = { c_total: 'accent', c_continuing: 'ok', c_paused: 'warn', c_withdrawn: 'err', t_students: 'accent', t_juz: 'ok', t_meetings: 'ok' };
 
 const fmtN = n => Number(n || 0).toLocaleString('en-US');
+// تحديث 074: مستوى «غير محدد / لم يحدد» لا يظهر في أرقام الصفحة الرئيسية (يبقى في قائمة المستويات وسجلات الطالبات)
+const isUnsetLevel = name => /(^|\s)(غير|لم)\s+(ال)?[ميت]حدد/.test(String(name || '').replace(/[\u064B-\u0652\u0640]/g, ''));
 const safeLink = u => /^https?:\/\//i.test(u || '') ? u : null;
 export function announcementsHtml(list) {
   return (list || []).length ? `<div class="ann-list">${list.map(a => { const l = safeLink(a.link); return `<div class="ann ${a.image ? 'has-img' : ''} wide">
@@ -28,7 +30,7 @@ export function homeHtml(d, { staff = false, openCourse = false } = {}) {
   const hiddenMark = k => staff && vis[k] === false ? '<span class="hn-lock" title="مخفي عن العامة والطالبات">🔒</span>' : '';
   const box = (k, label, value, hint = '') => `<div class="stat ${CLS[k] || ''}" data-num="${k}"><div class="label">${esc(label)} ${hiddenMark(k)}</div><div class="value">${fmtN(value)}</div>${hint ? `<div class="hint">${esc(hint)}</div>` : ''}</div>`;
   const nums = (src, list) => list.filter(([k]) => k in src).map(([k, l, h]) => k.endsWith('_levels')
-    ? (src[k] || []).map(x => box(k, `طالبات ${x.name}`, x.count, k === 't_levels' ? h : '')).join('')
+    ? (src[k] || []).filter(x => !isUnsetLevel(x.name)).map(x => box(k, `طالبات ${x.name}`, x.count, k === 't_levels' ? h : '')).join('')
     : box(k, l, src[k], h)).join('');
   const totals = nums(T, TOTAL_NUMS);
   const courses = d.courses || [];
