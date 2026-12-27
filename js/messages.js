@@ -2,6 +2,7 @@
 import { sb, run, rpc, session, isAdmin, isTeacher, isSupervisor } from './db.js';
 import { esc, modal, formModal, toast, toastError, confirmDialog, fmtDateTime } from './ui.js';
 import { shrinkImage } from './imagepick.js';
+import { bindStudentPush, pushOff } from './push.js';
 
 const MAX_FILE = 4 * 1024 * 1024;
 export const DEFAULT_EMOJIS = ['❤️', '👍', '🤲', '🌸'];
@@ -228,11 +229,17 @@ export async function renderStudentPage(root) {
   root.innerHTML = '<div class="loader"></div>';
   let d;
   try { const r = await sb.rpc('student_messages', { p_token: token }); if (r.error) throw r.error; d = r.data; }
-  catch (e) { localStorage.removeItem(TOKEN_KEY); return studentLogin(root, e.message); }
+  catch (e) {
+    // انقطاع الإنترنت لا يُخرج الطالبة من حسابها (تحديث 080)
+    if (e.code !== 'P0001') { root.innerHTML = '<div class="alert err">تعذّر الاتصال. تأكدي من الإنترنت ثم أعيدي المحاولة.</div><button class="btn secondary" id="st-again">إعادة المحاولة</button>'; root.querySelector('#st-again').onclick = () => renderStudentPage(root); return; }
+    localStorage.removeItem(TOKEN_KEY); return studentLogin(root, e.message);
+  }
   if (!d.has_password) return studentSetPassword(root, token, d, true);
   const emojis = (d.emojis && d.emojis.length ? d.emojis : DEFAULT_EMOJIS);
   const seenKey = 'dt_seen_' + (d.id || d.name), seen = new Set(JSON.parse(localStorage.getItem(seenKey) || '[]'));
   const newCount = d.messages.filter(m => !seen.has(m.id)).length;
+  const asked = location.hash.match(/^#\/student-area\?tab=(msgs|profile)/)?.[1]; // من إشعار الجوال (تحديث 080)
+  if (asked) { sessionStorage.setItem(TAB_KEY, asked); history.replaceState(null, '', '#/student-area'); }
   const tab = sessionStorage.getItem(TAB_KEY) === 'msgs' ? 'msgs' : 'profile';
   root.innerHTML = `<div class="page-head"><div><h1>أهلًا ${esc(d.name)} 🌸</h1><div class="sub">صفحتك في دفء التلاوة</div></div>
       <div class="actions"><button class="btn ghost" id="st-pw">🔒 كلمة السر والجوال</button><button class="btn ghost" id="st-out">تسجيل الخروج</button></div></div>
@@ -241,7 +248,8 @@ export async function renderStudentPage(root) {
     <div id="st-body"></div>`;
   root.querySelectorAll('[data-sttab]').forEach(a => a.addEventListener('click', e => { e.preventDefault(); sessionStorage.setItem(TAB_KEY, a.dataset.sttab); renderStudentPage(root); }));
   root.querySelector('#st-pw').onclick = () => studentSetPassword(root, token, d, false);
-  root.querySelector('#st-out').onclick = async () => { try { await sb.rpc('student_logout', { p_token: token }); } catch {} localStorage.removeItem(TOKEN_KEY); sessionStorage.removeItem(TAB_KEY); renderStudentPage(root); };
+  root.querySelector('#st-out').onclick = async () => { try { await pushOff(true); } catch { /* بدون إشعارات */ } try { await sb.rpc('student_logout', { p_token: token }); } catch {} localStorage.removeItem(TOKEN_KEY); sessionStorage.removeItem(TAB_KEY); renderStudentPage(root); };
+  bindStudentPush(root, token);
   const body = root.querySelector('#st-body');
   if (tab === 'profile') { const { renderStudentProfile } = await import('./pages/profile.js'); return renderStudentProfile(body, token); }
   body.innerHTML = `${d.messages.length ? `<div class="msg-list">${d.messages.map(m => `<div class="card msg-item st-msg" data-id="${m.id}">
