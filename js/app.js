@@ -7,6 +7,7 @@ import { ensureSaved, resumePending } from './savequeue.js';
 import { initUndo } from './undo.js';
 import { loadThemes, applyTheme, pageStart, pageEnd, leavePages } from './theme.js';
 import { bellHtml, bellRoute, openBell } from './alerts.js';
+import { installBtnHtml, reloadBtnHtml, bindInstall, installStrip, openStudentHome } from './install.js';
 
 const routes = {
   '': () => import('./pages/dashboard.js'),
@@ -114,7 +115,7 @@ function renderNotConfigured() {
 async function renderPublic() {
   $('#app').innerHTML = `<div class="public-wrap"><header class="public-top">${brandHtml()}<button class="btn" id="go-login">${icon('lock')} تسجيل الدخول</button></header>
     <main class="content public-content" id="pub">${loader()}</main></div>`;
-  $('#go-login').addEventListener('click', loginChooser);
+  $('#go-login').addEventListener('click', loginChooser); installStrip($('#pub'));
   try {
     const r = await sb.rpc('home_data');
     if (!$('#pub')) return; // انتقلت لصفحة الدخول أو دخلت أثناء التحميل
@@ -149,6 +150,7 @@ function loginChooser() {
 async function renderStudentArea() {
   $('#app').innerHTML = `<div class="public-wrap"><header class="public-top">${brandHtml()}<div><a class="btn ghost" href="#/">الصفحة الرئيسية</a> <a class="btn secondary" href="#/login">${icon('lock')} دخول الإدارة والمعلمات</a></div></header>
     <main class="content public-content" id="pub">${loader()}</main></div>`;
+  installStrip($('#pub'));
   try { (await import('./messages.js')).renderStudentPage($('#pub')); } catch (e) { $('#pub').innerHTML = `<div class="alert err">${esc(e.message)}</div>`; }
 }
 const showAnon = () => { leavePages(); const h = location.hash.replace(/^#\/?/, ''); return h.startsWith('login') ? renderLogin() : h.startsWith('student-area') ? renderStudentArea() : renderPublic(); };
@@ -221,15 +223,16 @@ function renderShell() {
       <div class="sidebar-foot">
         <div class="user-chip"><button class="av-btn" id="my-avatar" title="حسابي">${avatarHtml(p.avatar, p.full_name || p.email, 34)}</button>
           <div><a href="#/account" data-name style="display:block;font-weight:600;color:inherit;text-decoration:none" title="حسابي">${esc(p.full_name || p.email)}</a><small>${esc(roleText(p))}</small></div></div>
-        <button class="btn ghost sm" id="logout">${icon('logout')} تسجيل الخروج</button>
+        ${installBtnHtml()}<button class="btn ghost sm" id="logout">${icon('logout')} تسجيل الخروج</button>
       </div>
     </aside>
     <div class="main">
-      <div class="topbar"><button class="btn ghost icon" id="menu-btn" aria-label="القائمة">${icon('menu')}</button><b style="color:var(--rose-800)">دفء التلاوة</b>${bellHtml('top') || '<span></span>'}</div>
+      <div class="topbar"><button class="btn ghost icon" id="menu-btn" aria-label="القائمة">${icon('menu')}</button><b style="color:var(--rose-800)">دفء التلاوة</b><span style="display:flex;gap:.3rem">${reloadBtnHtml()}${bellHtml('top')}</span></div>
       <main class="content" id="view"></main>
     </div>
   </div>`;
   $('#logout').onclick = async () => { if (onTeacherPage() && !(await ensureSaved())) return; await sb.auth.signOut(); };
+  bindInstall($('#app'));
   $('#my-avatar').onclick = () => { location.hash = '#/account'; toggleSidebar(false); };
   $('#menu-btn').onclick = () => toggleSidebar(true);
   document.querySelectorAll('[data-bell]').forEach(b => { b.onclick = () => { toggleSidebar(false); openBell(); }; }); // جرس التنبيهات (تحديث 066)
@@ -286,12 +289,14 @@ async function route() {
 export const rerender = route;
 
 // ------------------------------------------------------------ التشغيل
+let started = false;
 async function boot() {
   if (!configured) return renderNotConfigured();
   if (!brandingLoaded) { brandingLoaded = true; await Promise.all([loadBranding(), loadThemes().catch(() => {})]); }
   const { data } = await sb.auth.getSession();
   session.user = data.session?.user || null;
-  if (!session.user) { session.profile = null; return showAnon(); }
+  if (!session.user) { session.profile = null; if (!started) openStudentHome(); started = true; return showAnon(); }
+  started = true;
   try {
     const rows = await run(sb.from('profiles').select('*').eq('id', session.user.id));
     session.profile = rows[0] || null;
