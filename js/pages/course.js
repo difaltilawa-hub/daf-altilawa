@@ -61,16 +61,20 @@ export async function render(el, { id }) {
   const tags = tagsForCourse(allTags, course.id, 'list');
   // مستويات الدورة، ومعها أي مستوى فيه طالبات (تحديث 049)
   const lvUsed = (list = enr) => levelsForCourse(allLevels, course, list.map(e => e.current_level_id));
-  let enr = [], tagVals = new Map(), notes = new Map(), prevR = new Map(), adminNotes = new Map();
+  let enr = [], tagVals = new Map(), notes = new Map(), prevR = new Map(), adminNotes = new Map(), juzN = 0, certN = 0;
   const state = { q: '', level: '', status: '', tag: '' };
 
   async function load() {
-    const [e, t, n, an] = await Promise.all([
+    const [e, t, n, an, jz, ct] = await Promise.all([
       fetchAll(() => sb.from('v_enrollments').select('*').eq('course_id', id).order('full_name')),
       fetchAll(() => sb.from('enrollment_tags').select('*').eq('course_id', id)),
       fetchAll(() => sb.from('enrollment_notes').select('*').eq('course_id', id).order('note_date').order('created_at')),
       isAdmin() ? loadNotes({ course_id: id, kind: 'admin' }) : null, // ما كتبته المعلمات للإدارة فقط (تحديث 064)
+      // من أتممن جزءًا ومن أخذن الشهادة في هذه الدورة (تحديث 077)
+      fetchAll(() => sb.from('juz_progress').select('id, student_id').eq('course_id', id).eq('completed', true).order('id')),
+      fetchAll(() => sb.from('certificates').select('id, student_id').eq('course_id', id).eq('issued', true).order('id')),
     ]);
+    juzN = new Set(jz.map(x => x.student_id)).size; certN = new Set(ct.map(x => x.student_id)).size;
     adminNotes = new Map(); for (const x of an || []) adminNotes.set(x.student_id, [...(adminNotes.get(x.student_id) || []), asNote(x)]);
     enr = e.sort((a, b) => arCompare(a.full_name, b.full_name));
     prevR = await prevReachedMap(await getCourses(), course, enr.map(x => x.student_id));
@@ -97,7 +101,10 @@ export async function render(el, { id }) {
     return s('إجمالي المشاركات', enr.length, 'accent')
       + lvUsed(enr.filter(e => e.participation_status !== 'withdrawn')).filter(l => !isUnsetLevel(l.name)).map(l => s(l.name, cnt(e => e.current_level_id === l.id && e.participation_status !== 'withdrawn'))).join('')
       + Object.entries(PARTICIPATION).map(([k, v]) => s(v.label, cnt(e => e.participation_status === k) + (k === 'paused' ? absentN : 0), k === 'withdrawn' ? 'err' : k === 'paused' ? 'warn' : '')).join('')
-      + tags.filter(t => t.value_type !== 'text').map(t => s(t.name, cnt(e => isActiveTag(e.student_id, t)))).join('');
+      + (juzN ? s('أتممن جزءًا أو أكثر', juzN, 'ok') : '') + (certN ? s('أخذن الشهادة', certN, 'ok') : '')
+      + tags.filter(t => t.value_type !== 'text')
+        .filter(t => t.name !== 'الشهادة' || cnt(e => isActiveTag(e.student_id, t))) // علامة «الشهادة» اليدوية: لا تظهر صفرًا بجانب «أخذن الشهادة»
+        .map(t => s(t.name, cnt(e => isActiveTag(e.student_id, t)))).join('');
   }
 
   function rowHtml(e, i) {

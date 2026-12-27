@@ -68,23 +68,6 @@ export function groupCards(G, students, mark) {
   }
   return list.sort((a, b) => arCompare(a.s.full_name, b.s.full_name));
 }
-/**
- * غائبات عن آخر لقاء تلاوة سُجّل لهن (تحديث 066): [{ s, cells: [{ w, d, t }] الغيابات المتتالية حتى الآن, total }]
- * يخرج الاسم إذا سُجّل لها حضور في لقاء بعده. البطاقة المسجّلة تعني أنها حضرت (أول لقاء مع المعلمة بلا رمز تلاوة).
- */
-export function groupAway(G, students, mark) {
-  const spw = G.sessions_per_week || 1, list = [];
-  for (const s of students) {
-    const cells = []; let back = false, total = 0;
-    for (let w = G.total_weeks || 1; w >= 1; w--) for (let d = spw; d >= 1; d--) {
-      if (isHoliday(G, w, d)) continue;
-      const m = mark(`${s.id}|${w}|${d}|lqa`);
-      if (m?.meaning === 'absence') { total++; if (!back) cells.unshift({ w, d, t: m.label }); } else if (m || mark(`${s.id}|${w}|${d}|btq`)) back = true;
-    }
-    if (cells.length) list.push({ s, cells, total });
-  }
-  return list.sort((a, b) => arCompare(a.s.full_name, b.s.full_name));
-}
 export const cardText = c => `الأسبوع ${c.w} اللقاء ${c.d}${c.inc ? ' (ناقصة)' : ''}`;
 export const cardsTitle = n => `🔁 ${studentsText(n)} ${n === 1 ? 'باقي ما عوّضت بطاقتها' : n === 2 ? 'باقي ما عوّضتا بطاقتيهما' : 'باقي ما عوّضن بطاقاتهن'}`;
 
@@ -110,7 +93,7 @@ export function loadMissing(keep = 60000) {
   if (!memo || memo.user !== session.user?.id || Date.now() - memo.at > keep) { const m = { user: session.user?.id, at: Date.now(), data: compute() }; memo = m; m.data.catch(() => { if (memo === m) memo = null; }); }
   return memo.data;
 }
-/** { skip, groups: [{ g, course, weeks }] للمجموعات التي فيها نواقص فقط، cards: [{ g, course, list }] بطاقات لم تُعوَّض، away: [{ g, course, away }] غائبات عن آخر لقاء؛ كلاهما في الدورات غير المنتهية } */
+/** { skip, groups: [{ g, course, weeks }] للمجموعات التي فيها نواقص فقط، cards: [{ g, course, list }] بطاقات لم تُعوَّض في الدورات غير المنتهية } */
 async function compute() {
   let [courses, all, skip, mine] = await Promise.all([getCourses(), run(sb.from('sup_groups').select('*')), loadSkip(), isStaff() && !isAdmin() ? myGroupIds() : null]);
   if (mine) all = all.filter(g => mine.has(g.id)); // مشرفة لها صلاحية أخرى: مجموعاتها هي فقط
@@ -118,12 +101,12 @@ async function compute() {
   await Promise.all([...new Set(groups.map(g => g.course_id))].map(async c => gone.set(c, await withdrawnMap(c))));
   const res = await Promise.all(groups.map(async g => {
     const q = (t, c) => fetchAll(() => sb.from(t).select(c).eq('group_id', g.id).order('id'));
-    const [students, marks, syms] = await Promise.all([q('sup_students', 'id, student_id, full_name'), q('sup_marks', 'id, sup_student_id, week_no, day_no, kind, symbol_id, compensated_at'), q('sup_symbols', 'id, meaning, label')]);
+    const [students, marks, syms] = await Promise.all([q('sup_students', 'id, student_id, full_name'), q('sup_marks', 'id, sup_student_id, week_no, day_no, kind, symbol_id, compensated_at'), q('sup_symbols', 'id, meaning')]);
     const sym = new Map(syms.map(s => [s.id, s])), m = new Map(marks.map(x => [`${x.sup_student_id}|${x.week_no}|${x.day_no}|${x.kind}`, { ...sym.get(x.symbol_id), comp: x.compensated_at }])), active = students.filter(s => !gone.get(g.course_id).has(s.student_id));
     const course = courses.find(c => c.id === g.course_id), done = weeksDone(course, g.total_weeks || 1, marks.reduce((a, x) => Math.max(a, x.week_no), 0));
-    return { g, course, weeks: groupMissing(g, active, { done, skip, has: k => m.has(k), absent: k => m.get(k)?.meaning === 'absence' }), list: course?.status === 'finished' ? [] : groupCards(g, active, k => m.get(k)), away: course?.status === 'finished' ? [] : groupAway(g, active, k => m.get(k)) };
+    return { g, course, weeks: groupMissing(g, active, { done, skip, has: k => m.has(k), absent: k => m.get(k)?.meaning === 'absence' }), list: course?.status === 'finished' ? [] : groupCards(g, active, k => m.get(k)) };
   }));
-  return { skip, groups: res.filter(x => x.weeks.length), cards: res.filter(x => x.list.length), away: res.filter(x => x.away.length) };
+  return { skip, groups: res.filter(x => x.weeks.length), cards: res.filter(x => x.list.length) };
 }
 
 const weeksCount = n => countText(n, 'أسبوع واحد', 'أسبوعين', 'أسابيع', 'أسبوعًا');

@@ -2,13 +2,13 @@
 // التنبيه يُحسب من البيانات نفسها، فيختفي وحده عند حل سببه. وتستطيع صاحبة الحساب حذفه بيدها (alert_dismissals)،
 // والحذف يخصها وحدها ولا يغيّر البيانات، وتقدر ترجّعه من «المحذوفة». إذا حدث شيء جديد للطالبة نفسها يرجع تنبيهها.
 //   الإدارة: كل الأنواع. المشرفة: مجموعاتها والرسائل. المعلمة: الرسائل.
-// عنصر = { type, href, title, sub, total, parts: [{ key, text }] }. يختفي إذا حُذفت كل أجزائه، ويعرض ما لم يُحذف منها.
+// عنصر = { type, href, title, sub, parts: [{ key, text }] }. يختفي إذا حُذفت كل أجزائه، ويعرض ما لم يُحذف منها.
 import { sb, run, rpc, fetchAll, getCourses, isAdmin, isSupervisor, isTeacher, canEdit, session } from './db.js';
 import { esc, modal, toast, toastError, fmtDate, loader, arCompare } from './ui.js';
 import { loadMissing, resetMissing, seesMissing, weekText, cardText } from './missing.js';
 import { juzLabel } from './constants.js';
 
-const TYPES = { msg: '✉️ رسائل جديدة', exam: '📝 اختبارات بانتظار موافقتك', note: '🔒 ملاحظات المعلمات للإدارة', absent: '🚫 غائبات عن آخر لقاء', card: '🔁 بطاقات لم تُعوَّض', miss: '⏳ بيانات ناقصة' };
+const TYPES = { msg: '✉️ رسائل جديدة', exam: '📝 اختبارات بانتظار موافقتك', note: '🔒 ملاحظات المعلمات للإدارة', card: '🔁 بطاقات لم تُعوَّض', miss: '⏳ بيانات ناقصة' };
 const BELL = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9.5a6 6 0 0 1 12 0c0 5.5 2 7 2 7H4s2-1.5 2-7"/><path d="M10 20a2.2 2.2 0 0 0 4 0"/></svg>';
 const KEEP = 5 * 60000; // العدد على الجرس يُحسب من جديد كل خمس دقائق أثناء التنقل، وفتح الجرس يحسبه فورًا
 const hasBell = () => isAdmin() || isSupervisor() || isTeacher() || canEdit('juz');
@@ -51,13 +51,12 @@ async function notes() {
     parts: [{ key: `note|${n.id}|${new Date(n.updated_at).getTime()}`, text: n.body.length > 90 ? n.body.slice(0, 90) + '…' : n.body }] }));
 }
 
+// الغياب عن التلاوة لا تنبيه له، ولا لبطاقته (تحديث 078)
 async function followUp(fresh) {
   if (fresh) { quiet = true; resetMissing(); quiet = false; }
-  const { groups, cards, away } = await loadMissing(KEEP), many = new Set([...groups, ...cards, ...away].map(x => x.g.course_id)).size > 1;
+  const { groups, cards } = await loadMissing(KEEP), many = new Set([...groups, ...cards].map(x => x.g.course_id)).size > 1;
   const at = x => x.g.name + (many && x.course ? ` · ${x.course.name}` : ''), go = (g, s, c) => `#/sgroup/${g.id}?tab=track&week=${c.w}&day=${c.d}&student=${s.id}`, byGroup = (a, b) => arCompare(a.g.name, b.g.name);
   return [
-    ...[...away].sort(byGroup).flatMap(x => x.away.map(({ s, cells, total }) => ({ type: 'absent', href: go(x.g, s, cells.at(-1)), title: s.full_name, sub: at(x), total,
-      parts: cells.map(c => ({ key: `abs|${s.id}|${c.w}|${c.d}`, text: `الأسبوع ${c.w} اللقاء ${c.d}${c.t ? ` (${c.t})` : ''}` })) }))),
     ...[...cards].sort(byGroup).flatMap(x => x.list.map(({ s, cards: l }) => ({ type: 'card', href: go(x.g, s, l[0]), title: s.full_name, sub: at(x), parts: l.map(c => ({ key: `card|${s.id}|${c.w}|${c.d}`, text: cardText(c) })) }))),
     ...[...groups].sort(byGroup).map(x => ({ type: 'miss', href: x.weeks.length > 1 ? `#/missing?course=${x.g.course_id}` : `#/sgroup/${x.g.id}?tab=track&week=${x.weeks[0].w}`, title: x.g.name, sub: x.course?.name || '',
       parts: x.weeks.map(w => ({ key: `miss|${x.g.id}|${w.w}`, text: w.whole ? `الأسبوع ${w.w} فارغ بالكامل` : weekText(w.w, w.items.length) })) })),
@@ -115,7 +114,7 @@ async function change(keys, off) {
 export function openBell() {
   const m = modal({ title: '🔔 التنبيهات', body: `<div id="al-body">${loader()}</div>`, foot: '<button class="btn ghost" data-close>إغلاق</button>' }), box = m.el.querySelector('#al-body');
   const closed = new Set(); let shown = [], hidden = [], goneOpen = false;
-  const row = (it, i, del) => { const parts = del ? it.parts : left(it), txt = [parts.map(p => p.text).filter(Boolean).join('، '), !del && it.total > parts.length ? `مجموع غيابها ${it.total}` : ''].filter(Boolean).join(' · '), inner = `<b>${esc(it.title)}</b>${txt ? `<small style="color:var(--text)">${esc(txt)}</small>` : ''}${it.sub ? `<small>${esc(it.sub)}</small>` : ''}`;
+  const row = (it, i, del) => { const parts = del ? it.parts : left(it), txt = parts.map(p => p.text).filter(Boolean).join('، '), inner = `<b>${esc(it.title)}</b>${txt ? `<small style="color:var(--text)">${esc(txt)}</small>` : ''}${it.sub ? `<small>${esc(it.sub)}</small>` : ''}`;
     return `<div class="al-it">${del ? `<span>${inner}</span><button type="button" class="btn sm ghost" data-back="${i}">إرجاع</button>` : `<a href="${it.href}" data-i="${i}">${inner}</a><button type="button" class="btn sm ghost al-x" data-del="${i}" title="حذف التنبيه" aria-label="حذف تنبيه ${esc(it.title)}">✕</button>`}</div>`; };
   const draw = () => {
     if (!mine() || !box.isConnected) return;
