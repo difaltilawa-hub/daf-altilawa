@@ -3,11 +3,12 @@ import { esc, mapOptions, courseBadge, fmtDate, emptyState, formModal, toast, co
 import { icon } from '../icons.js';
 import { COURSE_STATUS, ORDINALS_F } from '../constants.js';
 import { shrinkImage } from '../imagepick.js';
+import { stampHtml, bindStamp } from '../coursestamp.js';
 
 export async function openCourseForm(course, onSaved, nextNo = 1, defaultWeeks = 5) {
   const c = course || {};
   // صورة الدورة (تحديث 028) — تظهر للطالبة في صفحتها
-  let img = null, imgChanged = false;
+  let img = null, imgChanged = false, saveStamp = null;
   if (course) try { img = (await run(sb.from('course_images').select('image').eq('course_id', c.id)))[0]?.image || null; } catch { /* قبل 028 */ }
   formModal({
     title: course ? `تعديل: ${c.name}` : 'إنشاء دورة جديدة',
@@ -26,11 +27,14 @@ export async function openCourseForm(course, onSaved, nextNo = 1, defaultWeeks =
         <div class="course-img-pick"><div id="ci-prev">${img ? `<img src="${esc(img)}" alt="">` : '<span class="muted">لا توجد صورة</span>'}</div>
           <div><input type="file" id="ci-file" accept="image/*"> ${img ? '<button type="button" class="btn sm ghost" id="ci-rm">إزالة الصورة</button>' : ''}
           <div class="help">المقاس المناسب: <b>1280 × 720</b> بكسل (عرضية 16:9). الصورة الأكبر تُصغَّر تلقائيًا.</div></div></div></div>
+      ${isAdmin() ? stampHtml : ''}
       <div class="field"><label>ملاحظات</label><textarea name="notes" maxlength="2000">${esc(c.notes)}</textarea></div>`,
     onOpen: form => {
+      const stampRefresh = () => form.querySelector('#tb')?.dispatchEvent(new Event('toggle')); // زر «من صورة الدورة» يتبع الصورة الجديدة
+      if (isAdmin()) bindStamp(form, course, () => img).then(f => { saveStamp = f; }).catch(toastError);
       form.querySelector('#ci-file').addEventListener('change', async e => { const f = e.target.files[0]; if (!f) return;
-        try { img = await shrinkImage(f, 1280, 0.85); imgChanged = true; form.querySelector('#ci-prev').innerHTML = `<img src="${img}" alt="">`; } catch (err) { toastError(err); e.target.value = ''; } });
-      form.querySelector('#ci-rm')?.addEventListener('click', () => { img = null; imgChanged = true; form.querySelector('#ci-prev').innerHTML = '<span class="muted">ستُزال الصورة عند الحفظ</span>'; });
+        try { img = await shrinkImage(f, 1280, 0.85); imgChanged = true; form.querySelector('#ci-prev').innerHTML = `<img src="${img}" alt="">`; stampRefresh(); } catch (err) { toastError(err); e.target.value = ''; } });
+      form.querySelector('#ci-rm')?.addEventListener('click', () => { img = null; imgChanged = true; form.querySelector('#ci-prev').innerHTML = '<span class="muted">ستُزال الصورة عند الحفظ</span>'; stampRefresh(); });
     },
     onSubmit: async d => {
       if (d.start_date && d.end_date && d.end_date < d.start_date) throw new Error('تاريخ النهاية يجب أن يكون بعد تاريخ البداية');
@@ -56,8 +60,9 @@ export async function openCourseForm(course, onSaved, nextNo = 1, defaultWeeks =
         if (d.auto_attendance === '0') await run(sb.from('courses').update({ auto_attendance: false }).eq('course_no', +d.course_no));
         toast('تم إنشاء الدورة. لم تتأثر بيانات الدورات السابقة.');
       }
+      const cid = c.id || (await run(sb.from('courses').select('id').eq('course_no', +d.course_no)))[0]?.id;
+      await saveStamp?.(cid);
       if (imgChanged) {
-        const cid = c.id || (await run(sb.from('courses').select('id').eq('course_no', +d.course_no)))[0]?.id;
         if (cid) { if (img) await run(sb.from('course_images').upsert({ course_id: cid, image: img, updated_at: new Date().toISOString() }));
           else await run(sb.from('course_images').delete().eq('course_id', cid)); }
       }

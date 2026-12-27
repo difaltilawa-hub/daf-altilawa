@@ -1,4 +1,4 @@
-// شكل الدورة: الألوان والخطوط (تحديث 061)
+// شكل الدورة: الألوان (تحديث 061)، وخطوط الموقع كامل (تحديث 081)
 // الشكل كله متغيرات CSS: شكل الموقع على <html>، وشكل صفحة الدورة على <body>، وشكل بطاقة الدورة على البطاقة نفسها
 import { sb } from './db.js';
 
@@ -46,8 +46,8 @@ export function palette({ main, side, bg }) {
 const BASE = {
   ivory: '#fffaf7', 'rose-50': '#fdf4f6', 'rose-100': '#f8e6ec', 'rose-200': '#efd0db', 'rose-300': 'initial', dusty: '#d7a9b8', 'rose-400': '#c4809a', 'rose-500': '#b0657f',
   'rose-600': '#9a4f69', 'rose-700': '#7f3d55', 'rose-800': '#642f43', 'grey-pink': '#8f7c84', 'grey-pink-light': '#ece2e6', text: '#3d2b33', muted: '#8f7c84',
-  shadow: '0 2px 10px rgba(122, 61, 85, 0.07)', 'shadow-lg': '0 12px 40px rgba(100, 47, 67, 0.18)', font: '"IBM Plex Sans Arabic", "Tajawal", "Segoe UI", Tahoma, sans-serif',
-  ...Object.fromEntries([50, 100, 200, 300, 400, 500, 600, 700, 800, 'line'].map(n => ['t-' + n, 'initial'])), hf: 'initial', nf: 'initial', hs: 'initial',
+  shadow: '0 2px 10px rgba(122, 61, 85, 0.07)', 'shadow-lg': '0 12px 40px rgba(100, 47, 67, 0.18)',
+  ...Object.fromEntries([50, 100, 200, 300, 400, 500, 600, 700, 800, 'line'].map(n => ['t-' + n, 'initial'])),
 };
 const css = v => Object.entries(v).map(([k, x]) => `--${k}:${x}`).join(';');
 export const baseCss = () => css(BASE);
@@ -77,21 +77,28 @@ export function useFont(f) {
   started.set(f, p); return p;
 }
 
-/** متغيرات شكل كامل: t = { main, side, bg, head_font, body_font, size } */
-export function themeCss(t) {
-  useFont(t.head_font); useFont(t.body_font);
-  const body = t.body_font ? `"${familyOf(t.body_font)}", ${PLAIN}` : PLAIN;
-  return css({ ...palette(t).vars, font: body, hf: t.head_font ? `"${familyOf(t.head_font)}", ${PLAIN}` : 'initial', nf: PLAIN, hs: (t.size || 100) / 100 });
+/** قيمة font-family لخط مختار، أو خط الموقع الأصلي */
+export const fontStack = f => f ? `"${familyOf(f)}", ${PLAIN}` : PLAIN;
+/** متغيرات خطوط الموقع: { head_font, sub_font, name_font, body_font, size }. بدون أي اختيار لا شيء، فيبقى الموقع كما هو */
+export function fontsCss(f, always = false) {
+  const used = [f?.head_font, f?.sub_font, f?.name_font, f?.body_font]; used.forEach(useFont);
+  if (!always && !used.some(Boolean) && (f?.size || 100) === 100) return '';
+  const [hf, sf, mf, body] = used.map(fontStack);
+  return css({ font: body, hf, sf, mf, nf: body, hs: (f.size || 100) / 100 });
 }
+/** ألوان شكل الدورة: t = { main, side, bg } */
+export const themeCss = t => css(palette(t).vars);
 
 // ------------------------------------------------ أشكال الدورات وتطبيقها
-const KEY = 'daf_themes', HEX = /^#[0-9a-f]{6}$/;
-let themes = new Map(), site = null, page = null, pageSet = false;
+const KEY = 'daf_look', HEX = /^#[0-9a-f]{6}$/;
+let themes = new Map(), fonts = null, site = null, page = null, pageSet = false;
 const cssCache = new Map();
 const cssOf = t => { if (!cssCache.has(t.course_id)) cssCache.set(t.course_id, themeCss(t)); return cssCache.get(t.course_id); };
-function setThemes(list) {
+function setLook(look) {
+  const list = look?.themes;
   const ok = (Array.isArray(list) ? list : []).filter(t => t && [t.main, t.side, t.bg].every(c => HEX.test(c)));
   themes = new Map(ok.map(t => [t.course_id, t])); site = ok.find(t => t.scope === 'site') || null; cssCache.clear();
+  fonts = look?.fonts || (site ? { ...site, sub_font: site.head_font, name_font: site.head_font, one_home: true } : null); // قبل ملف 081: خطوط شكل الموقع
 }
 /** شكل الدورة كما يظهر الآن، أو '' إن كانت تتبع ما حولها */
 const courseCss = id => { const t = id && themes.get(id); return t ? cssOf(t) : id && site ? baseCss() : ''; };
@@ -100,7 +107,8 @@ export const themeAttr = id => { const c = courseCss(id); return c ? ` data-th s
 
 /** بعد رسم الهيكل أو تغيّر الشكل. القائمة الجانبية تبقى بشكل الموقع ولو كانت الصفحة بشكل دورة */
 export function applyTheme() {
-  document.documentElement.style.cssText = site ? cssOf(site) : '';
+  document.documentElement.style.cssText = [site ? cssOf(site) : '', fontsCss(fonts)].filter(Boolean).join(';');
+  document.documentElement.toggleAttribute('data-one-home', !!fonts?.one_home);
   const c = page === site?.course_id ? '' : courseCss(page);
   document.body.style.cssText = c;
   document.querySelectorAll('.sidebar, .topbar').forEach(e => { e.style.cssText = c ? (site ? cssOf(site) : baseCss()) : ''; e.toggleAttribute('data-th', !!c); });
@@ -111,15 +119,22 @@ export function setPageCourse(id) { pageSet = true; if (page === (id || null)) r
 export function pageStart() { pageSet = false; }
 export function pageEnd() { if (!pageSet && page) { page = null; applyTheme(); } }
 export function leavePages() { page = null; applyTheme(); }
+/** بطاقة دورة عليها data-look: فتحها يعطي الصفحة كلها ألوان الدورة، وإغلاقها يرجّعها (تحديث 081) */
+document.addEventListener('toggle', e => {
+  const d = e.target; if (!d.dataset?.look || !d.isConnected) return;
+  const open = d.open && themes.has(d.dataset.look) ? [d] : [...document.querySelectorAll('details[data-look][open]')].filter(x => themes.has(x.dataset.look));
+  setPageCourse(open.at(-1)?.dataset.look);
+}, true);
 
 export const siteThemeCourse = () => site?.course_id || null;
 export const hasTheme = id => themes.has(id);
 /** قبل تنفيذ ملف 061 أو بدون اتصال: يبقى آخر شكل محفوظ */
 export async function loadThemes() {
-  const { data, error } = await sb.rpc('site_themes');
+  let { data, error } = await sb.rpc('site_look');
+  if (error) { ({ data, error } = await sb.rpc('site_themes')); data = { themes: data }; } // قبل ملف 081
   if (error) return false;
-  setThemes(data); try { localStorage.setItem(KEY, JSON.stringify(data)); } catch { /* بدون تخزين */ }
+  setLook(data); try { localStorage.setItem(KEY, JSON.stringify(data)); } catch { /* بدون تخزين */ }
   applyTheme(); return true;
 }
 // آخر شكل معروف يظهر فورًا حتى لا تومض الصفحة بالألوان الأصلية
-try { setThemes(JSON.parse(localStorage.getItem(KEY) || '[]')); if (site) applyTheme(); } catch { /* قيمة تالفة */ }
+try { setLook(JSON.parse(localStorage.getItem(KEY) || '{}')); if (site || fonts) applyTheme(); } catch { /* قيمة تالفة */ }

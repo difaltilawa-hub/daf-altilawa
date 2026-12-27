@@ -183,7 +183,7 @@ function profileHtml(P, { staff }) {
       </div>
     </div>
     <div class="card"><div class="card-head"><h2>الدورات <small class="muted">(الأحدث أولًا — اضغطي على الدورة لعرض تفاصيلها)</small></h2></div>
-      <div class="course-list pc-list" id="courses">${enr.length ? enr.map(e => `<details class="course-item pc-item" data-course="${e.course_id}"${themeAttr(e.course_id)}>
+      <div class="course-list pc-list" id="courses">${enr.length ? enr.map(e => `<details class="course-item pc-item" data-course="${e.course_id}" data-look="${e.course_id}"${themeAttr(e.course_id)}>
           <summary>${coverHtml(e.image, e.course_name)}<b class="pc-name">${esc(e.course_name)}</b></summary>
           <div class="course-body"><div class="loader"></div></div></details>`).join('') : emptyState('لم تُسجَّل في أي دورة بعد', 'calendar')}</div>
     </div>`;

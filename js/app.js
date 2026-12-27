@@ -113,7 +113,7 @@ function renderNotConfigured() {
 
 // الصفحة الرئيسية العامة للزوار (قبل تسجيل الدخول)
 async function renderPublic() {
-  $('#app').innerHTML = `<div class="public-wrap"><header class="public-top">${brandHtml()}<button class="btn" id="go-login">${icon('lock')} تسجيل الدخول</button></header>
+  $('#app').innerHTML = `<div class="public-wrap one-font"><header class="public-top">${brandHtml()}<button class="btn" id="go-login">${icon('lock')} تسجيل الدخول</button></header>
     <main class="content public-content" id="pub">${loader()}</main></div>`;
   $('#go-login').addEventListener('click', loginChooser); installStrip($('#pub'));
   try {

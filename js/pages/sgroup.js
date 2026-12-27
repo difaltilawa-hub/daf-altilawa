@@ -169,7 +169,7 @@ export async function render(el, { id, query }) {
     root.querySelectorAll('.sg-weeks [data-week]').forEach(b => { const x = weeks.find(y => y.w === +b.dataset.week); b.textContent = b.dataset.week + (x ? '⏳' : ''); b.title = x ? weekText(x.w, x.items.length) : ''; });
     const now = weeks.find(x => x.w === nav.week), others = weeks.filter(x => x !== now), wasClosed = box.querySelector('details')?.open === false;
     box.innerHTML = weeks.length ? `<div class="alert warn">${now ? `<details ${now.items.length > 12 || wasClosed ? '' : 'open'}><summary style="cursor:pointer"><b>⏳ ${now.whole ? `الأسبوع ${now.w} فارغ بالكامل` : weekText(now.w, now.items.length)}</b> <small>اضغطي الاسم لتعبئته</small></summary>
-      <div style="display:flex;flex-wrap:wrap;gap:.35rem;margin:.5rem 0">${now.items.map(x => `<button class="btn sm secondary" data-go="${x.s.id}" data-gd="${x.cells[0].d}">${esc(x.s.full_name)} <small>${x.all ? 'الأسبوع كامل' : x.cells.map(c => esc(cellText(c))).join('، ')}</small></button>`).join('')}</div></details>` : ''}
+      <div style="display:flex;flex-wrap:wrap;gap:.35rem;margin:.5rem 0">${now.items.map(x => `<button class="btn sm secondary nm" data-go="${x.s.id}" data-gd="${x.cells[0].d}">${esc(x.s.full_name)} <small>${x.all ? 'الأسبوع كامل' : x.cells.map(c => esc(cellText(c))).join('، ')}</small></button>`).join('')}</div></details>` : ''}
       ${others.length ? `<div>${now ? 'ناقص أيضًا: ' : '⏳ بيانات ناقصة: '}${others.map(x => `<button class="btn sm ghost" data-week="${x.w}">الأسبوع ${x.w} (${x.items.length})</button>`).join(' ')}</div>` : ''}</div>` : '';
   }
   /** تذكير التعويض (تحديث 055): كل من عليها بطاقة لم تُعوَّض في أي أسبوع. يبقى حتى التعويض أو الانسحاب، ويكون مطويًا في الدورة المنتهية */
@@ -177,7 +177,7 @@ export async function render(el, { id, query }) {
     const box = root.querySelector('#sg-cards'), was = box.querySelector('details')?.open;
     const list = G.is_active === false ? [] : groupCards(G, roster(), k => { const m = markMap.get(k), y = m && symById.get(m.symbol_id); return y && { meaning: y.meaning, comp: m.compensated_at }; });
     box.innerHTML = list.length ? `<div class="alert warn"><details ${was ?? (course?.status !== 'finished' && list.length <= 12) ? 'open' : ''}><summary style="cursor:pointer"><b>${cardsTitle(list.length)}</b> <small>اضغطي الاسم، ثم «🔁 تعويض» بعد أن تنجزها</small></summary>
-      <div style="display:flex;flex-wrap:wrap;gap:.35rem;margin:.5rem 0">${list.map(x => `<button class="btn sm secondary" data-go="${x.s.id}" data-gw="${x.cards[0].w}" data-gd="${x.cards[0].d}">${esc(x.s.full_name)} <small>${x.cards.map(c => cardText(c)).join('، ')}</small></button>`).join('')}</div></details></div>` : '';
+      <div style="display:flex;flex-wrap:wrap;gap:.35rem;margin:.5rem 0">${list.map(x => `<button class="btn sm secondary nm" data-go="${x.s.id}" data-gw="${x.cards[0].w}" data-gd="${x.cards[0].d}">${esc(x.s.full_name)} <small>${x.cards.map(c => cardText(c)).join('، ')}</small></button>`).join('')}</div></details></div>` : '';
   }
   const showRow = sid => { openSid = sid; drawList(); const r = root.querySelector(`.sg-row[data-sid="${sid}"]`); if (r) { r.scrollIntoView({ block: 'center' }); r.style.outline = '2px solid var(--rose-600)'; } };
   const pane = () => root.querySelector('#sg-pane');

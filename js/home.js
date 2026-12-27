@@ -42,7 +42,7 @@ export function homeHtml(d, { staff = false, openCourse = false } = {}) {
       <div class="course-list pc-list home-courses">${courses.map(c => {
         const inner = nums(c, COURSE_NUMS);
         const a = c.attendance; const rec = a ? (a.present || 0) + (a.excused || 0) + (a.unexcused || 0) : 0;
-        return `<details class="course-item pc-item" data-hcourse="${c.id}"${themeAttr(c.id)}>
+        return `<details class="course-item pc-item" data-hcourse="${c.id}" data-look="${c.id}"${themeAttr(c.id)}>
           <summary>${c.image ? `<img class="pc-cover" src="${esc(c.image)}" alt="">` : `<div class="pc-cover pc-ph"><span>📖</span><small>${esc(c.name)}</small></div>`}<b class="pc-name">${esc(c.name)}</b></summary>
           <div class="course-body">
             <div class="pc-head">${courseBadge(c.status)} <small class="muted">${fmtDate(c.start_date)} — ${fmtDate(c.end_date)}</small>

@@ -55,11 +55,11 @@ export async function render(el) {
   // المستخدمة انتقلت لصفحة ثانية أثناء التحميل: لا نكتب فوقها
   if (location.hash.replace(/^#\/?/, '').split('?')[0] !== '') return;
   const tid = session.profile?.teacher_id;
-  el.innerHTML = `<div class="page-head"><div><h1>الصفحة الرئيسية</h1><div class="sub">أهلًا بك في دفء التلاوة</div></div>
+  el.innerHTML = `<div class="one-font"><div class="page-head"><div><h1>الصفحة الرئيسية</h1><div class="sub">أهلًا بك في دفء التلاوة</div></div>
       <div class="actions">${isAdmin() ? `<a class="btn ghost sm" href="#/settings?tab=home">${icon('settings')} تخصيص الصفحة</a>` : ''}
         ${isSupervisor() ? `<a class="btn" href="#/supervision">${icon('flower')} مجموعاتي</a>` : ''}${isTeacher() && tid ? `<a class="btn" href="#/teacher/${tid}">${icon('user')} صفحتي</a>` : ''}</div></div>
     ${isTeacher() && !tid ? '<div class="alert warn">لم يُربط حسابك بسجل معلمة بعد. تواصلي مع الإدارة.</div>' : ''}
     ${canEdit('courses') && !(d.courses || []).length ? `<div class="alert">لا توجد دورات بعد. ابدئي بـ <a href="#/courses">إنشاء دورة</a> ثم <a href="#/import">استيراد قائمة الطالبات</a>.</div>` : ''}
-    ${homeHtml(d, { staff: true, openCourse: canOpen('course') })}`;
+    ${homeHtml(d, { staff: true, openCourse: canOpen('course') })}</div>`;
   // الرسائل الجديدة والبطاقات والبيانات الناقصة: في جرس التنبيهات (alerts.js، تحديث 066)
 }
