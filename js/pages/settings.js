@@ -10,10 +10,10 @@ export const SETTINGS_TABS = TABS;
 // كل الإعدادات في صفحة واحدة، مقسّمة في مجموعات (تحديث 019)
 const GROUPS = [
   { title: 'الطالبات والدورات', items: [['course', '📚', 'إعدادات الدورة', 'viewer'], ['levels', '📶', 'المستويات', 'viewer'], ['reqs', '📅', 'أنواع الاستحقاقات'], ['notes', '📝', 'أنواع الملاحظات'], ['tags', '🏷️', 'الخانات والعلامات'], ['studentView', '👁️', 'ما تراه الطالبة']] },
-  { title: 'المشرفات والمعلمات', admin: true, items: [['courseSetup', '🗂️', 'دورات جديدة']] },
+  { title: 'المشرفات والمعلمات', admin: true, items: [['courseSetup', '🗂️', 'دورات جديدة'], ['training', '🎓', 'تجربة المعلمات']] },
   { title: 'الموقع والحسابات', items: [['fonts', '🔤', 'خطوط الموقع', true], ['home', '🎨', 'الصفحة الرئيسية والشعار', true], ['reactions', '💬', 'الرسائل وتفاعلات الطالبات'], ['account', '👥', 'الحساب والصلاحيات']] },
 ];
-const ADMIN_KEYS = ['home', 'courseSetup', 'fonts'];
+const ADMIN_KEYS = ['home', 'courseSetup', 'fonts', 'training'];
 const SETUP_KEYS = { course: 'course', levels: 'teacherFields', symbols: 'symbols', challenge: 'challenge', report: 'report', teacherFields: 'teacherFields' }; // قوائم داخل «دورات جديدة» (تحديث 034)
 const ADMIN_ONLY = ['reactions', 'studentView'];
 export async function render(el, { query }) {

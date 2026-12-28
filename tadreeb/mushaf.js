@@ -1,17 +1,17 @@
-// المصحف في خانة ملاحظات المعلمة، داخل صفحة التدريب (تحديث 084). تفتحه tadreeb.js بالدالة openMushaf، ويبقى كل شيء في هذا الجهاز.
+// المصحف في خانة ملاحظات المعلمة، داخل صفحة التدريب (تحديث 084). تفتحه tadreeb.js بالدالة openMushaf، وملاحظاته في box.db.mushaf مع بقية بيانات التدريب المشتركة (تحديث 086).
 // نص الآيات يُقرأ من quran.json كما هو، ولا يُكتب منه شيء هنا. imlai.json: الكلمات بالرسم الإملائي، لنص الملاحظة فقط.
 {
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const KEY = 'daf_mushaf_train_1';
-const KIND = { jali: 'لحن جلي', khafi: 'لحن خفي' };
-const TYPES = { jali: ['تغيير حركة', 'حذف حركة', 'حذف حرف', 'زيادة حرف', 'إبدال حرف'], khafi: ['غنة', 'مد', 'تفخيم أو ترقيق', 'مخرج', 'قلقلة'] };
+// أنواع الأخطاء وأسماؤها من إعدادات التدريب (data.js في الصفحة الأم)
+const TD = parent.tadreeb, KINDS = TD.box.kinds;
 
 
 let P, SURAS, IML, st, cur = null, sel = null, toastT;
-const fresh = () => ({ types: TYPES, notes: [], text: {}, last: {}, big: false, seq: 1 });
+const fresh = () => ({ text: {}, last: {}, big: false });
 let G = { on: false }; // خطوات الشرح داخل المصحف
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch {} };
+const save = () => { TD.mushafSaved(); try { localStorage.setItem(KEY, JSON.stringify(st)); } catch {} };
 const notesOf = (sid, meet) => st.notes.filter(n => n.s === sid && n.meet === meet);
 const kindClass = list => list.some(n => n.kind === 'jali') ? 'm-jali' : list.length ? 'm-khafi' : '';
 
@@ -134,17 +134,17 @@ function drawPick() {
   const [s, n] = ayahAt(sel.i), had = notesOf(cur.sid, cur.meet).filter(x => x.i === sel.i && !!x.ay === !!sel.ay), segs = sel.ay ? [] : letters(word(sel.i));
   $('#pick').innerHTML = `<div class="pk-top"><div>${sel.ay ? '<b>الآية كاملة</b>' : `<span class="pk-w">${esc(plain(word(sel.i)))}</span>`} <small>${esc(sura(s))} ${n}</small></div><button class="x" id="pk-x">إغلاق</button></div>
     ${segs.length > 1 ? `<small>الحرف (اختياري)</small><div class="letters">${segs.map((x, k) => `<button data-letter="${k}" class="${sel.letter === k ? 'on' : ''}" aria-pressed="${sel.letter === k}">${esc(x)}</button>`).join('')}</div>` : ''}
-    <div class="types">${Object.keys(KIND).map(k => `<div><h3>${KIND[k]}</h3><div class="g">${st.types[k].map((t, x) => `<button class="${k}" data-type="${k}|${x}">${esc(t)}</button>`).join('')}</div></div>`).join('')}</div>
+    <div class="types">${Object.keys(KINDS).map(k => `<div><h3>${esc(KINDS[k].name)}</h3><div class="g">${KINDS[k].items.map((t, x) => `<button class="${k}" data-type="${k}|${x}">${esc(t)}</button>`).join('')}</div></div>`).join('')}</div>
     ${had.length ? `<div class="had">${had.map(x => `<div class="li">${noteHtml(x)}<button class="x" data-del="${x.id}">حذف</button></div>`).join('')}</div>` : ''}`;
   $('#pick').hidden = false; guide();
 }
 function closePick() { const was = sel; sel = null; $('#pick').hidden = true; $('#sh-body').style.paddingBottom = ''; document.querySelectorAll('.sel').forEach(e => e.classList.remove('sel')); if (was) guide(); }
 function addNote(kind, type) {
   const letter = sel.letter == null ? null : letterName(letters(word(sel.i))[sel.letter]);
-  const n = { id: st.seq++, s: cur.sid, meet: cur.meet, i: sel.i, ay: sel.ay ? 1 : 0, kind, type, letter };
+  const n = { id: TD.newId(), s: cur.sid, meet: cur.meet, i: sel.i, ay: sel.ay ? 1 : 0, kind, type, letter };
   st.notes.push(n); G.note = true; if (cur.view === 'new') remember(); closePick(); drawSheet(); toast(`انكتبت: ${type}${letter ? '، ' + letter : ''}`, () => { delNote(n.id); });
 }
-function delNote(id) { st.notes = st.notes.filter(n => n.id !== id); st.notes.forEach(n => { if (n.again === id) delete n.again; }); if (sel) closePick(); drawSheet(); save(); }
+function delNote(id) { st.notes = st.notes.filter(n => n.id !== id); st.notes.forEach(n => { if (n.again === id) n.again = null; }); if (sel) closePick(); drawSheet(); save(); }
 function toast(msg, undo) {
   const t = $('#toast'); t.innerHTML = `<span>${esc(msg)}</span>${undo ? '<button>تراجع</button>' : ''}`; t.hidden = false;
   if (undo) t.querySelector('button').onclick = () => { t.hidden = true; undo(); };
@@ -174,7 +174,7 @@ function guide() {
 document.addEventListener('click', e => {
   const b = e.target.closest('button, [data-w], [data-a]'); if (!b || !P) return; const d = b.dataset;
   if ('skip' in d) { G.on = false; guide(); }
-  else if (d.del) delNote(+d.del);
+  else if (d.del) delNote(d.del);
   else if (!cur) return;
   else if (b.id === 'sh-close') closeSheet();
   else if (b.id === 'pk-x') closePick();
@@ -184,11 +184,11 @@ document.addEventListener('click', e => {
   else if ('find' in d) { cur.find = !cur.find; drawSheet(); }
   else if ('wholePage' in d) { const a = ayahPos(+$('#f-s').value, clampAyah('#f-a')); show(pageOf(a[2]).p); }
   else if (d.go) { closePick(); show(cur.page + +d.go); }
-  else if (d.done) { cur.prev.find(n => n.id === +d.done).done = true; G.rev = true; drawSheet(); }
-  else if (d.again) { const n = cur.prev.find(x => x.id === +d.again), c = { ...n, id: st.seq++, meet: cur.meet, done: undefined, again: undefined }; st.notes.push(c); n.again = c.id; G.rev = true; drawSheet(); }
-  else if (d.undone) { const n = cur.prev.find(x => x.id === +d.undone); if (n.again) delNote(n.again); n.done = false; drawSheet(); }
+  else if (d.done) { cur.prev.find(n => n.id === d.done).done = true; G.rev = true; drawSheet(); }
+  else if (d.again) { const n = cur.prev.find(x => x.id === d.again), c = { ...n, id: TD.newId(), meet: cur.meet, done: false, again: null }; st.notes.push(c); n.again = c.id; G.rev = true; drawSheet(); }
+  else if (d.undone) { const n = cur.prev.find(x => x.id === d.undone); if (n.again) delNote(n.again); n.done = false; drawSheet(); }
   else if (d.letter) { sel.letter = sel.letter === +d.letter ? null : +d.letter; drawPick(); }
-  else if (d.type) { const [k, i] = d.type.split('|'); addNote(k, st.types[k][+i]); }
+  else if (d.type) { const [k, i] = d.type.split('|'); addNote(k, KINDS[k].items[+i]); }
   else if (d.w && !b.closest('.view')) openPick(+d.w, false);
   else if (d.a && !b.closest('.view')) openPick(+d.a, true);
 });
@@ -207,10 +207,10 @@ document.addEventListener('keydown', e => {
 });
 let wide = innerWidth; addEventListener('resize', () => { if (innerWidth !== wide) { wide = innerWidth; fit(document); } });
 
-/** ملاحظات مثال لأمل على كلمات من الوجه 22 في لقائها السابق (الأسبوع 2، اللقاء الثاني)، تُختار من النص نفسه */
-function seed() {
-  const s = fresh(), p = P[21], at = re => p.o + p.w.findIndex(w => re.test(plain(w).replace(/[\p{M}ـ]/gu, ''))), put = (i, kind, type, letter = null) => { if (i >= p.o) s.notes.push({ id: s.seq++, s: 's1', meet: 4, i, ay: 0, kind, type, letter }); };
-  put(at(/ش[اآ]ء$/), 'khafi', 'مد'); put(at(/^إن$/), 'khafi', 'غنة'); put(at(/^قبلة$/), 'jali', 'تغيير حركة'); return s;
+/** وصلت ملاحظات من جهاز آخر والمصحف مفتوح */
+function news() {
+  if (!cur || sel || document.activeElement?.id === 'free') return;
+  cur.prev = cur.prev.filter(n => st.notes.includes(n)); drawSheet();
 }
 async function start() {
   try {
@@ -218,7 +218,8 @@ async function start() {
     await document.fonts.load('30px Hafs', 'ٱ');
   } catch (e) { console.warn('mushaf', e); return; } // الخانة تبقى للكتابة العادية
   try { st = JSON.parse(localStorage.getItem(KEY)); } catch {}
-  st = st?.notes ? { ...fresh(), ...st, types: TYPES } : seed(); save(); window.openMushaf = openMushaf;
+  const { text, last, big } = st || {}; st = Object.assign(fresh(), { text: text || {}, last: last || {}, big: !!big });
+  Object.defineProperty(st, 'notes', { get: () => TD.box.db.mushaf ||= [], set: v => { TD.box.db.mushaf = v; } }); window.openMushaf = openMushaf; window.mushafNews = news;
 }
 start();
 }

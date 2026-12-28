@@ -4,6 +4,9 @@
 #tdr .tdr-row { display: flex; align-items: center; justify-content: space-between; gap: .5rem; flex-wrap: wrap; }
 #tdr button { font: inherit; font-size: .85rem; font-weight: 600; min-height: 36px; padding: .2rem .7rem; border-radius: 9px; border: 0; background: none; color: #ffd9e4; cursor: pointer; }
 #tdr .tdr-skip { border: 1px solid #c99aac; } #tdr .main { background: #fff; color: var(--rose-800, #642f43); min-width: 5rem; }
+#tdr .tdr-more { border-top: 1px solid rgba(255, 255, 255, .18); margin-top: .35rem; padding-top: .2rem; }
+#tdr .tdr-log { background: #fff; color: #3d2b33; border-radius: 10px; margin-top: .3rem; padding: .3rem .8rem; max-height: 30vh; overflow: auto; } #tdr .tdr-log > div { display: grid; padding: .35rem 0; border-bottom: 1px solid #f3e3e9; font-size: .92rem; line-height: 1.5; overflow-wrap: anywhere; } #tdr .tdr-log > div:last-child { border: 0; } #tdr .tdr-log small { color: #7d6670; } #tdr .tdr-log strong { font-weight: 700; }
+.tdr-new { animation: tdr-new 4s ease-out; } @keyframes tdr-new { 0%, 60% { box-shadow: 0 0 0 3px var(--rose-400, #d4889f); } }
 #tdr button:focus-visible { outline: 3px solid #fff; outline-offset: 1px; }
 .tdr-hint { outline: 3px solid var(--rose-600, #9a4f69) !important; outline-offset: 3px; animation: tdr 1.4s ease-in-out infinite; scroll-margin: calc(var(--tdr, 0px) + 5rem) 7rem 11rem; }
 @keyframes tdr { 50% { outline-color: var(--rose-200, #efd0db); } }
