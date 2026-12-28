@@ -341,18 +341,24 @@ export async function render(el, { id, query }) {
   // عدد غيابات الطالبة في أسبوع (التلاوة + البطاقة، بدون «غياب تابع»)
   const weekAbsCount = (w, sid) => sessionKeys(w).reduce((t, k) => t + (k.kind === 'lqa' ? (isAbs(val(w, 'lqa', k.d, sid)) ? 1 : 0) : (!followup(w, k.d, sid) && isAbs(val(w, 'btq', k.d, sid)) ? 1 : 0)), 0);
   function drawAbsence() {
+    // خانتان: تقرير الأسبوع المختار، وتقرير تراكمي من بداية الدورة إلى الأسبوع المختار (تحديث 082)
     const W = nav.week, last = W === G.total_weeks;
-    let body = '';
+    let body = '', cum = '';
     rosterWeek(W).forEach(s => {
       const en = []; for (let w = 1; w <= W; w++) { const d = weekAbsence(w, s.id); if (d) en.push({ w, d }); }
-      if (!en.length || (!last && !en.some(e => e.w === W))) return;
+      if (!en.length) return;
       // غياب واحد فقط من بداية الدورة لا يُكتب في التقرير — من غيابين فأكثر
       let total = 0; for (let w = 1; w <= W; w++) total += weekAbsCount(w, s.id);
       if (total < 2) return;
-      body += `• ${s.full_name}${s.seat_flag ? ' 🪑' : ''}\n` + en.map(e => `> ${toAr(e.w)}: ${e.d}`).join('\n') + '\n\n';
+      const item = `• ${s.full_name}${s.seat_flag ? ' 🪑' : ''}\n` + en.map(e => `> ${toAr(e.w)}: ${e.d}`).join('\n') + '\n\n';
+      cum += item;
+      if (last || en.some(e => e.w === W)) body += item;
     });
-    pane().innerHTML = outBox('تقرير متكررات الغياب', `*تقرير متكررات الغياب الأسبوع ${ordName(W)} ⛔️*\n\n${body ? body + absLegend(body) : 'لا توجد غيابات متكررة حتى هذا الأسبوع ✅\n'}`, 240)
-      + '<div class="muted">تظهر الطالبة إذا كان عندها غياب في الأسبوع المختار، وكان مجموع غياباتها من بداية الدورة غيابين أو أكثر (غياب واحد لا يُكتب)، مع كل غياباتها السابقة. في آخر أسبوع تظهر كل من غابت. علامة 🪑 تُفعَّل من الإعداد ← الطالبات.</div>';
+    const none = 'لا توجد غيابات متكررة حتى هذا الأسبوع ✅\n', span = W === 1 ? 'الأسبوع الأول' : `من الأسبوع الأول إلى الأسبوع ${ordName(W)}`;
+    pane().innerHTML = outBox('تقرير متكررات الغياب', `*تقرير متكررات الغياب الأسبوع ${ordName(W)} ⛔️*\n\n${body ? body + absLegend(body) : none}`, 240)
+      + '<div class="muted" style="margin-bottom:1rem">تظهر الطالبة إذا كان عندها غياب في الأسبوع المختار، وكان مجموع غياباتها من بداية الدورة غيابين أو أكثر (غياب واحد لا يُكتب)، مع كل غياباتها السابقة. في آخر أسبوع تظهر كل من غابت. علامة 🪑 تُفعَّل من الإعداد ← الطالبات.</div>'
+      + outBox('متكررات الغياب طوال الدورة', `*متكررات الغياب طوال الدورة ⛔️*\n*${span}*\n\n${cum ? cum + absLegend(cum) : none}`, 240)
+      + '<div class="muted">تراكمي: تبقى الطالبة هنا حتى لو لم تغب في الأسبوع المختار، ومع اسمها كل أسبوع غابت فيه من بداية الدورة إلى الأسبوع المختار. من غيابين فأكثر.</div>';
   }
 
   // ------------------------------------------------ نهاية الدورة
