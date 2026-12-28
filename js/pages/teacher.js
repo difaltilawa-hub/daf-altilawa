@@ -1,6 +1,6 @@
 import { juzChips, juzShort, juzDoneModal } from '../juzpick.js';
 import { save, typing, pendingOps, saveInfo, ensureSaved, problemText, changesText } from '../savequeue.js';
-import { prevReachedMap, prevReachedHtml } from '../reached.js';
+import { prevReachedMap, prevReachedHtml, absentOptions, metInWeek } from '../reached.js';
 import { openReachedPaste } from '../reachedpaste.js';
 import { sb, run, fetchAll, getCourses, getFieldOptions, getSettings, getCourseSetups, settingsWith, optionsForCourse, getLevels, levelsForCourse, currentCourseOf, canEdit, canOpen, isAdmin, isStaff, isMyTeacherPage, invalidate } from '../db.js';
 import { setPageCourse } from '../theme.js';
@@ -160,17 +160,42 @@ export async function render(el, { id, query }) {
       .sort((a, b) => arCompare(enrOf(a.student_id).full_name, enrOf(b.student_id).full_name));
   }
 
-  /** المنسحبات في الفترة المعروضة مع كل ما سُجّل لهن، للاطلاع فقط */
+  // «أين وصلت» للمنسحبة: لازمة لمن حضرت مع المعلمة، واختيارية لمن لا لقاء لها (تحديث 087)
+  const absent = absentOptions(allOpts);
+  const metWithMe = sid => { const ids = new Set(rows.filter(r => r.student_id === sid).map(r => r.id)); return [...evals.values()].some(v => ids.has(v.period_student_id) && metInWeek(v, absent).length > 0); };
+  const saveReached = (sid, v) => {
+    setReached(sid, v);
+    const base = { table: 'course_reached', key: `${course.id}|${sid}`, hold: true, label: `${enrOf(sid).full_name} · أين وصلت` };
+    save(v ? { ...base, action: 'upsert', row: { student_id: sid, course_id: course.id, reached: v, teacher_id: id }, onConflict: 'student_id,course_id' }
+      : { ...base, action: 'delete', match: { student_id: sid, course_id: course.id } });
+  };
+  const goneReached = i => { const v = i.value.trim(), sid = i.dataset.gone; if (v === (reached.get(sid) || '')) return; saveReached(sid, v); goneMarks(); };
+  /** عدد المنسحبات في الفترة المعروضة اللاتي حضرن ولم تُكتب لهن أين وصلت */
+  const goneDue = () => { const n = new Set(rows.filter(r => isOut(r) && (state.period === 'all' || r.period_id === state.period) && !reached.has(r.student_id) && metWithMe(r.student_id)).map(r => r.student_id)).size; return n ? `باقي «أين وصلت»: ${studentsText(n)}` : ''; };
+  // يتغير التنبيه مع الكتابة دون إعادة رسم الخانات
+  function goneMarks() {
+    table.querySelectorAll('[data-gone-due]').forEach(b => { b.style.display = reached.has(b.dataset.goneDue) ? 'none' : ''; });
+    const text = goneDue(), sum = table.querySelector('.wd summary'); let b = sum?.querySelector('[data-wd-due]'); if (!sum) return;
+    if (!b) { sum.insertAdjacentHTML('beforeend', ' <span class="badge warn" data-wd-due></span>'); b = sum.querySelector('[data-wd-due]'); }
+    b.textContent = text; b.style.display = text ? '' : 'none';
+  }
+  const goneField = (sid, met) => { const p = prevR.get(sid), has = reached.has(sid);
+    return `<div class="cb-line no-print" style="margin-top:.45rem"><label for="gone-${sid}"><b>🏁 أين وصلت</b> ${met ? `<span class="badge warn" data-gone-due="${sid}"${has ? ' style="display:none"' : ''}>باقي تُكتب</span>` : '<small class="muted">ما لها لقاء مسجّل معك، فالكتابة اختيارية</small>'}</label>
+      <div style="display:flex;flex-wrap:wrap;gap:.4rem;align-items:center;margin-top:.3rem"><input class="inline-input" id="gone-${sid}" data-gone="${sid}" maxlength="300" style="flex:1 1 180px;max-width:380px" value="${esc(reached.get(sid) || '')}" placeholder="مثال: سورة البقرة آية 50"><button type="button" class="btn sm" data-gone-save>حفظ</button></div>${!has && p ? prevReachedHtml(p) : ''}</div>`; };
+
+  /** المنسحبات في الفترة المعروضة مع كل ما سُجّل لهن، ومعها خانة «أين وصلت» */
   function withdrawnBox() {
     const name = e => !linked ? esc(e.full_name) : `<a href="#/student/${e.student_id}">${esc(e.full_name)}</a>`, opt = oid => oid ? optionChip(allOpts.find(o => o.id === oid)) : '';
     const list = rows.filter(r => isOut(r) && (state.period === 'all' || r.period_id === state.period)).map(r => ({ r, e: enrOf(r.student_id) })).sort((a, b) => arCompare(a.e.full_name, b.e.full_name));
+    const shown = new Set();
     return withdrawnHtml(`teacher:${id}:${course.id}`, list.map(({ r, e }) => {
       const lines = Array.from({ length: WEEKS }, (_, i) => i + 1).flatMap(w => { const v = evals.get(`${r.id}|${w}`) || {};
         return M.map(([m, l]) => { const bits = [opt(v[m + '_opt1_id']), opt(v[m + '_opt2_id']), v[m + '_copy'] ? '<span class="badge warn">✍️ عليها نسخ</span>' : '', v[m + '_note'] ? `<small>${esc(v[m + '_note'])}</small>` : ''].filter(Boolean);
           return bits.length ? `<div class="cb-line"><span class="cb-when">الأسبوع ${w} · ${l}</span> ${bits.join(' ')}</div>` : ''; }); });
-      if (reached.has(r.student_id)) lines.push(`<div class="cb-line">🏁 ${esc(reached.get(r.student_id))}</div>`);
+      if (canEval && !shown.has(r.student_id)) { shown.add(r.student_id); lines.push(`${lines.some(Boolean) ? '' : '<div class="muted">ما لها تقييم مسجّل</div>'}${goneField(r.student_id, metWithMe(r.student_id))}`); }
+      else if (reached.has(r.student_id)) lines.push(`<div class="cb-line">🏁 ${esc(reached.get(r.student_id))}</div>`);
       return { name: name(e), since: e.withdrawn_on, sub: [state.period === 'all' && periods.find(p => p.id === r.period_id)?.name, e.current_level_name].filter(Boolean).join(' · '), body: lines.join('') };
-    }));
+    }), canEval ? { due: goneDue(), note: 'لا تدخل المنسحبات في المتابعة ولا التقارير. من حضرت معك اكتبي أين وصلت.' } : {});
   }
 
   /** الأسابيع التي سُجّل فيها شيء للفترة المعروضة */
@@ -292,10 +317,7 @@ export async function render(el, { id, query }) {
     // تُحفظ أثناء الكتابة مثل خانات التقييم، فلا يضيع شيء بإغلاق النافذة
     const sync = () => m.el.querySelectorAll('[data-reach]').forEach(i => {
       const v = i.value.trim(), sid = i.dataset.reach; if (v === (reached.get(sid) || '')) return;
-      setReached(sid, v);
-      const base = { table: 'course_reached', key: `${course.id}|${sid}`, hold: true, label: `${enrOf(sid).full_name} · أين وصلت` };
-      save(v ? { ...base, action: 'upsert', row: { student_id: sid, course_id: course.id, reached: v, teacher_id: id }, onConflict: 'student_id,course_id' }
-        : { ...base, action: 'delete', match: { student_id: sid, course_id: course.id } });
+      saveReached(sid, v);
     });
     typing.add(sync); m.el.addEventListener('input', debounce(sync, 800));
     // لصق القائمة دفعة واحدة بعد حفظ ما كُتب باليد (تحديث 069)
@@ -352,9 +374,17 @@ export async function render(el, { id, query }) {
     saveCell(r, f, val);
   }
   // الملاحظات تُحفظ أثناء الكتابة، ولا تنتظر الخروج من الخانة
-  const typed = () => { if (table.isConnected) table.querySelectorAll('textarea[data-f]:not(:disabled)').forEach(i => saveField(i)); };
+  const typed = () => { if (table.isConnected) { table.querySelectorAll('textarea[data-f]:not(:disabled)').forEach(i => saveField(i)); table.querySelectorAll('[data-gone]').forEach(goneReached); } };
   typing.clear(); typing.add(typed); // صفحة المعلمة وحدها تستخدمها
-  table.addEventListener('input', debounce(e => { if (e.target.matches('textarea[data-f]') && e.target.isConnected) saveField(e.target); }, 800));
+  table.addEventListener('input', debounce(e => { if (!e.target.isConnected) return; if (e.target.matches('textarea[data-f]')) saveField(e.target); if (e.target.matches('[data-gone]')) goneReached(e.target); }, 800));
+  table.addEventListener('change', e => { if (e.target.matches('[data-gone]')) goneReached(e.target); });
+  table.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('[data-gone]')) { e.preventDefault(); e.target.parentElement.querySelector('[data-gone-save]').click(); } });
+  table.addEventListener('click', async e => {
+    const b = e.target.closest('[data-gone-save]'); if (!b) return;
+    const i = b.parentElement.querySelector('[data-gone]'); goneReached(i); b.disabled = true;
+    const ok = await ensureSaved({ leaving: false }); b.disabled = false;
+    if (!ok) return; toast(reached.has(i.dataset.gone) ? 'تم حفظ أين وصلت' : 'تم الحفظ، والخانة فارغة');
+  });
   const live = fn => { const h = () => table.isConnected ? fn() : ['dt-save-state', 'dt-save-discard'].forEach(n => window.removeEventListener(n, h)); return h; };
   window.addEventListener('dt-save-state', live(drawSave));
   window.addEventListener('dt-save-discard', live(() => refresh().catch(toastError))); // الخانة الملغاة ترجع لما في قاعدة البيانات

@@ -45,10 +45,10 @@ export async function activeGroupCounts(groups) {
 const opened = new Set();
 document.addEventListener('toggle', e => { const k = e.target.dataset?.wd; if (k) e.target.open ? opened.add(k) : opened.delete(k); }, true);
 
-/** سطر «المنسحبات» المقفل. items: [{ name (HTML), since, from, sub, body (HTML), action (HTML) }]. from = نص اللقاء الذي انسحبت منه */
-export function withdrawnHtml(key, items) {
+/** سطر «المنسحبات» المقفل. items: [{ name (HTML), since, from, sub, body (HTML), action (HTML) }]. from = نص اللقاء الذي انسحبت منه. due = تنبيه بجانب العنوان */
+export function withdrawnHtml(key, items, { due = '', note = 'للاطلاع فقط، ولا تدخل في المتابعة ولا التقارير.' } = {}) {
   if (!items.length) return '';
-  return `<details class="wd no-print" data-wd="${esc(key)}" ${opened.has(key) ? 'open' : ''}><summary>المنسحبات (${items.length})</summary>
-    <div class="muted wd-note">للاطلاع فقط، ولا تدخل في المتابعة ولا التقارير.</div>
+  return `<details class="wd no-print" data-wd="${esc(key)}" ${opened.has(key) ? 'open' : ''}><summary>المنسحبات (${items.length})${due ? ` <span class="badge warn" data-wd-due>${esc(due)}</span>` : ''}</summary>
+    <div class="muted wd-note">${esc(note)}</div>
     ${items.map(x => `<div class="wd-item"><div class="wd-head"><b>${x.name}</b>${x.from || x.since ? ` <small class="muted">انسحبت ${x.from ? esc(x.from) : fmtDate(x.since)}</small>` : ''}${x.sub ? ` <small class="muted">· ${esc(x.sub)}</small>` : ''}${x.action ? ' ' + x.action : ''}</div>${x.body || '<div class="muted">ما لها تقييم مسجّل</div>'}</div>`).join('')}</details>`;
 }

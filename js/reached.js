@@ -19,3 +19,10 @@ export async function prevReachedMap(courses, course, studentIds) {
   return out;
 }
 export const prevReachedHtml = p => p ? `<small class="prev-reach" title="أين وصلت في ${esc(p.course_name)}">🏁 السابق (${esc(p.course_name)}): ${esc(p.reached)}</small>` : '';
+
+// ------------------------------------------------ «أين وصلت» للمنسحبة (تحديث 087)
+const ABSENT = /غياب|غائب|غابت|لم تحضر|ما حضرت|عتذ/;
+/** خيارات قوائم المعلمة التي تعني أنها لم تحضر */
+export const absentOptions = opts => new Set(opts.filter(o => ABSENT.test(o.label)).map(o => o.id));
+/** اللقاءات التي حضرتها الطالبة في أسبوع من تقييم المعلمة: [1، 2] */
+export const metInWeek = (v, absent) => [1, 2].filter(i => { const x = [v[`m${i}_opt1_id`], v[`m${i}_opt2_id`]].filter(Boolean); return x.length > 0 && !x.some(o => absent.has(o)); });
