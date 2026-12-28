@@ -4,6 +4,7 @@ import { levelsList, courseLevelsBox } from './simple-list.js';
 import { copyLevelIds } from './teacher.js';
 import { esc, emptyState, formModal, toast, toastError, confirmDialog } from '../ui.js';
 import { icon } from '../icons.js';
+import { amountsCard } from '../amounts.js';
 import { TAG_COLORS } from '../constants.js';
 
 export async function teacherFieldsPane(p, { admin, redraw, setup = null, saveSetup, course = null }) {
@@ -27,11 +28,13 @@ export async function teacherFieldsPane(p, { admin, redraw, setup = null, saveSe
         <td class="num">${o.sort_order}</td><td class="num">${useCount(o.id)}</td><td>${o.is_active ? '<span class="badge ok">ظاهر</span>' : '<span class="badge grey">مخفي</span>'}</td>
         ${admin ? `<td style="white-space:nowrap"><button class="btn sm ghost" data-edit>${icon('edit')}</button><button class="btn sm ghost" data-toggle>${o.is_active ? 'إخفاء' : 'إظهار'}</button>${useCount(o.id) ? '' : `<button class="btn sm danger" data-del>${icon('trash')}</button>`}</td>` : ''}</tr>`).join('')
         || `<tr><td colspan="5">${emptyState('لا توجد خيارات بعد')}</td></tr>`}</tbody></table></div></div>`).join('')}</div>
+    <div id="amt-card" style="margin-top:1rem"></div>
     <div class="card" id="copy-card" style="margin-top:1rem"><div class="card-head"><h2>✍️ علامة النسخ</h2></div>
       <div class="muted" style="margin-bottom:.6rem">تظهر في صفحة المعلمة في اللقاء الأول واللقاء الثاني لطالبات المستويات المحددة هنا فقط، وتضغط عليها المعلمة إذا كان على الطالبة نسخ.</div>
       <div style="display:flex;flex-wrap:wrap;gap:.4rem 1.2rem">${levels.map(l => `<label style="display:flex;gap:.35rem;align-items:center"><input type="checkbox" data-copylv="${l.id}" ${copyLv.has(l.id) ? 'checked' : ''} ${admin ? '' : 'disabled'}> ${esc(l.name)}</label>`).join('') || '<span class="muted">لا توجد مستويات</span>'}</div>
       ${admin ? '<button class="btn sm secondary" id="copy-save" style="margin-top:.7rem">حفظ المستويات</button>' : ''}</div>
     <div id="clv-card" style="margin-top:1rem"></div><div id="lv-card" style="margin-top:1rem"></div>`;
+  await amountsCard(p.querySelector('#amt-card'), { admin });
   if (course) await courseLevelsBox(p.querySelector('#clv-card'), course);
   await levelsList(p.querySelector('#lv-card'), { admin, draw });
   const optForm = (n, o) => formModal({

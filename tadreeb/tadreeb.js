@@ -16,6 +16,7 @@ const stepsOf = p => { const [A, B, C] = p === 'p2' ? ['s4', 's5', 's6'] : ['s1'
   ['افتحي فترتك', 'هذه صفحتك كما تعرفينها، لكن الطالبات أمثلة. اضغطي «فتح» عند الفترة التي باسمك.', '#by-course', () => false],
   [`اختاري «${setting('teacher_field1_name')}» لـ${a}`, `${a} دخلت عندك في اللقاء الأول. اختاري لها من القائمة.`, `${row(A)} [data-f="m1_opt1_id"]`, d => evalWrote(d, 'm1_opt1_id', A)],
   [`اختاري «${setting('teacher_field2_name')}»`, 'القائمة التي بجانبها، لنفس اللقاء.', `${row(A)} [data-f="m1_opt2_id"]`, d => evalWrote(d, 'm1_opt2_id', A)],
+  ['حددي مقدار المقرر', `كم مقرر ${a} في هذا اللقاء بالتقريب؟ وإذا لم تجديه في القائمة اختاري «غير ذلك» واكتبيه. يظهر للمشرفة ولا يظهر للطالبة.`, `${row(A)} [data-f="m1_amount"]`, d => evalWrote(d, 'm1_amount', A)],
   ['اضغطي خانة الملاحظات', 'يفتح لك المصحف وتحددين الخطأ باللمس. المصحف جديد وتحت التجربة، وفي صفحتك الحالية تكتبين الملاحظة كتابة.', `${row(A)} [data-f="m1_note"]`, d => d.mushaf],
   [`علّمي النسخ لـ${b}`, 'إذا كان على الطالبة نسخ اضغطي «نسخ». يظهر الزر لمستويات محددة فقط.', `${row(B)} [data-copy="m1"]`, d => evalWrote(d, 'm1_copy', B)],
   [`${c} موقوفة عن التصحيح`, 'لم تنجز بطاقتها، فخاناتها مقفلة حتى تعوّض عند المشرفة. لا تحتاجين شيئًا هنا.', `${row(C)} .tp-block`, null],
@@ -43,6 +44,7 @@ function logText({ tbl, id, data: d }) {
   const r = box.db[tbl]?.find(x => x.id === id) || {}, sid = r.student_id || d?.student_id || String(r.period_student_id || d?.period_student_id || '').replace('ps-', ''), s = box.db.students.find(x => x.id === sid), juz = n => `الجزء ${n}`;
   if (tbl === 'teacher_week_evals') { const said = ['m1', 'm2'].flatMap((m, i) => { const l = [];
       for (const n of [1, 2]) { const k = `${m}_opt${n}_id`; if (d && k in d) l.push(d[k] ? label('teacher_field_options', d[k]) : `مسحت «${setting(`teacher_field${n}_name`)}»`); }
+      if (d && m + '_amount' in d) l.push(d[m + '_amount'] ? `المقرر: ${d[m + '_amount']}` : 'مسحت المقرر');
       if (d && m + '_copy' in d && (d[m + '_copy'] || r[m + '_copy'] === false && 'id' in r && !d.created_at)) l.push(d[m + '_copy'] ? 'عليها نسخ' : 'ألغت النسخ');
       if (d && m + '_note' in d) l.push(d[m + '_note'] ? `ملاحظة: ${d[m + '_note'].replaceAll('\n', '، ')}` : 'مسحت الملاحظة');
       return l.length ? [`${i ? 'اللقاء الثاني' : 'اللقاء الأول'}: ${l.join('، ')}`] : []; });
@@ -87,7 +89,7 @@ function place() {
   if (g.step >= STEPS.length) return;
   if (!/period=/.test(location.hash)) { location.hash = table; return; }
   const p = $(`[data-period="${g.p}"]`); if (p && !p.classList.contains('active')) p.click();
-  const wk = $('.tp-weeks .active') && (g.step < 11 ? nowWeek : g.step === 12 ? lastWeek : null); if (wk && !inWeek(wk)) $(`.tp-weeks [data-week="${wk}"]`)?.click();
+  const wk = $('.tp-weeks .active') && (g.step < 12 ? nowWeek : g.step === 13 ? lastWeek : null); if (wk && !inWeek(wk)) $(`.tp-weeks [data-week="${wk}"]`)?.click();
 }
 function event(d) { const s = g.on && STEPS[g.step]; if (s?.[3]?.(d)) setTimeout(() => { if (STEPS[g.step] === s) go(g.step + 1); }, 350); }
 coach.addEventListener('click', e => { const b = e.target.closest('[data-g]')?.dataset.g; if (!b) return;
@@ -117,7 +119,7 @@ document.addEventListener('click', e => {
   const id = t.closest('tr').dataset.row, sid = id.replace('ps-', ''), m = +t.dataset.f[1], w = +$('.tp-weeks .active').dataset.week, api = frame.contentWindow?.openMushaf;
   if (!api) { t.focus(); return note('المصحف ما زال يُحمَّل. انتظري لحظات ثم اضغطي الخانة مرة ثانية.'); }
   t.blur(); frame.hidden = false; document.documentElement.classList.add('tdr-lock');
-  api({ sid, name: box.db.students.find(s => s.id === sid)?.full_name || '', meet: (w - 1) * 2 + m, title: `الأسبوع ${w}، ${m === 1 ? 'اللقاء الأول' : 'اللقاء الثاني'}`, page: PAGES[sid] || 1, text: t.value, guide: g.on && g.step === 3 }, (text, count) => {
+  api({ sid, name: box.db.students.find(s => s.id === sid)?.full_name || '', meet: (w - 1) * 2 + m, title: `الأسبوع ${w}، ${m === 1 ? 'اللقاء الأول' : 'اللقاء الثاني'}`, page: PAGES[sid] || 1, text: t.value, guide: g.on && g.step === 4 }, (text, count) => {
     frame.hidden = true; document.documentElement.classList.remove('tdr-lock');
     const now = $(`tr[data-row="${id}"] [data-f="m${m}_note"]`) || t; now.value = text; now.dispatchEvent(new Event('change', { bubbles: true })); now.style.height = 'auto'; now.style.height = Math.min(170, now.scrollHeight + 2) + 'px';
     if (count || text) event({ mushaf: true });
@@ -130,7 +132,7 @@ draw(); document.body.append(frame);
 const ui = await import('../js/ui.js'), app = await import('../js/app.js'), data = await import('../js/db.js');
 let pending = [], redrawing = false, lastTouch = 0; ['pointerdown', 'keydown', 'input', 'scroll', 'touchmove'].forEach(e => addEventListener(e, () => { lastTouch = Date.now(); }, { capture: true, passive: true }));
 // لا نعيد الرسم والمعلمة تكتب أو تختار أو عندها نافذة مفتوحة
-const busy = () => redrawing || !frame.hidden || !!$('.modal-backdrop') || Date.now() - lastTouch < 1500 || (document.activeElement?.matches('#view input, #view textarea') && !!document.activeElement.value);
+const busy = () => redrawing || !frame.hidden || !!$('.modal-backdrop') || Date.now() - lastTouch < 1500 || document.activeElement?.matches('[data-amt-text]') || (document.activeElement?.matches('#view input, #view textarea') && !!document.activeElement.value);
 /** يعيد رسم الصفحة في مكانها: نفس الفترة والأسبوع والتمرير، والقديمة ظاهرة حتى تجهز الجديدة */
 async function redraw(rows = []) {
   redrawing = true; const view = $('#view'), y = scrollY, x = view.querySelector('.table-wrap')?.scrollLeft, period = view.querySelector('[data-period].active')?.dataset.period;

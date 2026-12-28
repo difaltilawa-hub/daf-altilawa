@@ -19,6 +19,7 @@ import { avatarHtml, iconPicker } from '../imagepick.js';
 import { loadCourseIcons, courseIconHtml, bindCourseIcons } from '../courseicons.js';
 import { groupByCourse, coursesHtml, bindCourses, periodCount, periodOrder, studentsText, periodsText } from '../bycourse.js';
 import { isWithdrawn, withdrawnHtml, activePeriodCounts } from '../withdrawn.js';
+import { amountsOf, amountField, amountChip, readAmount } from '../amounts.js';
 
 /** مستويات علامة النسخ: من الإعدادات، وإن لم تُحدَّد فالمستوى الذي في اسمه «الثاني» */
 export function copyLevelIds(settings, levels) {
@@ -84,6 +85,7 @@ export async function render(el, { id, query }) {
   const opts1 = courseOpts.filter(o => o.field_no === 1), opts2 = courseOpts.filter(o => o.field_no === 2);
   // علامة النسخ: لطالبات المستويات المحددة في الإعدادات (الافتراضي: المستوى الثاني) — تحديث 030
   const copyLv = copyLevelIds(settings, levels);
+  const amounts = amountsOf(settings), openOther = new Set(); // مقدار المقرر، وما اختير فيه «غير ذلك» ولم يُكتب بعد (تحديث 088)
   const ro = !canEdit('teachers');
   const canEval = canEdit('teacher_evals') || own; // المعلمة تقيّم طالباتها فقط، ولا تدير الفترات
   const canLevel = canEdit('courses') || own, canJuz = canEdit('juz') || own, canExam = own || canEdit('juz') || canEdit('teacher_evals'), linked = isStaff() || own; // linked: يفتح اسم الطالبة ملفها
@@ -190,7 +192,7 @@ export async function render(el, { id, query }) {
     const shown = new Set();
     return withdrawnHtml(`teacher:${id}:${course.id}`, list.map(({ r, e }) => {
       const lines = Array.from({ length: WEEKS }, (_, i) => i + 1).flatMap(w => { const v = evals.get(`${r.id}|${w}`) || {};
-        return M.map(([m, l]) => { const bits = [opt(v[m + '_opt1_id']), opt(v[m + '_opt2_id']), v[m + '_copy'] ? '<span class="badge warn">✍️ عليها نسخ</span>' : '', v[m + '_note'] ? `<small>${esc(v[m + '_note'])}</small>` : ''].filter(Boolean);
+        return M.map(([m, l]) => { const bits = [opt(v[m + '_opt1_id']), opt(v[m + '_opt2_id']), amountChip(v[m + '_amount']), v[m + '_copy'] ? '<span class="badge warn">✍️ عليها نسخ</span>' : '', v[m + '_note'] ? `<small>${esc(v[m + '_note'])}</small>` : ''].filter(Boolean);
           return bits.length ? `<div class="cb-line"><span class="cb-when">الأسبوع ${w} · ${l}</span> ${bits.join(' ')}</div>` : ''; }); });
       if (canEval && !shown.has(r.student_id)) { shown.add(r.student_id); lines.push(`${lines.some(Boolean) ? '' : '<div class="muted">ما لها تقييم مسجّل</div>'}${goneField(r.student_id, metWithMe(r.student_id))}`); }
       else if (reached.has(r.student_id)) lines.push(`<div class="cb-line">🏁 ${esc(reached.get(r.student_id))}</div>`);
@@ -200,7 +202,7 @@ export async function render(el, { id, query }) {
 
   /** الأسابيع التي سُجّل فيها شيء للفترة المعروضة */
   const filledWeeks = () => { const ids = new Set(rows.filter(r => !isOut(r) && (state.period === 'all' || r.period_id === state.period)).map(r => r.id));
-    return new Set([...evals.values()].filter(v => ids.has(v.period_student_id) && v.week_no <= WEEKS && M.some(([m]) => v[m + '_opt1_id'] || v[m + '_opt2_id'] || v[m + '_note'] || v[m + '_copy'])).map(v => v.week_no)); };
+    return new Set([...evals.values()].filter(v => ids.has(v.period_student_id) && v.week_no <= WEEKS && M.some(([m]) => v[m + '_opt1_id'] || v[m + '_opt2_id'] || v[m + '_note'] || v[m + '_copy'] || v[m + '_amount'])).map(v => v.week_no)); };
 
   /** حالة الحفظ بجانب زر «حفظ الفترة»، وتمييز الخانات التي لم تُقبل */
   function drawSave() {
@@ -249,7 +251,7 @@ export async function render(el, { id, query }) {
           <td style="min-width:115px">${!linked ? `<b class="nm">${esc(e.full_name)}</b>` : `<a href="#/student/${r.student_id}">${esc(e.full_name)}</a>`}${prevReachedHtml(prevR.get(r.student_id))}${dupNote(r)}${reached.has(r.student_id) ? `<div class="tp-juz" title="أين وصلت في نهاية الدورة">🏁 ${esc(reached.get(r.student_id))}</div>` : ''}${canExam && exams && dueJuz.has(r.student_id) ? `<div class="tp-juz" data-due title="مستحقة للاختبار">📝 ${dueJuz.get(r.student_id).map(n => `<span class="badge info">${esc(juzShort(n))}</span>`).join('')}</div>` : ''}${(d => d.length ? `<div class="tp-juz" title="الأجزاء المنجزة">📖 ${juzChips(d)}</div>` : '')(juzP.filter(j => j.student_id === r.student_id && j.completed).map(j => j.juz_no))}${(b => b && (lockedMeeting(r, 1) || lockedMeeting(r, 2)) ? `<div class="badge err tp-block" title="${esc(b.group_name)}">🚫 لا تدخل التصحيح — لم تنجز بطاقة الأسبوع ${b.week_no} اللقاء ${b.day_no} (${esc(b.emoji)} ${esc(b.label)}) حتى تعوّض</div>` : '')(blocks.get(r.student_id))}${tnotes ? noteButton(tnotes, r.student_id) : ''}</td>
           ${all ? `<td>${esc(periods.find(x => x.id === r.period_id)?.name)}</td>` : ''}
           <td>${!canLevel ? esc(e.current_level_name || '—') : `<select class="inline-input" data-level>${options(levelsForCourse(levels, course, [e.current_level_id]), e.current_level_id, { empty: e.current_level_id ? null : '—' })}</select>`}</td>
-          ${M.map(([m], mi) => { const lk = !canEval || lockedMeeting(r, mi + 1), v = ev(r); return `<td style="border-inline-start:2px solid var(--rose-100)" ${lockedMeeting(r, mi + 1) ? 'class="tp-locked" title="مقفل حتى تعوّض البطاقة"' : ''}>${colorSelect(opts1, v[m + '_opt1_id'], `data-f="${m}_opt1_id"`, lk)}${copyLv.has(e.current_level_id) || v[m + '_copy'] ? copyBtn(m, !!v[m + '_copy'], lk) : ''}</td>
+          ${M.map(([m], mi) => { const lk = !canEval || lockedMeeting(r, mi + 1), v = ev(r); return `<td style="border-inline-start:2px solid var(--rose-100)" ${lockedMeeting(r, mi + 1) ? 'class="tp-locked" title="مقفل حتى تعوّض البطاقة"' : ''}>${colorSelect(opts1, v[m + '_opt1_id'], `data-f="${m}_opt1_id"`, lk)}${copyLv.has(e.current_level_id) || v[m + '_copy'] ? copyBtn(m, !!v[m + '_copy'], lk) : ''}${amountField(m, v[m + '_amount'], amounts, { disabled: lk, open: openOther.has(`${r.id}|${state.week}|${m}`) })}</td>
             <td ${lockedMeeting(r, mi + 1) ? 'class="tp-locked"' : ''}>${colorSelect(opts2, v[m + '_opt2_id'], `data-f="${m}_opt2_id"`, lk)}</td>
             <td ${lockedMeeting(r, mi + 1) ? 'class="tp-locked"' : ''}><textarea class="inline-input" data-f="${m}_note" rows="1" style="min-height:34px" maxlength="2000" ${lk ? 'disabled' : ''}>${esc(v[m + '_note'])}</textarea></td>`; }).join('')}
           ${lastWeek() ? `<td class="jx-col">${examCell(r)}</td>` : ''}${ro ? '' : `<td><button class="btn sm danger icon" data-remove title="إزالة من الفترة">${icon('x')}</button></td>`}</tr>`; }).join('')
@@ -355,7 +357,7 @@ export async function render(el, { id, query }) {
 
   // حفظ فوري للخانات: كل خانة تغيير مستقل، وتظهر قيمتها فورًا وتبقى حتى يؤكدها الخادم (تحديث 042)
   const table = el.querySelector('#table');
-  const CELL = { opt1_id: f1, opt2_id: f2, note: 'ملاحظات', copy: 'نسخ' };
+  const CELL = { opt1_id: f1, opt2_id: f2, note: 'ملاحظات', copy: 'نسخ', amount: 'مقدار المقرر' };
   function saveCell(r, f, val) {
     const wk = state.week, [m, ...kind] = f.split('_'), row = { period_student_id: r.id, week_no: wk, [f]: val };
     setEval(row); edits.push({ row, at: Date.now() });
@@ -368,15 +370,22 @@ export async function render(el, { id, query }) {
     if (inp.tagName === 'SELECT') { const o = allOpts.find(x => x.id === val); inp.style.cssText = o ? `background:${o.color}22;border-color:${o.color};color:${o.color};font-weight:600` : ''; }
     saveCell(r, f, val);
   }
+  function saveAmount(inp) {
+    const box = inp.closest('[data-amt]'), m = box.dataset.amt, r = rows.find(x => x.id === box.closest('tr[data-row]').dataset.row), text = box.querySelector('[data-amt-text]'), k = `${r.id}|${state.week}|${m}`, other = readAmount(box).other;
+    openOther[other ? 'add' : 'delete'](k);
+    if (inp.tagName === 'SELECT') { text.classList.toggle('hidden', !other); text.value = ''; if (other) text.focus(); }
+    const { value } = readAmount(box);
+    if ((ev(r)[m + '_amount'] || null) !== value) saveCell(r, m + '_amount', value);
+  }
   function saveCopy(btn) {
     const r = rows.find(x => x.id === btn.closest('tr[data-row]').dataset.row), f = btn.dataset.copy + '_copy', val = !ev(r)[f];
     btn.outerHTML = copyBtn(btn.dataset.copy, val, false);
     saveCell(r, f, val);
   }
   // الملاحظات تُحفظ أثناء الكتابة، ولا تنتظر الخروج من الخانة
-  const typed = () => { if (table.isConnected) { table.querySelectorAll('textarea[data-f]:not(:disabled)').forEach(i => saveField(i)); table.querySelectorAll('[data-gone]').forEach(goneReached); } };
+  const typed = () => { if (table.isConnected) { table.querySelectorAll('textarea[data-f]:not(:disabled)').forEach(i => saveField(i)); table.querySelectorAll('[data-amt-text]:not(.hidden, :disabled)').forEach(saveAmount); table.querySelectorAll('[data-gone]').forEach(goneReached); } };
   typing.clear(); typing.add(typed); // صفحة المعلمة وحدها تستخدمها
-  table.addEventListener('input', debounce(e => { if (!e.target.isConnected) return; if (e.target.matches('textarea[data-f]')) saveField(e.target); if (e.target.matches('[data-gone]')) goneReached(e.target); }, 800));
+  table.addEventListener('input', debounce(e => { if (!e.target.isConnected) return; if (e.target.matches('textarea[data-f]')) saveField(e.target); if (e.target.matches('[data-amt-text]:not(.hidden)')) saveAmount(e.target); if (e.target.matches('[data-gone]')) goneReached(e.target); }, 800));
   table.addEventListener('change', e => { if (e.target.matches('[data-gone]')) goneReached(e.target); });
   table.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('[data-gone]')) { e.preventDefault(); e.target.parentElement.querySelector('[data-gone-save]').click(); } });
   table.addEventListener('click', async e => {
@@ -413,6 +422,7 @@ export async function render(el, { id, query }) {
       openLevelChange({ enrollment: en, newLevelId: lv.value, onSaved: refresh, onCancel: () => { lv.value = en.current_level_id || ''; } });
       return;
     }
+    if (e.target.closest('[data-amt]')) return saveAmount(e.target);
     const inp = e.target.closest('[data-f]'); if (inp) saveField(inp);
   });
   table.addEventListener('click', async e => {
@@ -637,10 +647,10 @@ export async function render(el, { id, query }) {
     const optLabel = oid => allOpts.find(o => o.id === oid)?.label || '';
     const list = state.period ? visibleRows() : [];
     // التصدير يشمل كل أسابيع الدورة
-    exportXlsx([['الرقم', 'الطالبة', 'الفترة', 'المستوى', 'الأسبوع', ...M.flatMap(([, l]) => [`${l} - ${f1}`, `${l} - ${f2}`, `${l} - ملاحظات`])],
+    exportXlsx([['الرقم', 'الطالبة', 'الفترة', 'المستوى', 'الأسبوع', ...M.flatMap(([, l]) => [`${l} - ${f1}`, `${l} - ${f2}`, `${l} - مقدار المقرر`, `${l} - ملاحظات`])],
       ...list.flatMap(r => Array.from({ length: WEEKS }, (_, i) => { const v = evals.get(`${r.id}|${i + 1}`) || {};
         return [enrOf(r.student_id).student_no, enrOf(r.student_id).full_name, periods.find(x => x.id === r.period_id)?.name, enrOf(r.student_id).current_level_name || '', i + 1,
-          ...M.flatMap(([mm]) => [optLabel(v[mm + '_opt1_id']), optLabel(v[mm + '_opt2_id']), v[mm + '_note'] || ''])]; }))],
+          ...M.flatMap(([mm]) => [optLabel(v[mm + '_opt1_id']), optLabel(v[mm + '_opt2_id']), v[mm + '_amount'] || '', v[mm + '_note'] || ''])]; }))],
       `${teacher.full_name} - ${course.name}`, teacher.full_name);
   });
 

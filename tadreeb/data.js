@@ -50,7 +50,7 @@ function seed(cfg) {
   // مستويات النسخ كما في الدورة. لا بد من مستوى واحد على الأقل حتى تجرّب المعلمة زر النسخ
   let copy = levels.filter(l => Array.isArray(cfg.copy) ? cfg.copy.includes(l.id) : /ثاني/.test(l.name)); if (!copy.length) copy = [levels[1]];
   const copyLv = copy[0], other = levels.find(l => !copy.includes(l)) || levels.find(l => l !== copyLv);
-  db.app_settings = [['teacher_field1_name', lists ? lists[0].name || 'القائمة 1' : 'الخانة الأولى'], ['teacher_field2_name', lists ? lists[1].name || 'القائمة 2' : 'الخانة الثانية'], ['copy_level_ids', copy.map(l => l.id)]].map(([key, value]) => ({ key, value }));
+  db.app_settings = [['teacher_field1_name', lists ? lists[0].name || 'القائمة 1' : 'الخانة الأولى'], ['teacher_field2_name', lists ? lists[1].name || 'القائمة 2' : 'الخانة الثانية'], ['copy_level_ids', copy.map(l => l.id)], ...(Array.isArray(cfg.amounts) ? [['teacher_amounts', cfg.amounts]] : [])].map(([key, value]) => ({ key, value }));
   db.teacher_field_options = opts; db.levels = levels; db.course_setups = [];
   const weeks = Math.min(12, Math.max(4, cfg.course?.weeks || 5));
   db.courses = [{ id: prev, name: 'الدورة السابقة', course_no: no - 1, status: 'finished', start_date: iso(-90), end_date: iso(-50), weeks_count: 5 },

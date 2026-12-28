@@ -1,4 +1,5 @@
 // صفحة مجموعة المشرفة: المتابعة اليومية بالرموز + التقارير (الأسبوعي، الغيابات، نهاية الدورة، اليومي، الناقص) + الإعداد
+import { amountChip } from '../amounts.js';
 import { sb, run, rpc, fetchAll, canEdit, isAdmin, isSupervisor, groupAccess, getFieldOptions, getSettingsFor, getLevels, invalidate } from '../db.js';
 import { setPageCourse } from '../theme.js';
 import { save } from '../savequeue.js';
@@ -208,9 +209,11 @@ export async function render(el, { id, query }) {
     drawList();
     if (was && !now) root.querySelector(`.sg-row[data-sid="${sid}"]`)?.scrollIntoView({ block: 'nearest' });
   }
+  /** مقدار مقرر الطالبة في هذا اللقاء كما حددته المعلمة (تحديث 088) */
+  const amountOf = (sid, w, d) => d > 2 ? '' : [...new Set(psOf(sid).map(r => tevs.get(`${r.id}|${w}`)?.[`m${d}_amount`]).filter(Boolean))].map(v => ' ' + amountChip(v)).join('');
   function rowHtml(sid, idx) {
     const s = stById.get(sid), w = nav.week, d = nav.day, isOpen = sid === openSid;
-    const head = `<button class="sg-head" data-open="${sid}" aria-expanded="${isOpen}"><span class="sg-name"><span class="sg-idx">${idx}</span>${esc(s.full_name)}${levelOf.get(s.student_id) ? ` <span class="badge grey sg-level">${esc(levelOf.get(s.student_id))}</span>` : ''}</span><span class="sg-caret" aria-hidden="true"></span></button>`;
+    const head = `<button class="sg-head" data-open="${sid}" aria-expanded="${isOpen}"><span class="sg-name"><span class="sg-idx">${idx}</span>${esc(s.full_name)}${levelOf.get(s.student_id) ? ` <span class="badge grey sg-level">${esc(levelOf.get(s.student_id))}</span>` : ''}${amountOf(sid, w, d)}</span><span class="sg-caret" aria-hidden="true"></span></button>`;
     if (!isOpen) return `<div class="sg-row shut" data-sid="${sid}">${head}</div>`;
     const cur = { lqa: val(w, 'lqa', d, sid), btq: val(w, 'btq', d, sid) };
     const curM = { lqa: markMap.get(`${sid}|${w}|${d}|lqa`) };
