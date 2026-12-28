@@ -1,0 +1,16 @@
+/* تدريب المعلمات (تحديث 084): بطاقة الشرح فقط. شكل الصفحة نفسها من ../css/style.css بلا تغيير */
+#tdr { position: sticky; top: 0; z-index: 120; background: var(--rose-800, #642f43); color: #fff; padding: .55rem max(1rem, env(safe-area-inset-left)) .6rem; box-shadow: 0 4px 16px rgba(61, 43, 51, .25); }
+#tdr b { display: block; font-size: 1.05rem; line-height: 1.45; } #tdr p { margin: 0 0 .35rem; font-size: .9rem; line-height: 1.55; max-width: 80ch; } #tdr small { color: #f3cbd8; }
+#tdr .tdr-row { display: flex; align-items: center; justify-content: space-between; gap: .5rem; flex-wrap: wrap; }
+#tdr button { font: inherit; font-size: .85rem; font-weight: 600; min-height: 36px; padding: .2rem .7rem; border-radius: 9px; border: 0; background: none; color: #ffd9e4; cursor: pointer; }
+#tdr .tdr-skip { border: 1px solid #c99aac; } #tdr .main { background: #fff; color: var(--rose-800, #642f43); min-width: 5rem; }
+#tdr button:focus-visible { outline: 3px solid #fff; outline-offset: 1px; }
+.tdr-hint { outline: 3px solid var(--rose-600, #9a4f69) !important; outline-offset: 3px; animation: tdr 1.4s ease-in-out infinite; scroll-margin: calc(var(--tdr, 0px) + 5rem) 7rem 11rem; }
+@keyframes tdr { 50% { outline-color: var(--rose-200, #efd0db); } }
+@media (prefers-reduced-motion: reduce) { .tdr-hint { animation: none; } }
+.topbar { top: var(--tdr, 0px) !important; }
+.sidebar { top: var(--tdr, 0px) !important; height: calc(100vh - var(--tdr, 0px)) !important; }
+.modal-backdrop { top: var(--tdr, 0px) !important; } .modal { max-height: calc(100dvh - var(--tdr, 0px) - 2rem) !important; }
+#mushaf { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; z-index: 200; background: #fffaf7; } #mushaf[hidden] { display: block; visibility: hidden; pointer-events: none; }
+.tdr-lock { overflow: hidden; }
+@media print { #tdr { display: none; } }
