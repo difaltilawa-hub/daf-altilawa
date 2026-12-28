@@ -22,7 +22,7 @@ const coverHtml = (img, name) => img
 // ------------------------------------------------ الإدارة وطاقم العمل
 export async function render(el, { id, query = {} }) {
   const [stRows, levels, courses] = await Promise.all([
-    run(sb.from('students').select('*, student_aliases(alias)').eq('id', id)), getLevels(true), getCourses()]);
+    run(sb.from('students').select('*').eq('id', id)), getLevels(true), getCourses()]);
   const st = stRows[0];
   if (!st) { el.innerHTML = '<div class="alert err">الطالبة غير موجودة</div>'; return; }
   const [enr, juzP, juzT, certs, att, imgs, files] = await Promise.all([
@@ -157,7 +157,6 @@ function profileHtml(P, { staff }) {
       <div class="card"><h2>البيانات الأساسية</h2><dl class="kv">
         <dt>الرقم التعريفي</dt><dd>${st.student_no}</dd>
         <dt>الاسم</dt><dd>${esc(st.full_name)}</dd>
-        ${staff && st.student_aliases?.length ? `<dt>صيغ أخرى للاسم</dt><dd>${st.student_aliases.map(a => esc(a.alias)).join('، ')}</dd>` : ''}
         <dt>رقم التواصل</dt><dd dir="ltr" style="text-align:end">${esc(st.phone || '—')}</dd>
         ${staff && canEdit('students') && st.login_code !== undefined ? `<dt>🔑 رمز دخول الطالبة</dt><dd><b dir="ltr">${esc(st.login_code || '—')}</b> <button class="btn sm ghost" id="new-code" title="رمز جديد">🔄 تغيير</button></dd>
         <dt>🔒 دخول الطالبة</dt><dd id="portal-st" class="muted">…</dd>` : ''}

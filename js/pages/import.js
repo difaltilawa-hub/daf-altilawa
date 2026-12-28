@@ -3,6 +3,7 @@ import { sb, run, rpc, fetchAll, getCourses, getLevels, levelsForCourse, lastLev
 import { esc, options, emptyState, toast, toastError, confirmDialog, participationBadge } from '../ui.js';
 import { icon } from '../icons.js';
 import { PARTICIPATION } from '../constants.js';
+import { nameToSave } from '../cleanname.js';
 import { parseNameList, rowsToEntries, matchEntries, matchKey } from '../normalize.js';
 import { readTableFile } from '../xlsx.js';
 
@@ -199,7 +200,7 @@ export async function render(el, { query }) {
     });
     pv.querySelector('#cancel').addEventListener('click', () => { results = []; pv.innerHTML = ''; });
     pv.querySelector('#commit').addEventListener('click', async ev => {
-      const items = results.map(r => ({ name: r.name, action: r.decision, student_id: r.decision === 'existing' ? r.studentId : null,
+      const items = results.map(r => ({ name: r.decision === 'new' ? nameToSave(r.name) : r.name, action: r.decision, student_id: r.decision === 'existing' ? r.studentId : null,
         level_id: r.level_id, status: r.status || null, alias: !!r.alias, phone: r.decision === 'new' && r.phone && /^[0-9+]{5,20}$/.test(r.phone) ? r.phone : null }));
       const n = items.filter(i => i.action !== 'skip').length;
       if (!n) return toast('لا توجد أسماء للحفظ', 'warn');

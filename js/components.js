@@ -4,6 +4,7 @@ import { esc, formModal, options, mapOptions, today, toast, confirmDialog, fmtDa
 import { icon } from './icons.js';
 import { GENERAL_STATUS, PARTICIPATION, juzLabel, weekLabel } from './constants.js';
 import { normalizeName, similarity } from './normalize.js';
+import { nameToSave } from './cleanname.js';
 
 // ------------------------------------------------------------ الطالبة
 export function openStudentForm(student = null, onSaved) {
@@ -33,7 +34,7 @@ export function openStudentForm(student = null, onSaved) {
     },
     onSubmit: async d => {
       if (d.phone.trim() && !/^[0-9+()\- ]{5,20}$/.test(d.phone.trim())) throw new Error('رقم التواصل غير صالح: استخدمي الأرقام فقط (5 إلى 20 خانة)');
-      const payload = { full_name: d.full_name.trim().replace(/\s+/g, ' '), phone: d.phone.trim() || null, registered_on: d.registered_on,
+      const payload = { full_name: nameToSave(d.full_name), phone: d.phone.trim() || null, registered_on: d.registered_on,
         general_status: d.general_status, notes: d.notes.trim() || null };
       let saved;
       if (student) saved = await run(sb.from('students').update(payload).eq('id', s.id).select().single());

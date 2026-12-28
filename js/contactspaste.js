@@ -3,6 +3,7 @@ import { sb, run, rpc, fetchAll, getCourses, getLevels, levelsForCourse, lastLev
 import { esc, options, modal, toast, toastError, arCompare } from './ui.js';
 import { icon } from './icons.js';
 import { readTableFile } from './xlsx.js';
+import { nameToSave } from './cleanname.js';
 import { parseContacts, matchContacts, samePhone, bareName } from './contactsparse.js';
 
 const women = n => n === 1 ? 'طالبة واحدة' : n === 2 ? 'طالبتان' : n >= 3 && n <= 10 ? `${n} طالبات` : `${n} طالبة`;
@@ -55,7 +56,7 @@ export async function openContactsPaste({ onSaved }) {
     const lastCourse = s => s.enrollments.map(e => cById.get(e.course_id)).filter(Boolean).sort((a, b) => (b.course_no || 0) - (a.course_no || 0))[0]?.name;
     // act: new طالبة جديدة | same طالبة مسجلة (sid) | null لم تُحسم. on: تُحفظ أو تُترك
     const rows = matchContacts(entries, students, aliases).filter(r => r.kind !== 'dup'), dups = entries.length - rows.length;
-    rows.forEach((r, i) => { r.i = i; r.on = true; r.first = r.name; r.act = r.kind === 'ask' ? null : r.kind === 'match' ? 'same' : 'new'; r.sid = r.s?.id || ''; });
+    rows.forEach((r, i) => { r.i = i; r.on = true; r.first = r.name; r.name = nameToSave(r.name); r.act = r.kind === 'ask' ? null : r.kind === 'match' ? 'same' : 'new'; r.sid = r.s?.id || ''; });
     // سجل واحد لجهتي اتصال: تُسأل عن الثانية
     const used = new Map(); rows.forEach(r => { if (!r.sid) return; if (used.has(r.sid)) { r.kind = 'ask'; r.act = null; r.cands = [{ s: r.s, why: 'اختيرت لاسم آخر في القائمة' }]; r.sid = ''; } else used.set(r.sid, r); });
     rows.forEach(r => { r.sec = r.kind === 'ask' ? 'ask' : r.act === 'new' ? 'new' : here(byId.get(r.sid)) ? 'here' : 'old'; });
@@ -78,7 +79,7 @@ export async function openContactsPaste({ onSaved }) {
     const sec = (k, title, hint, fold = false) => { const l = rows.filter(r => r.sec === k); if (!l.length) return ''; return fold ? `<details class="cp-sec" id="cp-${k}"><summary>${title} (${l.length})</summary>${hint ? `<div class="muted">${hint}</div>` : ''}${table(l)}</details>` : `<section class="cp-sec" id="cp-${k}"><h4>${title} (${l.length})</h4>${hint ? `<div class="muted">${hint}</div>` : ''}${table(l)}</section>`; };
     box.innerHTML = `${before}<div class="alert ok" id="cp-sum"></div>
       ${sec('ask', '🤔 أسماء متشابهة تحتاج اختيارك', 'اختلاف الإيموجي لا يُحسب. ما لم تختاري لها لا تُضاف ولا توقف البقية.')}
-      ${sec('new', '🌱 طالبات جديدات', 'يُسجَّلن بالاسم والإيموجي كما في جهة الاتصال، ويمكنك تعديله هنا.')}
+      ${sec('new', '🌱 طالبات جديدات', 'يُسجَّلن بالاسم صافيًا بدون إيموجي ولا نقاط، ويمكنك تعديله هنا.')}
       ${sec('old', '🌷 طالبات مسجلات من قبل', course ? 'تُسجَّل كل واحدة في الدورة بسجلها السابق، واسمها القديم لا يتغير.' : 'لا يُضاف لهن سجل جديد، ويُكمَّل الرقم الناقص.')}
       ${sec('here', '✓ مسجلات في هذه الدورة من قبل', '', true)}
       ${orphans.length ? `<details class="cp-sec"><summary>أرقام لم أجد لها اسمًا (${orphans.length})</summary><div class="muted">هذه لا تُضاف. اكتبي الاسم بجانب الرقم في القائمة إن كانت طالبة.</div><div dir="ltr" class="cp-nums">${orphans.map(p => `<span class="badge grey">${esc(p)}</span>`).join(' ')}</div></details>` : ''}`;
@@ -122,7 +123,7 @@ export async function openContactsPaste({ onSaved }) {
       if (bad) { box.querySelector(`tr[data-i="${bad.i}"]`).scrollIntoView({ block: 'center' }); return toast(bad.name.trim().length < 2 ? 'اكتبي اسم الطالبة' : `رقم «${bad.name}» غير صالح`, 'warn'); }
       const b = ev.target.closest('button'); b.disabled = true; b.textContent = 'جارٍ الحفظ…';
       const auto = r => lv.some(l => l.id === last.get(r.sid)) ? last.get(r.sid) : lv[0]?.id;
-      const items = list.filter(joins).map(r => ({ name: r.act === 'new' ? r.name.trim().replace(/\s+/g, ' ') : r.first, action: r.act === 'new' ? 'new' : 'existing', student_id: r.sid || null, level_id: auto(r) || null, status: null,
+      const items = list.filter(joins).map(r => ({ name: r.act === 'new' ? nameToSave(r.name) : r.first, action: r.act === 'new' ? 'new' : 'existing', student_id: r.sid || null, level_id: auto(r) || null, status: null,
         alias: r.act === 'same' && bareName(r.first).includes(' ') && bareName(r.first) !== bareName(byId.get(r.sid).full_name), phone: r.act === 'new' ? clean(r.phone) || null : null }));
       try {
         // الأرقام أولًا، ثم التسجيل على دفعات. ما حُفظ قبل أي خطأ يظهر «مسجلة من قبل» عند إعادة المراجعة ولا يتكرر

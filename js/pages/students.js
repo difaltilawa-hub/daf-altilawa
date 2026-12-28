@@ -1,12 +1,13 @@
 import { sb, run, rpc, fetchAll, getCourses, getLevels, levelsForCourse, canEdit, isAdmin } from '../db.js';
 import { generalChecker, courseSequence, missedText, stateBadge, GENERAL_ALL } from '../lapsed.js';
-import { esc, options, fmtDate, emptyState, loader, today, arCompare, debounce, confirmDialog, toast, toastError, formModal } from '../ui.js';
+import { esc, options, fmtDate, emptyState, loader, today, arCompare, debounce, confirmDialog, toast, toastError } from '../ui.js';
 import { icon } from '../icons.js';
 import { normalizeName, plainName } from '../normalize.js';
 import { isUnsetLevel } from '../constants.js';
 import { openStudentForm, courseWeekNow, need065 } from '../components.js';
 import { exportXlsx } from '../xlsx.js';
 import { openContactsPaste } from '../contactspaste.js';
+import { openNameClean, openTwoNames } from '../names.js';
 
 // خيارات الصفحة (تحديث 071): كل خيار يعرض من يخصه ببياناته الكاملة. الأجزاء لها صفحتها
 const STATES = { '': ['كل الطالبات', '👩‍🎓'], active: ['نشطة', '🌸'], paused: ['متوقفة', '⏸️'], lapsed: ['منقطعة', '🍂'], withdrawn: ['منسحبة', '👋'], archived: ['مؤرشفة', '🗂️'] };
@@ -103,12 +104,28 @@ export async function render(el, { query }) {
     return state.show === 'yes' ? has : [...has, ...reachedDue(), ...leftRows().filter(r => !reachedIn(r.s, r.cid))];
   };
 
-  el.innerHTML = `
+  // أول دورة للطالبة: دائرة بأيقونة الدورة بجانب الاسم، للإدارة فقط، ولا تدخل في التصدير ولا النسخ (تحديث 085)
+  let marks = new Map();
+  const isImg = v => /^data:image\//.test(v || '');
+  const firstMark = s => {
+    const e = isAdmin() && enrOf(s).at(-1), c = e && cById.get(e.course_id); if (!c) return '';
+    const v = marks.get(c.id), t = `بدأت معنا في ${c.name}${c.start_date ? `، ${fmtDate(c.start_date)}` : ''}`;
+    return `<button type="button" class="fc${isImg(v) ? ` fc-${c.id}` : v ? ' fc-e' : ''}" data-first title="${esc(t)}" aria-label="${esc(t)}">${isImg(v) ? '' : `<span aria-hidden="true">${esc(v || c.course_no)}</span>`}</button>`;
+  };
+  // الصورة مرة واحدة لكل دورة بدل تكرارها مع كل اسم
+  const firstCss = () => { el.querySelector('#fc-css').textContent = `
+    .fc-n { display: inline-flex; align-items: center; gap: .45rem; }
+    .fc { flex: 0 0 auto; width: 28px; height: 28px; padding: 0; border: 1.5px solid var(--rose-200); border-radius: 50%; background: var(--rose-50) center / cover no-repeat; color: var(--rose-800); font: inherit; font-size: .78rem; font-weight: 700; line-height: 1; cursor: pointer; user-select: none; -webkit-user-select: none; display: inline-flex; align-items: center; justify-content: center; }
+    .fc-e { font-size: 1rem; } .fc:focus-visible { outline: 2px solid var(--rose-600); outline-offset: 2px; }
+    ${[...marks].filter(([, v]) => isImg(v)).map(([id, v]) => `.fc-${id} { background-image: url("${v}"); }`).join('\n')}
+    @media print { .fc { display: none; } }`; };
+
+  el.innerHTML = `<style id="fc-css"></style>
     <div class="page-head">
       <div><h1>الطالبات</h1><div class="sub">السجل الرئيسي الموحد لجميع الطالبات</div></div>
       <div class="actions">
         ${canEdit('students') ? `<button class="btn" id="contacts">📱 لصق جهات الاتصال</button><button class="btn secondary" id="add">${icon('plus')} إضافة طالبة</button>` : ''}
-        ${isAdmin() ? `<button class="btn secondary" id="merge">${icon('merge')} دمج سجلين مكررين</button>` : ''}
+        ${isAdmin() ? `<button class="btn secondary" id="names">🧹 تنظيف الأسماء</button><button class="btn secondary" id="merge">👯 طالبة باسمين</button>` : ''}
         <button class="btn ghost" id="exp">${icon('download')} تصدير Excel</button>
         ${canEdit('students') ? '<button class="btn ghost" id="codes">🔑 رموز الدخول</button>' : ''}
       </div>
@@ -134,7 +151,7 @@ export async function render(el, { query }) {
   const lastEnr = s => enrOf(s)[0];
   const C = {
     no: ['الرقم', r => `<b>${r.s.student_no}</b>`, r => r.s.student_no],
-    name: ['اسم الطالبة', r => `<a href="#/student/${r.s.id}">${esc(r.s.full_name)}</a>`, r => r.s.full_name],
+    name: ['اسم الطالبة', r => `<span class="fc-n">${firstMark(r.s)}<a href="#/student/${r.s.id}">${esc(r.s.full_name)}</a></span>`, r => r.s.full_name],
     phone: ['رقم التواصل', r => `<span dir="ltr">${esc(r.s.phone || '—')}</span>`, r => r.s.phone || ''],
     reg: ['تاريخ التسجيل', r => fmtDate(r.s.registered_on), r => r.s.registered_on],
     state: ['الحالة العامة', r => stateBadge(stateOf(r.s)), r => GENERAL_ALL[stateOf(r.s).key].label],
@@ -205,6 +222,7 @@ export async function render(el, { query }) {
       : `<tr><td colspan="${cs.length}">${waiting ? loader() : emptyState(!students.length ? 'لا توجد طالبات بعد. أضيفي طالبة أو الصقي جهات الاتصال.' : gap && !state.q && !state.course && !state.teacher && state.show === 'no' ? 'لا يوجد ناقص هنا 🌸' : 'لا توجد نتائج مطابقة', 'users')}</td></tr>`;
     $('#more').innerHTML = list.length > state.limit ? `<button type="button" class="btn secondary" id="more-btn">عرض المزيد (باقي ${list.length - state.limit})</button>` : '';
   };
+  firstCss();
   const all = () => { boxes(); fillFilters(); draw(); };
   const setView = v => {
     Object.assign(state, { view: v, course: '', teacher: '', show: 'no', limit: PAGE }); $('#show').value = 'no'; all();
@@ -289,21 +307,9 @@ export async function render(el, { query }) {
       try { await run(sb.from('students').delete().eq('id', s.id)); toast('تم حذف السجل'); reload(); } catch (err) { toastError(err); }
     }
   });
-  el.querySelector('#merge')?.addEventListener('click', () => {
-    const opts = [...students].sort((a, b) => arCompare(a.full_name, b.full_name)).map(s => `<option value="${s.id}">${esc(s.full_name)} — ${s.student_no}</option>`).join('');
-    formModal({
-      title: 'دمج سجلين لنفس الطالبة',
-      fields: `<div class="alert warn">استخدمي الدمج عندما تكون الطالبة مسجلة بسجلين مختلفين. تنتقل جميع المشاركات والبيانات إلى السجل المُبقى عليه، ويُحفظ الاسم الآخر كصيغة بديلة للمطابقة مستقبلًا.</div>
-        <div class="field"><label>السجل الذي سيبقى *</label><select name="keep" required><option value="">—</option>${opts}</select></div>
-        <div class="field"><label>السجل المكرر الذي سيُدمج ويُزال *</label><select name="remove" required><option value="">—</option>${opts}</select></div>`,
-      submitText: 'دمج السجلين',
-      onSubmit: async d => {
-        if (d.keep === d.remove) throw new Error('اختاري سجلين مختلفين');
-        const k = students.find(s => s.id === d.keep), r = students.find(s => s.id === d.remove);
-        if (!(await confirmDialog(`دمج «${r.full_name} (${r.student_no})» داخل «${k.full_name} (${k.student_no})»؟ لا يمكن التراجع عن هذه العملية.`, { danger: true, confirmText: 'دمج' }))) return false;
-        await rpc('merge_students', { p_keep: d.keep, p_remove: d.remove });
-        toast('تم دمج السجلين'); reload();
-      },
-    });
-  });
+  $('#names')?.addEventListener('click', () => openNameClean({ onSaved: reload }).catch(toastError));
+  $('#merge')?.addEventListener('click', () => openTwoNames({ onSaved: reload }).catch(toastError));
+  // دائرة أول دورة: الضغط عليها يعرض اسم الدورة وتاريخها
+  $('#rows').addEventListener('click', e => { const b = e.target.closest('[data-first]'); if (b) toast(b.title, 'info', 5000); });
+  if (isAdmin()) fetchAll(() => sb.from('course_marks').select('course_id, icon, thumb').order('course_id')).then(l => { marks = new Map(l.map(x => [x.course_id, x.icon || x.thumb])); if (el.isConnected && el.querySelector('#rows')) { firstCss(); draw(); } }).catch(() => { /* قبل تنفيذ 039: يبقى رقم الدورة */ });
 }

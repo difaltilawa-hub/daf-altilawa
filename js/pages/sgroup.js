@@ -10,6 +10,7 @@ import { optionChip } from './teacher.js';
 import { esc, modal, toast, toastError, confirmDialog, arCompare, emptyState, debounce, participationBadge } from '../ui.js';
 import { icon } from '../icons.js';
 import { matchKey, matchEntries, plainName } from '../normalize.js';
+import { nameToSave } from '../cleanname.js';
 import { withdrawnMap, withdrawnPoints, withdrawnHtml, withdrawStudent, undoWithdraw } from '../withdrawn.js';
 import { HOLIDAY } from '../holidays.js';
 import { markLogic, ordName, toAr, stripStars, fill } from '../marklogic.js';
@@ -93,7 +94,7 @@ export async function render(el, { id, query }) {
     } catch (e) { console.warn('teacher data', e); tps = []; pss = []; }
   }
   function build() {
-    for (const s of students) s.full_name = plainName(s.full_name); // الأسماء بدون إيموجي في المتابعة والتقارير
+    for (const s of students) s.full_name = nameToSave(s.full_name); // الأسماء بدون إيموجي ولا نقاط في المتابعة والتقارير
     syms.sort((a, b) => a.sort_order - b.sort_order);
     markMap = new Map(marks.map(m => [`${m.sup_student_id}|${m.week_no}|${m.day_no}|${m.kind}`, m]));
     actMap = new Map(); for (const a of acts) { const k = a.sup_student_id + '|' + a.activity_id; if (!actMap.has(k)) actMap.set(k, []); actMap.get(k).push(a); }
@@ -534,7 +535,7 @@ export async function render(el, { id, query }) {
       const f = m.el.querySelector('#st-f'); if (!f.reportValidity()) return;
       const phone = f.phone.value.trim();
       if (phone && !/^[0-9+()\- ]{5,20}$/.test(phone)) return toast('رقم الجوال غير صالح', 'warn');
-      try { await run(sb.from('students').update({ full_name: f.full_name.value.trim().replace(/\s+/g, ' '), phone: phone || null, notes: f.notes.value.trim() || null }).eq('id', sid)); toast('تم حفظ بيانات الطالبة'); m.close(); }
+      try { await run(sb.from('students').update({ full_name: nameToSave(f.full_name.value), phone: phone || null, notes: f.notes.value.trim() || null }).eq('id', sid)); toast('تم حفظ بيانات الطالبة'); m.close(); }
       catch (e) { toastError(e); }
     });
   }
