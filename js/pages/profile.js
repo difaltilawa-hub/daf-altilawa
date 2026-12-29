@@ -11,6 +11,7 @@ import { TEST_RESULTS, juzLabel, weekLabel } from '../constants.js';
 import { juzChips, openCertFile } from '../juzpick.js';
 import { generalChecker, stateBadge, missedText } from '../lapsed.js';
 import { fullView, hiddenNames, loadViews } from '../studentview.js';
+import { loadStaffExcellence, excellenceCards, bindExcellenceCards, courseStarHtml, coverStar, starSummary } from '../excellence.js';
 import { loadNotes, notesHtml, asNote } from '../teachernotes.js';
 import { openStudentForm, openEnrollForm, openLevelChange, openLevelWeek, openStatusChange, tagButtons, bindTagEvents, notesBlock, bindNoteEvents } from '../components.js';
 
@@ -25,7 +26,7 @@ export async function render(el, { id, query = {} }) {
     run(sb.from('students').select('*').eq('id', id)), getLevels(true), getCourses()]);
   const st = stRows[0];
   if (!st) { el.innerHTML = '<div class="alert err">الطالبة غير موجودة</div>'; return; }
-  const [enr, juzP, juzT, certs, att, imgs, files] = await Promise.all([
+  const [enr, juzP, juzT, certs, att, imgs, files, stars] = await Promise.all([
     run(sb.from('v_enrollments').select('*').eq('student_id', id)),
     run(sb.from('juz_progress').select('*').eq('student_id', id)),
     run(sb.from('juz_tests').select('*').eq('student_id', id)),
@@ -33,10 +34,11 @@ export async function render(el, { id, query = {} }) {
     run(sb.from('v_attendance_summary').select('*').eq('student_id', id)),
     run(sb.from('course_images').select('course_id, image')).catch(() => []), // قبل تحديث 028
     run(sb.from('certificate_files').select('certificate_id, file_name').eq('student_id', id)).catch(() => []),
+    loadStaffExcellence(id), // الدورات التي تميزت فيها (تحديث 089)
   ]);
   const imgMap = new Map(imgs.map(r => [r.course_id, r.image]));
   enr.forEach(e => { e.image = imgMap.get(e.course_id) || null; });
-  const P = { st, levels, enr, juzP, juzT, certs, att, files };
+  const P = { st, levels, enr, juzP, juzT, certs, att, files, stars };
   const state = P.state = (await generalChecker())(enr.map(e => e.course_id), st.general_status);
   const notEnrolled = courses.filter(c => !enr.some(e => e.course_id === c.id));
   const tab = query.tab === 'private' ? 'private' : 'main';
@@ -116,11 +118,12 @@ async function staffCourseData(id, cid) {
 // ------------------------------------------------ الطالبة (بعد الدخول برقمها وكلمة السر)
 export async function renderStudentProfile(el, token) {
   el.innerHTML = '<div class="loader"></div>';
-  const r = await sb.rpc('student_profile', { p_token: token });
+  const [r, x] = await Promise.all([sb.rpc('student_profile', { p_token: token }), sb.rpc('student_excellence', { p_token: token })]); // x: بدون ملف 089 تبقى الصفحة كما كانت
   if (r.error) { el.innerHTML = `<div class="alert err">${esc(r.error.message)}</div>`; return; }
   const d = r.data;
-  const P = { st: d.student, levels: d.levels, enr: d.enrollments, juzP: d.juz_progress, juzT: d.juz_tests, certs: d.certificates, att: d.attendance, files: d.cert_files };
-  el.innerHTML = profileHtml(P, { staff: false });
+  const P = { st: d.student, levels: d.levels, enr: d.enrollments, juzP: d.juz_progress, juzT: d.juz_tests, certs: d.certificates, att: d.attendance, files: d.cert_files, stars: x.data || [] };
+  el.innerHTML = excellenceCards(P) + profileHtml(P, { staff: false });
+  bindExcellenceCards(el, token);
   bindProfile(el, P, {
     staff: false,
     openCert: async certId => {
@@ -169,6 +172,7 @@ function profileHtml(P, { staff }) {
           <div class="stat ok"><div class="label">أجزاء منجزة</div><div class="value">${doneJuz.size}</div></div>
           <div class="stat"><div class="label">اختبارات مجتازة</div><div class="value">${passedJuz.size}</div></div>
         </div>
+        ${starSummary(P, staff)}
         ${enr[0]?.current_level_name ? `<div id="pf-level" style="margin-bottom:.8rem"><b>المستوى الحالي:</b> <span class="badge info">${esc(enr[0].current_level_name)}</span> <small class="muted">من ${esc(enr[0].course_name)}</small></div>` : ''}
         <div class="juz-grid">${Array.from({ length: 30 }, (_, i) => i + 1).map(n => `<div class="juz-box ${passedJuz.has(n) ? 'passed' : doneJuz.has(n) ? 'done' : ''}" title="${esc(juzLabel(n))}${doneJuz.has(n) ? ' — أتمّته' : ''}${passedJuz.has(n) ? ' — اجتازت الاختبار' : ''}">${n}</div>`).join('')}</div>
         <div class="legend" style="margin-top:.5rem"><span><span class="juz-box done" style="padding:0 .4rem">ن</span> أتمّت الجزء</span><span><span class="juz-box passed" style="padding:0 .4rem">ن</span> اجتازت الاختبار</span></div>
@@ -183,7 +187,7 @@ function profileHtml(P, { staff }) {
     </div>
     <div class="card"><div class="card-head"><h2>الدورات <small class="muted">(الأحدث أولًا — اضغطي على الدورة لعرض تفاصيلها)</small></h2></div>
       <div class="course-list pc-list" id="courses">${enr.length ? enr.map(e => `<details class="course-item pc-item" data-course="${e.course_id}" data-look="${e.course_id}"${themeAttr(e.course_id)}>
-          <summary>${coverHtml(e.image, e.course_name)}<b class="pc-name">${esc(e.course_name)}</b></summary>
+          <summary>${coverHtml(e.image, e.course_name)}<b class="pc-name">${esc(e.course_name)}</b>${coverStar(P, e)}</summary>
           <div class="course-body"><div class="loader"></div></div></details>`).join('') : emptyState('لم تُسجَّل في أي دورة بعد', 'calendar')}</div>
     </div>`;
 }
@@ -238,7 +242,8 @@ function courseHtml(P, e, C, staff) {
   const hasAtt = ['present', 'absent_excused', 'absent_unexcused', 'cards_done'].some(k => a[k] > 0), groups = (C.groups || []).join('، ');
   const reports = (C.reports || []).map(r => ({ r, x: studentReport(r, { withdrawn: e.participation_status === 'withdrawn' }) })).filter(y => y.x);
   const line = !show('attendance', hasAtt) ? '' : `<div class="pfd-line"><span>نسبة الحضور <b>${pct(a.attendance_rate)}</b></span><span>بطاقات الإنجاز <b>${a.cards_done ?? 0} من ${a.cards_eligible ?? 0}</b></span><span>غياب بعذر <b>${a.absent_excused ?? 0}</b></span><span>غياب دون عذر <b>${a.absent_unexcused ?? 0}</b></span></div>`;
-  const reps = reports.map(({ r, x }) => drop('📊', 'تقرير الإنجاز', reports.length > 1 && r.name ? r.name : 'كل أسابيع الدورة', reportHtml(x), 'report')).join('')
+  const star = (P.stars || []).find(x => x.course_id === cid);
+  const reps = reports.map(({ r, x }) => drop('📊', 'تقرير الإنجاز', (reports.length > 1 && r.name ? r.name : 'كل أسابيع الدورة') + (star ? ` · ${star.emoji} متميزة` : ''), reportHtml(x), 'report')).join('')
     || (C.reports && (staff || (V.report && !noEmpty)) ? drop('📊', 'تقرير الإنجاز', 'لم تُسجّل المشرفة رموزًا لها بعد', '', 'report') : '');
   // المجموعة أول ما يظهر، ثم المعلمة، ثم الحضور والإنجاز، ثم الأجزاء والشهادات (ترتيب طلبته)
   const groupBox = groups ? `<div style="margin-top:1rem">${drop('🌸', 'المجموعة', groups, '', 'group')}</div>` : staff || (V.group && !noEmpty) ? `<div class="muted" style="margin-top:1rem">🌸 ${staff ? 'لم تُسجَّل في مجموعة في هذه الدورة.' : 'لم تُسجَّلي في مجموعة في هذه الدورة.'}</div>` : '';
@@ -258,6 +263,7 @@ function courseHtml(P, e, C, staff) {
       <small class="muted">${fmtDate(e.start_date)} — ${fmtDate(e.end_date)}</small>
       ${a.attendance_rate != null ? `<small class="muted">· الحضور ${pct(a.attendance_rate)}</small>` : ''}</div>
     ${staff && C.hidden?.length ? `<div class="alert" data-hidden>🙈 مخفي عن الطالبة في هذه الدورة: ${C.hidden.join('، ')}.${isAdmin() ? ' <a href="#/settings?tab=studentView">تعديل</a>' : ''}</div>` : ''}
+    ${courseStarHtml(P, e, staff)}
     ${levelBox && right ? `<div class="grid-2" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))"><div style="min-width:0">${levelBox}${buttons}</div><div style="min-width:0">${right}</div></div>` : levelBox + right}
     ${groupBox}${teacherBox}${attBox}${juzBox}`;
 }

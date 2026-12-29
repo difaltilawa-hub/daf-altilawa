@@ -17,6 +17,7 @@ import { loadGroups, openGroupForm, loadMembers, membersHtml } from './supervisi
 import { activePeriodCounts } from '../withdrawn.js';
 import { fillMissing } from '../missing.js';
 import { mountDue } from '../duetests.js';
+import { mountExcellence, loadStaffExcellence } from '../excellence.js';
 import { distributeBtn, openDistribute } from '../distribute.js';
 import { loadCombined, combinedHtml, bindCombined } from './combined.js';
 import { loadCourseIcons, courseIconHtml, bindCourseIcons } from '../courseicons.js';
@@ -61,7 +62,7 @@ export async function render(el, { id }) {
   const tags = tagsForCourse(allTags, course.id, 'list');
   // مستويات الدورة، ومعها أي مستوى فيه طالبات (تحديث 049)
   const lvUsed = (list = enr) => levelsForCourse(allLevels, course, list.map(e => e.current_level_id));
-  let enr = [], tagVals = new Map(), notes = new Map(), prevR = new Map(), adminNotes = new Map(), juzN = 0, certN = 0;
+  let enr = [], tagVals = new Map(), notes = new Map(), prevR = new Map(), adminNotes = new Map(), juzN = 0, certN = 0, excN = 0;
   const state = { q: '', level: '', status: '', tag: '' };
 
   async function load() {
@@ -83,6 +84,8 @@ export async function render(el, { id }) {
     for (const r of t) tagVals.get(r.student_id)?.set(r.tag_id, r);
     for (const r of n) notes.get(r.student_id)?.push(r);
   }
+  // المتميزات: تظهر في الأرقام بعد انتهاء الدورة أو إرسال رسالتهن، مثل الصفحة الرئيسية (تحديث 089)
+  const loadExc = async () => { excN = (await loadStaffExcellence()).filter(x => x.course_id === id).length; const s = el.querySelector('#stats'); if (s) s.innerHTML = statsHtml(); };
   await load();
   let absentN = 0; // المتوقفات عن الدورة: كانت معنا وليس اسمها هنا
 
@@ -101,7 +104,7 @@ export async function render(el, { id }) {
     return s('إجمالي المشاركات', enr.length, 'accent')
       + lvUsed(enr.filter(e => e.participation_status !== 'withdrawn')).filter(l => !isUnsetLevel(l.name)).map(l => s(l.name, cnt(e => e.current_level_id === l.id && e.participation_status !== 'withdrawn'))).join('')
       + Object.entries(PARTICIPATION).map(([k, v]) => s(v.label, cnt(e => e.participation_status === k) + (k === 'paused' ? absentN : 0), k === 'withdrawn' ? 'err' : k === 'paused' ? 'warn' : '')).join('')
-      + (juzN ? s('أتممن جزءًا أو أكثر', juzN, 'ok') : '') + (certN ? s('أخذن الشهادة', certN, 'ok') : '')
+      + (juzN ? s('أتممن جزءًا أو أكثر', juzN, 'ok') : '') + (certN ? s('أخذن الشهادة', certN, 'ok') : '') + (excN ? s('المتميزات', excN, 'accent') : '')
       + tags.filter(t => t.value_type !== 'text')
         .filter(t => t.name !== 'الشهادة' || cnt(e => isActiveTag(e.student_id, t))) // علامة «الشهادة» اليدوية: لا تظهر صفرًا بجانب «أخذن الشهادة»
         .map(t => s(t.name, cnt(e => isActiveTag(e.student_id, t)))).join('');
@@ -144,7 +147,7 @@ export async function render(el, { id }) {
     box.innerHTML = part('paused', '⏸️ المتوقفات عن هذه الدورة', 'كانت معنا وما سجلت من دورة إلى 3 دورات') + part('lapsed', '🔕 المنقطعات', 'ما سجلت 4 دورات أو أكثر');
     absentN = list.filter(r => isAbsentStatus(r.missed) === 'paused').length; el.querySelector('#stats').innerHTML = statsHtml();
   }
-  const reloadAll = async () => { await load(); drawTable(); drawAbsent(); mountDue(el.querySelector('#due'), course); };
+  const reloadAll = async () => { await load(); drawTable(); drawAbsent(); mountDue(el.querySelector('#due'), course); showExc(); };
 
   el.innerHTML = `
     <div class="page-head">
@@ -168,6 +171,7 @@ export async function render(el, { id }) {
     <div class="stats" id="stats"></div>
     <div class="bc-two no-print" id="staff"></div>
     <div id="due" class="no-print"></div>
+    <div id="exc" class="no-print"></div>
     <div id="absent" class="no-print"></div>
     <div class="card">
       <div class="card-head"><h3>${icon('users')} طالبات الدورة</h3></div>
@@ -187,6 +191,8 @@ export async function render(el, { id }) {
   mountStaff(el.querySelector('#staff'), course);
   mountDue(el.querySelector('#due'), course); // المستحقات للاختبار (تحديث 058)
   drawAbsent();
+  const showExc = () => { loadExc(); return mountExcellence(el.querySelector('#exc'), course, loadExc); };
+  showExc(); // المتميزات ورسالتهن (تحديث 089)
 
   el.querySelector('#q').addEventListener('input', debounce(e => { state.q = e.target.value; drawTable(); }, 200));
   el.querySelector('#f-level').addEventListener('change', e => { state.level = e.target.value; drawTable(); });

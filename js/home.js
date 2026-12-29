@@ -3,15 +3,16 @@
 import { esc, pct, fmtDate, courseBadge } from './ui.js';
 import { themeAttr } from './theme.js';
 import { isUnsetLevel } from './constants.js';
+import { countText } from './bycourse.js';
 
 export const TOTAL_NUMS = [['t_students', 'إجمالي الطالبات'], ['t_courses', 'إجمالي الدورات'], ['t_meetings', 'لقاءات التلاوة', 'حضرتها الطالبات في كل الدورات'],
-  ['t_juz', 'الأجزاء المنجزة'], ['t_certs', 'الشهادات الصادرة'], ['t_levels', 'طالبات كل مستوى', 'حسب آخر مستوى وصلت له الطالبة']];
+  ['t_juz', 'الأجزاء المنجزة'], ['t_certs', 'الشهادات الصادرة'], ['t_exc', 'التميّز خلال دوراتنا'], ['t_levels', 'طالبات كل مستوى', 'حسب آخر مستوى وصلت له الطالبة']];
 export const COURSE_NUMS = [['c_total', 'المشاركات في الدورة'], ['c_new', 'المستجدات'], ['c_continuing', 'المستمرات'], ['c_paused', 'المتوقفات', 'كانت معنا وما سجلت في هذه الدورة'],
   ['c_returned', 'العائدات بعد التوقف'], ['c_withdrawn', 'المنسحبات'],
-  ['c_juz', 'أتممن جزءًا أو أكثر'], ['c_certs', 'أخذن الشهادة'], ['c_levels', 'طالبات كل مستوى']];
+  ['c_juz', 'أتممن جزءًا أو أكثر'], ['c_certs', 'أخذن الشهادة'], ['c_exc', 'المتميزات'], ['c_levels', 'طالبات كل مستوى']];
 // لا يظهر مربعها إلا إذا وُجدت طالبات (تحديث 077)
-const ONLY_IF_ANY = ['c_juz', 'c_certs'];
-const CLS = { c_juz: 'ok', c_certs: 'ok', c_total: 'accent', c_continuing: 'ok', c_paused: 'warn', c_withdrawn: 'err', t_students: 'accent', t_juz: 'ok', t_meetings: 'ok' };
+const ONLY_IF_ANY = ['c_juz', 'c_certs', 'c_exc', 't_exc'];
+const CLS = { t_exc: 'accent', c_exc: 'accent', c_juz: 'ok', c_certs: 'ok', c_total: 'accent', c_continuing: 'ok', c_paused: 'warn', c_withdrawn: 'err', t_students: 'accent', t_juz: 'ok', t_meetings: 'ok' };
 
 const fmtN = n => Number(n || 0).toLocaleString('en-US');
 const safeLink = u => /^https?:\/\//i.test(u || '') ? u : null;
@@ -22,6 +23,8 @@ export function announcementsHtml(list) {
   </div>`; }).join('')}</div>` : '';
 }
 
+// مربع المتميزات بشكل بقية المربعات (تحديث 089): مجموع مرات التميز في كل الدورات، وتحته عدد الطالبات
+const excHint = n => `حققته ${countText(n, 'طالبة واحدة', 'طالبتان', 'طالبات', 'طالبة')}`;
 /**
  * d = نتيجة home_data()
  * staff: يرى كل الأرقام (المخفية عن العامة عليها 🔒) + ملخص الحضور
@@ -33,7 +36,7 @@ export function homeHtml(d, { staff = false, openCourse = false } = {}) {
   const box = (k, label, value, hint = '') => `<div class="stat ${CLS[k] || ''}" data-num="${k}"><div class="label">${esc(label)} ${hiddenMark(k)}</div><div class="value">${fmtN(value)}</div>${hint ? `<div class="hint">${esc(hint)}</div>` : ''}</div>`;
   const nums = (src, list) => list.filter(([k]) => k in src && (src[k] || !ONLY_IF_ANY.includes(k))).map(([k, l, h]) => k.endsWith('_levels')
     ? (src[k] || []).filter(x => !isUnsetLevel(x.name)).map(x => box(k, `طالبات ${x.name}`, x.count, k === 't_levels' ? h : '')).join('')
-    : box(k, l, src[k], h)).join('');
+    : k === 't_exc' ? box(k, l, src[k].n, excHint(src[k].students)) : box(k, l, src[k], h)).join('');
   const totals = nums(T, TOTAL_NUMS);
   const courses = d.courses || [];
   return `${announcementsHtml(d.announcements)}

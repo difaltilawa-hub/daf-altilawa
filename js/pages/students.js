@@ -8,10 +8,11 @@ import { openStudentForm, courseWeekNow, need065 } from '../components.js';
 import { exportXlsx } from '../xlsx.js';
 import { absentOptions, metInWeek, prevReachedHtml } from '../reached.js';
 import { openContactsPaste } from '../contactspaste.js';
+import { loadStaffExcellence, starList } from '../excellence.js';
 import { openNameClean, openTwoNames } from '../names.js';
 
 // خيارات الصفحة (تحديث 071): كل خيار يعرض من يخصه ببياناته الكاملة. الأجزاء لها صفحتها
-const STATES = { '': ['كل الطالبات', '👩‍🎓'], active: ['نشطة', '🌸'], paused: ['متوقفة', '⏸️'], lapsed: ['منقطعة', '🍂'], withdrawn: ['منسحبة', '👋'], archived: ['مؤرشفة', '🗂️'] };
+const STATES = { '': ['كل الطالبات', '👩‍🎓'], active: ['نشطة', '🌸'], paused: ['متوقفة', '⏸️'], lapsed: ['منقطعة', '🍂'], withdrawn: ['منسحبة', '👋'], star: ['متميزات', '🌟'], archived: ['مؤرشفة', '🗂️'] };
 const GAPS = { reached: ['ما عندهن «أين وصلت»', '🏁'], phone: ['بدون رقم تواصل', '📱'], teacher: ['بدون معلمة في الدورة', '🌷'], level: ['ما تحدد مستواها', '📶'] };
 const PAGE = 300;
 const meetings = n => n === 1 ? 'لقاءً واحدًا' : n === 2 ? 'لقاءين' : n <= 10 ? `${n} لقاءات` : `${n} لقاءً`;
@@ -63,7 +64,10 @@ export async function render(el, { query }) {
   const counted = s => !['withdrawn', 'archived'].includes(s.general_status); // المنسحبات والمؤرشفات لا تُحسب ناقصة
   // انسحبت من الدورة، أو مسجلة منسحبة في ملفها والدورة منتهية (تحديث 083)
   const isLeft = (s, e) => s.general_status !== 'archived' && (e.participation_status === 'withdrawn' || (s.general_status === 'withdrawn' && over(cById.get(e.course_id))));
-  const inView = (s, v) => !v || (v === 'withdrawn' ? s.general_status === 'withdrawn' || left(s).length > 0 : stateOf(s).key === v);
+  // الدورات التي تميزت فيها كل طالبة (تحديث 089)
+  let stars = new Map(); const starsOf = s => stars.get(s.id) || [];
+  const loadStars = async () => { const m = new Map(); for (const x of await loadStaffExcellence()) m.set(x.student_id, [...(m.get(x.student_id) || []), x]); for (const l of m.values()) l.sort((a, b) => at(b.course_id) - at(a.course_id)); stars = m; };
+  const inView = (s, v) => !v || (v === 'star' ? starsOf(s).length > 0 : v === 'withdrawn' ? s.general_status === 'withdrawn' || left(s).length > 0 : stateOf(s).key === v);
 
   async function loadInfo() {
     const [periods, links, reached, teachers, met] = await Promise.all([
@@ -136,7 +140,7 @@ export async function render(el, { query }) {
         <div data-for="reached"><label>العرض</label><select id="show"><option value="no">الناقصات فقط</option><option value="left">المنسحبات الناقصات</option><option value="never">منسحبات ما حضرن</option><option value="yes">المكتوب لهن</option><option value="all">الكل</option></select></div>
         <div data-for="reached teacher level"><label>الدورة</label><select id="f-course"></select></div>
         <div data-for="reached"><label>المعلمة</label><select id="f-teacher"></select></div>
-        <div data-for="states"><label>الترتيب</label><select id="sort"><option value="name">أبجديًا</option><option value="no">الرقم التعريفي</option><option value="reg">الأحدث تسجيلًا</option><option value="courses">عدد الدورات</option></select></div>
+        <div data-for="states"><label>الترتيب</label><select id="sort"><option value="name">أبجديًا</option><option value="no">الرقم التعريفي</option><option value="reg">الأحدث تسجيلًا</option><option value="courses">عدد الدورات</option><option value="star">الأكثر تميزًا</option></select></div>
       </div>
       <div id="count" class="muted" style="margin-bottom:.5rem"></div>
       <div class="table-wrap"><table class="st-table"><thead id="head"></thead><tbody id="rows"></tbody></table></div>
@@ -153,6 +157,8 @@ export async function render(el, { query }) {
     phone: ['رقم التواصل', r => `<span dir="ltr">${esc(r.s.phone || '—')}</span>`, r => r.s.phone || ''],
     reg: ['تاريخ التسجيل', r => fmtDate(r.s.registered_on), r => r.s.registered_on],
     state: ['الحالة العامة', r => stateBadge(stateOf(r.s)), r => GENERAL_ALL[stateOf(r.s).key].label],
+    star: ['تميزت في', r => starsOf(r.s).length ? starList(starsOf(r.s), cName) : none, r => starsOf(r.s).map(x => cName(x.course_id)).join('، ')],
+    starN: ['عدد مرات التميز', r => `<b>${starsOf(r.s).length}</b>`, r => starsOf(r.s).length],
     cnt: ['الدورات', r => cntOf(r.s), r => cntOf(r.s)],
     last: ['آخر دورة', r => { const e = lastEnr(r.s); return e ? `${esc(cName(e.course_id))}${e.participation_status === 'withdrawn' ? ' <span class="badge err">انسحبت منها</span>' : ''}` : none; }, r => { const e = lastEnr(r.s); return e ? cName(e.course_id) + (e.participation_status === 'withdrawn' ? ' (انسحبت منها)' : '') : ''; }],
     since: ['من متى', r => { const e = lastEnr(r.s), d = e && (e.withdrawn_on || courseDate(e.course_id)), n = stateOf(r.s).missed; return e ? `${d ? `منذ ${fmtDate(d)}` : 'تاريخ دورتها غير مكتوب'}${n ? `<br><small class="muted">${missedText(n)}</small>` : ''}` : none; }, r => { const e = lastEnr(r.s), n = stateOf(r.s).missed; return e ? [e.withdrawn_on || courseDate(e.course_id) || '', n ? missedText(n) : ''].filter(Boolean).join(' · ') : ''; }],
@@ -174,7 +180,7 @@ export async function render(el, { query }) {
         ${canEdit('students') ? `<button class="btn sm ghost" data-edit aria-label="تعديل">${icon('edit')}</button>` : ''}
         ${isAdmin() && !cntOf(r.s) ? `<button class="btn sm danger" data-del title="حذف">${icon('trash')}</button>` : ''}`, null],
   };
-  const COLS = { '': 'no name phone reg state last cnt act', active: 'no name phone last teacher stop cnt act', paused: 'no name phone last since teacher stop cnt act', lapsed: 'no name phone last since teacher stop cnt act',
+  const COLS = { '': 'no name phone reg state last cnt star act', active: 'no name phone last teacher stop cnt star act', star: 'no name starN star cnt last act', paused: 'no name phone last since teacher stop cnt act', lapsed: 'no name phone last since teacher stop cnt act',
     withdrawn: 'no name phone state left last stop act', archived: 'no name phone last teacher stop cnt act', reached: 'no rName rCourse cTeacher editReached', phone: 'no name editPhone state last act', teacher: 'no name course editTeacher', level: 'no name course cTeacher editLevel' };
   const cols = () => COLS[state.view].split(' ').map(k => C[k]);
   const periodHtml = new Map();
@@ -190,12 +196,13 @@ export async function render(el, { query }) {
     if (state.view in GAPS) return list.sort((a, b) => (a.cid && a.cid !== b.cid ? at(b.cid) - at(a.cid) : 0) || byName(a, b));
     return list.sort(state.sort === 'no' ? (a, b) => a.s.student_no - b.s.student_no
       : state.sort === 'reg' ? (a, b) => (b.s.registered_on || '').localeCompare(a.s.registered_on || '')
+      : state.sort === 'star' || (state.view === 'star' && state.sort === 'name') ? (a, b) => starsOf(b.s).length - starsOf(a.s).length || byName(a, b)
       : state.sort === 'courses' ? (a, b) => cnt(b) - cnt(a) : byName);
   };
   const people = l => new Set(l.map(r => r.s.id)).size;
   const boxes = () => {
     const box = (k, [label, ic], n, cls = '') => `<button type="button" class="st-box ${cls}${state.view === k ? ' on' : ''}" data-view="${k}" aria-pressed="${state.view === k}"><span class="st-ic">${ic}</span><span class="st-n">${n}</span><span class="st-l">${label}</span></button>`;
-    $('#boxes').innerHTML = `<div class="st-group">${Object.entries(STATES).map(([k, x]) => { const n = students.filter(s => inView(s, k)).length; return k === 'archived' && !n && state.view !== k ? '' : box(k, x, n); }).join('')}</div>
+    $('#boxes').innerHTML = `<div class="st-group">${Object.entries(STATES).map(([k, x]) => { const n = students.filter(s => inView(s, k)).length; return ['archived', 'star'].includes(k) && !n && state.view !== k ? '' : box(k, x, n); }).join('')}</div>
       <div class="st-title">بيانات ناقصة</div><div class="st-group">${Object.entries(GAPS).map(([k, x]) => { const n = ['phone', 'level'].includes(k) || info ? people(gapRows(k)) : '…'; return box(k, x, n, n ? 'gap' : 'gap full'); }).join('')}</div>`;
   };
   const fillFilters = () => {
@@ -224,7 +231,7 @@ export async function render(el, { query }) {
     Object.assign(state, { view: v, course: '', teacher: '', show: 'no', limit: PAGE }); $('#show').value = 'no'; all();
     history.replaceState(history.state, '', `#/students${v ? `?${v in GAPS ? 'view' : 'status'}=${v}` : ''}`); // الرجوع من ملف الطالبة يعيد الخيار نفسه
   };
-  const loadRest = () => loadInfo().then(() => { periodHtml.clear(); if (el.isConnected && el.querySelector('#boxes')) all(); }).catch(toastError);
+  const loadRest = () => Promise.all([loadInfo(), loadStars()]).then(() => { periodHtml.clear(); if (el.isConnected && el.querySelector('#boxes')) all(); }).catch(toastError);
   const reload = async () => { students = await loadStudents(); check = await generalChecker(); all(); await loadRest(); };
   all(); loadRest();
 
