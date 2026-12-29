@@ -9,11 +9,15 @@ import { exportXlsx } from '../xlsx.js';
 import { absentOptions, metInWeek, prevReachedHtml } from '../reached.js';
 import { openContactsPaste } from '../contactspaste.js';
 import { loadStaffExcellence, starList } from '../excellence.js';
+import { loadLevelUp, isFirstLevel } from '../levelup.js';
 import { openNameClean, openTwoNames } from '../names.js';
 
 // خيارات الصفحة (تحديث 071): كل خيار يعرض من يخصه ببياناته الكاملة. الأجزاء لها صفحتها
 const STATES = { '': ['كل الطالبات', '👩‍🎓'], active: ['نشطة', '🌸'], paused: ['متوقفة', '⏸️'], lapsed: ['منقطعة', '🍂'], withdrawn: ['منسحبة', '👋'], star: ['متميزات', '🌟'], archived: ['مؤرشفة', '🗂️'] };
 const GAPS = { reached: ['ما عندهن «أين وصلت»', '🏁'], phone: ['بدون رقم تواصل', '📱'], teacher: ['بدون معلمة في الدورة', '🌷'], level: ['ما تحدد مستواها', '📶'] };
+// المرشحات للمستوى الثاني (تحديث 091)
+const UP = { up: ['مرشحات للمستوى الثاني', '⬆️'] };
+const UP_STATUS = { up: ['مرشحة', 'ok'], gap: ['تقييمها ناقص', 'warn'], copy: ['عندها نسخ', 'info'], few: ['ما أكملت دورتين', 'grey'] };
 const PAGE = 300;
 const meetings = n => n === 1 ? 'لقاءً واحدًا' : n === 2 ? 'لقاءين' : n <= 10 ? `${n} لقاءات` : `${n} لقاءً`;
 const inChunks = async (ids, get) => { const parts = []; for (let i = 0; i < ids.length; i += 100) parts.push(fetchAll(() => get(ids.slice(i, i + 100)))); return (await Promise.all(parts)).flat(); };
@@ -53,7 +57,7 @@ export async function render(el, { query }) {
   const cName = id => cById.get(id)?.name || 'دورة', over = c => !!c && (c.status === 'finished' || (!!c.end_date && c.end_date < today()));
   const cntOf = s => (s.enrollments || []).length;
   const stateOf = s => check((s.enrollments || []).map(e => e.course_id), s.general_status);
-  const state = { q: query.q || '', view: query.view in GAPS ? query.view : query.status in STATES ? query.status : '', sort: 'name', course: '', teacher: '', show: 'no', limit: PAGE };
+  const state = { q: query.q || '', view: query.view in GAPS || query.view in UP ? query.view : query.status in STATES ? query.status : '', sort: 'name', course: '', teacher: '', show: 'no', up: 'up', limit: PAGE };
 
   const enrOf = s => [...(s.enrollments || [])].sort((a, b) => at(b.course_id) - at(a.course_id));
   const left = s => enrOf(s).filter(e => e.participation_status === 'withdrawn');
@@ -69,6 +73,12 @@ export async function render(el, { query }) {
   const loadStars = async () => { const m = new Map(); for (const x of await loadStaffExcellence()) m.set(x.student_id, [...(m.get(x.student_id) || []), x]); for (const l of m.values()) l.sort((a, b) => at(b.course_id) - at(a.course_id)); stars = m; };
   const inView = (s, v) => !v || (v === 'star' ? starsOf(s).length > 0 : v === 'withdrawn' ? s.general_status === 'withdrawn' || left(s).length > 0 : stateOf(s).key === v);
 
+  // المرشحات: آخر دورتين حضرتهما كل طالبة وانتهتا
+  let ups = null;
+  const loadUps = async () => { ups = await loadLevelUp(students.filter(counted).map(s => ({ id: s.id, path: enrOf(s).map(e => ({ course_id: e.course_id, level: e.current_level_id, withdrawn: e.participation_status === 'withdrawn', over: over(cById.get(e.course_id)) })) })), courses, levels); };
+  const upRows = k => !ups ? [] : students.filter(s => ups.has(s.id)).map(s => ({ s, cid: enrOf(s)[0].course_id, up: ups.get(s.id) }))
+    .filter(({ s, up }) => k === 'all' || (k === 'away' ? up.status === 'up' && stateOf(s).key !== 'active' : up.status === k && stateOf(s).key === 'active'));
+
   async function loadInfo() {
     const [periods, links, reached, teachers, met] = await Promise.all([
       fetchAll(() => sb.from('teacher_periods').select('id, teacher_id, course_id, name, sort_order').order('id')),
@@ -79,7 +89,7 @@ export async function render(el, { query }) {
     ]);
     const pos = new Map(periods.map(p => [p.id, p])), tName = new Map(teachers.map(t => [t.id, plainName(t.full_name)])), lastP = new Map();
     for (const l of links) { const k = key(l.student_id, l.course_id), p = pos.get(l.period_id), cur = lastP.get(k); if (p && (!cur || (p.sort_order || 0) >= (cur.sort_order || 0))) lastP.set(k, p); } // صاحبة آخر فترة لها في الدورة
-    info = { periods, tName, met, teacher: new Map([...lastP].map(([k, p]) => [k, { id: p.teacher_id, name: tName.get(p.teacher_id) || 'معلمة' }])), reached: new Map(reached.map(r => [key(r.student_id, r.course_id), r.reached])) };
+    info = { periods, tName, met, teacher: new Map([...lastP].map(([k, p]) => [k, { id: p.teacher_id, period: p.id, name: tName.get(p.teacher_id) || 'معلمة' }])), reached: new Map(reached.map(r => [key(r.student_id, r.course_id), r.reached])) };
   }
 
   // صفوف الناقص: طالبة ودورتها
@@ -136,8 +146,9 @@ export async function render(el, { query }) {
     <div class="card">
       <div class="filters">
         <div class="grow"><label>بحث بالاسم أو الرقم التعريفي</label><input id="q" type="search" value="${esc(state.q)}" placeholder="مثال: أسماء أو 1005"></div>
-        <div><label>الحالة العامة</label><select id="status"><optgroup label="الحالة">${Object.entries(STATES).map(([k, x]) => `<option value="${k}">${k ? x[0] : 'الكل'}</option>`).join('')}</optgroup><optgroup label="بيانات ناقصة">${Object.entries(GAPS).map(([k, x]) => `<option value="${k}">${x[0]}</option>`).join('')}</optgroup></select></div>
+        <div><label>الحالة العامة</label><select id="status"><optgroup label="الحالة">${Object.entries(STATES).map(([k, x]) => `<option value="${k}">${k ? x[0] : 'الكل'}</option>`).join('')}<option value="up">${UP.up[0]}</option></optgroup><optgroup label="بيانات ناقصة">${Object.entries(GAPS).map(([k, x]) => `<option value="${k}">${x[0]}</option>`).join('')}</optgroup></select></div>
         <div data-for="reached"><label>العرض</label><select id="show"><option value="no">الناقصات فقط</option><option value="left">المنسحبات الناقصات</option><option value="never">منسحبات ما حضرن</option><option value="yes">المكتوب لهن</option><option value="all">الكل</option></select></div>
+        <div data-for="up"><label>العرض</label><select id="up-show"><option value="up">المرشحات</option><option value="gap">تقييمهن ناقص</option><option value="away">مرشحات متوقفات</option><option value="all">كل طالبات المستوى الأول</option></select></div>
         <div data-for="reached teacher level"><label>الدورة</label><select id="f-course"></select></div>
         <div data-for="reached"><label>المعلمة</label><select id="f-teacher"></select></div>
         <div data-for="states"><label>الترتيب</label><select id="sort"><option value="name">أبجديًا</option><option value="no">الرقم التعريفي</option><option value="reg">الأحدث تسجيلًا</option><option value="courses">عدد الدورات</option><option value="star">الأكثر تميزًا</option></select></div>
@@ -176,17 +187,24 @@ export async function render(el, { query }) {
     editPhone: ['رقم التواصل', r => canEdit('students') ? `<input class="inline-input" style="width:calc(100% - 5rem)" data-phone dir="ltr" inputmode="tel" maxlength="20" placeholder="05xxxxxxxx" aria-label="رقم ${esc(r.s.full_name)}" value="${esc(r.s.phone)}"><span class="st-ok" aria-live="polite"></span>` : none, r => r.s.phone || ''],
     editTeacher: ['إضافتها عند', r => canEdit('teachers') ? `<select class="inline-input" data-period aria-label="معلمة ${esc(r.s.full_name)}"><option value="">— اختاري المعلمة والفترة —</option>${periodOptions(r.cid)}</select><span class="st-ok" aria-live="polite"></span>` : none, () => ''],
     editLevel: ['مستواها', r => canEdit('courses') ? `<select class="inline-input" data-setlevel aria-label="مستوى ${esc(r.s.full_name)}"><option value="">— اختاري المستوى —</option>${options(levelsForCourse(levels.filter(l => l.is_active), cById.get(r.cid)).filter(l => !unset.has(l.id)), '')}</select><span class="st-ok" aria-live="polite"></span>` : none, () => ''],
+    upStatus: ['النتيجة', r => { const [l, c] = UP_STATUS[r.up.status]; return `<span class="badge ${c}">${l}</span>${stateOf(r.s).key !== 'active' ? ` ${stateBadge(stateOf(r.s))}` : ''}`; }, r => UP_STATUS[r.up.status][0]],
+    upTeacher: ['معلمتها', r => { const c = r.up.courses.at(-1), t = c && teacherIn(r.s, c.id); return t ? esc(t.name) : none; }, r => { const c = r.up.courses.at(-1); return (c && teacherIn(r.s, c.id)?.name) || ''; }],
+    upCourses: ['آخر دورتين حضرتهما', r => r.up.courses.map(c => `<div class="up-c"><b>${esc(cName(c.id))}</b> ${upParts(c).map(([x, k]) => `<span class="badge ${k}">${x}</span>`).join(' ')}${c.miss.length ? `<br><small class="muted">بدون تقييم: ${missText(r.s, c)}</small>` : ''}</div>`).join('') + (r.up.nowCopy ? '<small class="muted">وعندها نسخ في الدورة الحالية</small>' : '') || none, r => r.up.courses.map(c => `${cName(c.id)}: ${upParts(c).map(x => x[0]).join('، ')}`).join(' | ')],
+    upMove: ['نقلها', r => !canEdit('courses') ? none : `<select class="inline-input" data-setlevel aria-label="نقل ${esc(r.s.full_name)}"><option value="">— اختاري المستوى —</option>${options(levels.filter(l => l.is_active && !unset.has(l.id) && !isFirstLevel(l.name)), '')}</select><span class="st-ok" aria-live="polite"></span><br><small class="muted">يُسجَّل في ${esc(cName(r.cid))}</small>`, null],
     act: ['', r => `<a class="btn sm secondary" href="#/student/${r.s.id}">الملف</a>
         ${canEdit('students') ? `<button class="btn sm ghost" data-edit aria-label="تعديل">${icon('edit')}</button>` : ''}
         ${isAdmin() && !cntOf(r.s) ? `<button class="btn sm danger" data-del title="حذف">${icon('trash')}</button>` : ''}`, null],
   };
-  const COLS = { '': 'no name phone reg state last cnt star act', active: 'no name phone last teacher stop cnt star act', star: 'no name starN star cnt last act', paused: 'no name phone last since teacher stop cnt act', lapsed: 'no name phone last since teacher stop cnt act',
+  const upParts = c => [c.copy && [`نسخ ${c.copy}`, 'info'], [`تسجيل فقط ${c.rec}`, 'ok'], c.absent && [`غياب ${c.absent}`, 'grey'], c.miss.length && [`ناقص ${c.miss.length}`, 'warn']].filter(Boolean);
+  const missText = (s, c) => { const t = teacherIn(s, c.id), by = new Map(); for (const x of c.miss) by.set(x.w, [...(by.get(x.w) || []), x.m === 1 ? 'الأول' : 'الثاني']);
+    return [...by].map(([w, l]) => { const x = `الأسبوع ${w} (${l.join(' و')})`; return t ? `<a href="#/teacher/${t.id}?course=${c.id}&period=${t.period}&week=${w}">${x}</a>` : x; }).join('، '); };
+  const COLS = { up: 'no name upStatus upTeacher upCourses upMove act', '': 'no name phone reg state last cnt star act', active: 'no name phone last teacher stop cnt star act', star: 'no name starN star cnt last act', paused: 'no name phone last since teacher stop cnt act', lapsed: 'no name phone last since teacher stop cnt act',
     withdrawn: 'no name phone state left last stop act', archived: 'no name phone last teacher stop cnt act', reached: 'no rName rCourse cTeacher editReached', phone: 'no name editPhone state last act', teacher: 'no name course editTeacher', level: 'no name course cTeacher editLevel' };
   const cols = () => COLS[state.view].split(' ').map(k => C[k]);
   const periodHtml = new Map();
   const periodOptions = cid => { if (!periodHtml.has(cid)) periodHtml.set(cid, info.periods.filter(p => p.course_id === cid).map(p => [p.id, `${info.tName.get(p.teacher_id) || 'معلمة'} — ${p.name}`]).sort((a, b) => arCompare(a[1], b[1])).map(([id, n]) => `<option value="${id}">${esc(n)}</option>`).join('')); return periodHtml.get(cid); };
 
-  const base = () => state.view === 'reached' ? reachedRows() : state.view in GAPS ? gapRows(state.view) : students.filter(s => inView(s, state.view)).map(s => ({ s }));
+  const base = () => state.view === 'up' ? upRows(state.up) : state.view === 'reached' ? reachedRows() : state.view in GAPS ? gapRows(state.view) : students.filter(s => inView(s, state.view)).map(s => ({ s }));
   const filtered = () => {
     const q = normalizeName(state.q), cnt = r => cntOf(r.s);
     let list = base().filter(r => !q || normalizeName(r.s.full_name).includes(q) || String(r.s.student_no).includes(q));
@@ -202,36 +220,38 @@ export async function render(el, { query }) {
   const people = l => new Set(l.map(r => r.s.id)).size;
   const boxes = () => {
     const box = (k, [label, ic], n, cls = '') => `<button type="button" class="st-box ${cls}${state.view === k ? ' on' : ''}" data-view="${k}" aria-pressed="${state.view === k}"><span class="st-ic">${ic}</span><span class="st-n">${n}</span><span class="st-l">${label}</span></button>`;
-    $('#boxes').innerHTML = `<div class="st-group">${Object.entries(STATES).map(([k, x]) => { const n = students.filter(s => inView(s, k)).length; return ['archived', 'star'].includes(k) && !n && state.view !== k ? '' : box(k, x, n); }).join('')}</div>
+    $('#boxes').innerHTML = `<div class="st-group">${Object.entries(STATES).map(([k, x]) => { const n = students.filter(s => inView(s, k)).length; return ['archived', 'star'].includes(k) && !n && state.view !== k ? '' : box(k, x, n); }).join('')}${box('up', UP.up, ups ? upRows('up').length : '…')}</div>
       <div class="st-title">بيانات ناقصة</div><div class="st-group">${Object.entries(GAPS).map(([k, x]) => { const n = ['phone', 'level'].includes(k) || info ? people(gapRows(k)) : '…'; return box(k, x, n, n ? 'gap' : 'gap full'); }).join('')}</div>`;
   };
   const fillFilters = () => {
-    el.querySelectorAll('[data-for]').forEach(d => { d.hidden = !d.dataset.for.split(' ').includes(state.view in GAPS ? state.view : 'states'); });
+    el.querySelectorAll('[data-for]').forEach(d => { d.hidden = !d.dataset.for.split(' ').includes(state.view in GAPS || state.view in UP ? state.view : 'states'); });
     if (!info || !['reached', 'teacher', 'level'].includes(state.view)) return;
     const rows = base(), cs = [...new Set(rows.map(r => r.cid))].sort((a, b) => at(b) - at(a)); if (state.course && !cs.includes(state.course)) cs.push(state.course);
     $('#f-course').innerHTML = options(cs.map(id => ({ id, name: cName(id) })), state.course, { empty: 'كل الدورات' });
     const ts = new Map(rows.filter(r => !state.course || r.cid === state.course).map(r => teacherIn(r.s, r.cid)).filter(Boolean).map(t => [t.id, t.name])); if (state.teacher && state.teacher !== 'none' && !ts.has(state.teacher)) ts.set(state.teacher, info.tName.get(state.teacher));
     $('#f-teacher').innerHTML = options([...[...ts].map(([id, name]) => ({ id, name })).sort((a, b) => arCompare(a.name, b.name)), { id: 'none', name: 'بدون معلمة' }], state.teacher, { empty: 'كل المعلمات' });
   };
-  const NOTE = { level: 'حسب آخر دورة لكل طالبة، والمنسحبات لا تُحسب. اختاري المستوى فيُحفظ مباشرة.', reached: 'اكتبي المكان ثم اضغطي خارج الخانة فيُحفظ. تظهر هنا الدورات المنتهية، والمنسحبات اللاتي حضرن لقاء تلاوة. من انسحبت بدون أي لقاء لا تُحسب ناقصة، وتجدينها في العرض: «منسحبات ما حضرن».', phone: 'اكتبي الرقم ثم اضغطي خارج الخانة فيُحفظ. المنسحبات لا تُحسب.', withdrawn: 'كل من انسحبت من أي دورة، حتى لو سجلت بعدها في دورة أخرى.' };
+  const NOTE = { up: 'في المستوى الأول، وآخر دورتين حضرتهما وانتهتا ما أخذت فيهما «نسخ وتسجيل» ولا مرة. الدورة التي ما سجلت فيها تُتجاوز. إذا انتقلت ينشال اسمها، وإذا رجعت للمستوى الأول يبدأ العد من جديد.',
+    level: 'حسب آخر دورة لكل طالبة، والمنسحبات لا تُحسب. اختاري المستوى فيُحفظ مباشرة.', reached: 'اكتبي المكان ثم اضغطي خارج الخانة فيُحفظ. تظهر هنا الدورات المنتهية، والمنسحبات اللاتي حضرن لقاء تلاوة. من انسحبت بدون أي لقاء لا تُحسب ناقصة، وتجدينها في العرض: «منسحبات ما حضرن».', phone: 'اكتبي الرقم ثم اضغطي خارج الخانة فيُحفظ. المنسحبات لا تُحسب.', withdrawn: 'كل من انسحبت من أي دورة، حتى لو سجلت بعدها في دورة أخرى.' };
   const draw = () => {
-    const gap = state.view in GAPS, waiting = gap && !['phone', 'level'].includes(state.view) && !info, list = waiting ? [] : filtered(), cs = cols(), n = people(list);
+    const gap = state.view in GAPS, waiting = state.view === 'up' ? !ups : gap && !['phone', 'level'].includes(state.view) && !info, list = waiting ? [] : filtered(), cs = cols(), n = people(list);
     $('#status').value = state.view;
     let note = NOTE[state.view] || '';
     if (state.view === 'teacher' && info) { const has = withTeachers(), no = courses.filter(c => !has.has(c.id) && students.some(s => s.enrollments.some(e => e.course_id === c.id))); if (no.length) note = `لا تدخل هنا دورات لم تُضف لها أي معلمة: ${no.map(c => c.name).join('، ')}.`; }
+    if (state.view === 'up' && ups) { const n = upRows('gap').length, o = upRows('away').length; if (state.up === 'up') note += `${n ? ` تقييمهن ناقص ولا نقدر نحكم عليهن: ${n}، تجدينهن في «العرض».` : ''}${o ? ` مرشحات لكن متوقفات الآن: ${o}.` : ''}`; if (state.up === 'gap') note = 'ما ظهر لهن نسخ، لكن بعض اللقاءات بدون تقييم، فقد يكون فيها نسخ. اضغطي على الأسبوع لفتح صفحة المعلمة وإكماله.'; }
     $('#count').textContent = `عدد النتائج: ${n} من ${students.length}${gap && list.length !== n ? ` (${list.length} تسجيل في الدورات)` : ''}${['no', 'all'].includes(state.show) && list.some(r => r.left) ? `، منهن منسحبات: ${people(list.filter(r => r.left))}` : ''}${note ? ` — ${note}` : ''}`;
     $('#head').innerHTML = `<tr>${cs.map(c => `<th>${c[0]}</th>`).join('')}</tr>`;
     $('#rows').innerHTML = list.length ? list.slice(0, state.limit).map(r => `<tr data-id="${r.s.id}" ${r.cid ? `data-c="${r.cid}"` : ''}>${cs.map(c => `<td>${c[1](r)}</td>`).join('')}</tr>`).join('')
-      : `<tr><td colspan="${cs.length}">${waiting ? loader() : emptyState(!students.length ? 'لا توجد طالبات بعد. أضيفي طالبة أو الصقي جهات الاتصال.' : gap && !state.q && !state.course && !state.teacher && state.show === 'no' ? 'لا يوجد ناقص هنا 🌸' : 'لا توجد نتائج مطابقة', 'users')}</td></tr>`;
+      : `<tr><td colspan="${cs.length}">${waiting ? loader() : emptyState(!students.length ? 'لا توجد طالبات بعد. أضيفي طالبة أو الصقي جهات الاتصال.' : gap && !state.q && !state.course && !state.teacher && state.show === 'no' ? 'لا يوجد ناقص هنا 🌸' : state.view === 'up' && !state.q ? 'لا توجد طالبات هنا الآن' : 'لا توجد نتائج مطابقة', 'users')}</td></tr>`;
     $('#more').innerHTML = list.length > state.limit ? `<button type="button" class="btn secondary" id="more-btn">عرض المزيد (باقي ${list.length - state.limit})</button>` : '';
   };
   firstCss();
   const all = () => { boxes(); fillFilters(); draw(); };
   const setView = v => {
-    Object.assign(state, { view: v, course: '', teacher: '', show: 'no', limit: PAGE }); $('#show').value = 'no'; all();
-    history.replaceState(history.state, '', `#/students${v ? `?${v in GAPS ? 'view' : 'status'}=${v}` : ''}`); // الرجوع من ملف الطالبة يعيد الخيار نفسه
+    Object.assign(state, { view: v, course: '', teacher: '', show: 'no', up: 'up', limit: PAGE }); $('#show').value = 'no'; $('#up-show').value = 'up'; all();
+    history.replaceState(history.state, '', `#/students${v ? `?${v in GAPS || v in UP ? 'view' : 'status'}=${v}` : ''}`); // الرجوع من ملف الطالبة يعيد الخيار نفسه
   };
-  const loadRest = () => Promise.all([loadInfo(), loadStars()]).then(() => { periodHtml.clear(); if (el.isConnected && el.querySelector('#boxes')) all(); }).catch(toastError);
+  const loadRest = () => Promise.all([loadInfo(), loadStars(), loadUps()]).then(() => { periodHtml.clear(); if (el.isConnected && el.querySelector('#boxes')) all(); }).catch(toastError);
   const reload = async () => { students = await loadStudents(); check = await generalChecker(); all(); await loadRest(); };
   all(); loadRest();
 
@@ -240,6 +260,7 @@ export async function render(el, { query }) {
   $('#q').addEventListener('input', debounce(e => { state.q = e.target.value; state.limit = PAGE; draw(); }, 200));
   $('#sort').addEventListener('change', e => { state.sort = e.target.value; draw(); });
   $('#show').addEventListener('change', e => { state.show = e.target.value; state.limit = PAGE; fillFilters(); draw(); });
+  $('#up-show').addEventListener('change', e => { state.up = e.target.value; state.limit = PAGE; draw(); });
   $('#f-course').addEventListener('change', e => { state.course = e.target.value; state.limit = PAGE; fillFilters(); draw(); });
   $('#f-teacher').addEventListener('change', e => { state.teacher = e.target.value; state.limit = PAGE; draw(); });
   $('#more').addEventListener('click', e => { if (e.target.closest('#more-btn')) { state.limit += PAGE; draw(); } });
@@ -259,12 +280,12 @@ export async function render(el, { query }) {
         if (!v) { mark.textContent = ''; return; }
         t.disabled = true;
         try { await rpc('change_level', { p_student: s.id, p_course: cid, p_level: v, p_week: courseWeekNow(cById.get(cid)), p_note: null }); } catch (err) { throw need065(err); }
-        s.enrollments.find(x => x.course_id === cid).current_level_id = v;
+        s.enrollments.find(x => x.course_id === cid).current_level_id = v; if (state.view === 'up') ups.delete(s.id);
       } else {
         if (!v) { mark.textContent = ''; return; }
         const p = info.periods.find(x => x.id === v); t.disabled = true;
         await run(sb.from('period_students').insert({ period_id: v, student_id: s.id, course_id: cid }));
-        info.teacher.set(key(s.id, cid), { id: p.teacher_id, name: info.tName.get(p.teacher_id) || 'معلمة' });
+        info.teacher.set(key(s.id, cid), { id: p.teacher_id, period: p.id, name: info.tName.get(p.teacher_id) || 'معلمة' });
       }
       mark.classList.add('ok'); mark.textContent = '✓ انحفظ'; boxes();
     } catch (err) { t.disabled = false; mark.classList.add('err'); mark.textContent = 'لم يُحفظ'; toastError(err); }
@@ -278,7 +299,7 @@ export async function render(el, { query }) {
     } catch (e) { toastError(e); }
   });
   el.querySelector('#exp').addEventListener('click', () => {
-    const cs = cols().filter(c => c[2]), rows = [cs.map(c => c[0]), ...filtered().map(r => cs.map(c => c[2](r)))], title = (STATES[state.view] || GAPS[state.view])[0];
+    const cs = cols().filter(c => c[2]), rows = [cs.map(c => c[0]), ...filtered().map(r => cs.map(c => c[2](r)))], title = (STATES[state.view] || GAPS[state.view] || UP[state.view])[0];
     exportXlsx(rows, state.view ? `الطالبات - ${title.replace(/[«»]/g, '')}` : 'الطالبات', 'الطالبات');
   });
   el.querySelector('#rows').addEventListener('click', async e => {
