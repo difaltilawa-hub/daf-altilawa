@@ -44,7 +44,6 @@ const NAV = [
   ['courses', 'calendar', 'الدورات'],
   ['teachers', 'user', 'المعلمات'],
   ['supervision', 'flower', 'المشرفات والمتابعة'],
-  ['tours', 'checklist', 'الجولات', 'admin'],
   ['missing', 'clock', 'بيانات ناقصة', 'admin'],
   ['import-reports', 'upload', 'إدراج تقارير قديمة', 'old_reports'], // للمديرة زرها في الإعدادات (تحديث 046)
   ['attendance', 'checklist', 'الحضور والإنجاز'],
@@ -272,7 +271,7 @@ async function route() {
   document.querySelectorAll('#nav a').forEach(a => {
     const p = a.dataset.page, own = isMyTeacherPage(id);
     if (page === 'supervision' && query.all && isSupervisor()) return a.classList.toggle('active', p === ALL_GROUPS);
-    a.classList.toggle('active', p === page || (p === 'students' && page === 'student') || (p === 'courses' && page === 'course') || (p === 'teachers' && ['teacher', 'combined', 'import-teacher'].includes(page) && !own) || (p.startsWith('teacher/') && page === 'teacher' && own) || (p === 'supervision' && page === 'sgroup') || (p === 'settings' && ['admin-setup', 'import-reports', 'report-settings'].includes(page)) || (p === 'courses' && page === 'import'));
+    a.classList.toggle('active', p === page || (p === 'students' && page === 'student') || (p === 'courses' && page === 'course') || (p === 'teachers' && ['teacher', 'combined', 'import-teacher'].includes(page) && !own) || (p.startsWith('teacher/') && page === 'teacher' && own) || (p === 'supervision' && ['sgroup', 'tours'].includes(page)) || (p === 'settings' && ['admin-setup', 'import-reports', 'report-settings'].includes(page)) || (p === 'courses' && page === 'import'));
   });
   view.innerHTML = loader();
   const token = ++navToken; pageStart();

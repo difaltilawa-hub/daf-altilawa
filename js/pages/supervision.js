@@ -121,8 +121,8 @@ export async function render(el, { query = {} } = {}) {
       return;
     }
     const list = byCourse(groups, c => canEdit('groups') && c.status !== 'finished');
-    el.innerHTML = `<div class="page-head"><div><h1>المشرفات والمتابعة</h1><div class="sub">مجموعات كل دورة ومشرفاتها، الدورة الأحدث أولًا</div></div>
-        <div class="actions">${canOpen('missing') ? '<a class="btn secondary" href="#/missing">⏳ بيانات ناقصة</a>' : ''}${isAdmin() ? '<a class="btn secondary" href="#/tours">🔎 الجولات</a><a class="btn secondary" href="#/settings?tab=courseSetup">⚙️ الإعدادات (الرموز والتقرير)</a>' : ''}</div></div>
+    el.innerHTML = `${isAdmin() ? `<nav class="tabs no-print"><a class="tab-link" href="#/supervision" aria-current="page" style="color:var(--rose-700);border-bottom-color:var(--rose-600)">🌸 المجموعات</a><a class="tab-link" href="#/tours">🔎 الجولات</a></nav>` : ''}<div class="page-head"><div><h1>المشرفات والمتابعة</h1><div class="sub">مجموعات كل دورة ومشرفاتها، الدورة الأحدث أولًا</div></div>
+        <div class="actions">${canOpen('missing') ? '<a class="btn secondary" href="#/missing">⏳ بيانات ناقصة</a>' : ''}${isAdmin() ? '<a class="btn secondary" href="#/settings?tab=courseSetup">⚙️ الإعدادات (الرموز والتقرير)</a>' : ''}</div></div>
       <div id="by-course">${list.length ? coursesHtml('groups', list, { sub,
         body: g => `${g.course ? `<div class="bc-bar"><span class="muted">مجموعات المشرفات في هذه الدورة</span>${distributeBtn(groups, g.course.id, 'btn secondary')}${canEdit('groups') ? `<button class="btn" data-add="${g.course.id}">${icon('plus')} إضافة مجموعة لهذه الدورة</button>` : ''}</div>`
           : '<div class="muted" style="margin-bottom:.8rem">اختاري لها الدورة من زر التعديل.</div>'}
