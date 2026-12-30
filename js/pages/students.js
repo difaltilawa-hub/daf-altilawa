@@ -248,7 +248,7 @@ export async function render(el, { query }) {
     const ts = new Map(rows.filter(r => !state.course || r.cid === state.course).map(r => teacherIn(r.s, r.cid)).filter(Boolean).map(t => [t.id, t.name])); if (state.teacher && state.teacher !== 'none' && !ts.has(state.teacher)) ts.set(state.teacher, info.tName.get(state.teacher));
     $('#f-teacher').innerHTML = options([...[...ts].map(([id, name]) => ({ id, name })).sort((a, b) => arCompare(a.name, b.name)), { id: 'none', name: 'بدون معلمة' }], state.teacher, { empty: 'كل المعلمات' });
   };
-  const NOTE = { up: 'في المستوى الأول، وآخر دورتين حضرتهما وانتهتا ما أخذت فيهما «نسخ وتسجيل» ولا مرة. الدورة التي ما سجلت فيها تُتجاوز. إذا انتقلت ينشال اسمها، وإذا رجعت للمستوى الأول يبدأ العد من جديد.',
+  const NOTE = { up: 'في المستوى الأول، وآخر دورتين حضرتهما وانتهتا ما أخذت فيهما «نسخ وتسجيل» ولا مرة. الدورة التي ما سجلت فيها تُتجاوز. إذا انتقلت ينشال اسمها، وإذا رجعت للمستوى الأول فالدورة التي رجعت فيها لا تُحسب، ويبدأ العد من التي بعدها.',
     level: 'حسب آخر دورة لكل طالبة، والمنسحبات لا تُحسب. اختاري المستوى فيُحفظ مباشرة.', reached: 'اكتبي المكان ثم اضغطي خارج الخانة فيُحفظ. تظهر هنا الدورات المنتهية، والمنسحبات اللاتي حضرن لقاء تلاوة. من انسحبت بدون أي لقاء لا تُحسب ناقصة، وتجدينها في العرض: «منسحبات ما حضرن».', phone: 'اكتبي الرقم ثم اضغطي خارج الخانة فيُحفظ. المنسحبات لا تُحسب.', withdrawn: 'كل من انسحبت من أي دورة، حتى لو سجلت بعدها في دورة أخرى.' };
   const draw = () => {
     const gap = state.view in GAPS, waiting = state.view === 'up' ? !ups : gap && !['phone', 'level'].includes(state.view) && !info, list = waiting ? [] : filtered(), cs = cols(), n = people(list);
