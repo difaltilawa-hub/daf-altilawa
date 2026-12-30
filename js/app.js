@@ -24,6 +24,7 @@ const routes = {
   teacher: () => import('./pages/teacher.js'),
   combined: () => import('./pages/combined.js'),
   supervision: () => import('./pages/supervision.js'),
+  tours: () => import('./pages/tours.js'),
   sgroup: () => import('./pages/sgroup.js'),
   missing: () => import('./pages/missing.js'),
   'admin-setup': () => import('./pages/admin-setup.js'),
@@ -43,6 +44,7 @@ const NAV = [
   ['courses', 'calendar', 'الدورات'],
   ['teachers', 'user', 'المعلمات'],
   ['supervision', 'flower', 'المشرفات والمتابعة'],
+  ['tours', 'checklist', 'الجولات', 'admin'],
   ['missing', 'clock', 'بيانات ناقصة', 'admin'],
   ['import-reports', 'upload', 'إدراج تقارير قديمة', 'old_reports'], // للمديرة زرها في الإعدادات (تحديث 046)
   ['attendance', 'checklist', 'الحضور والإنجاز'],
