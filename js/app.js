@@ -19,6 +19,7 @@ const routes = {
   attendance: () => import('./pages/attendance.js'),
   juz: () => import('./pages/juz.js'),
   copies: () => import('./pages/copies.js'),
+  makeups: () => import('./pages/makeups.js'),
   actions: () => import('./pages/actions.js'),
   teachers: () => import('./pages/teachers.js'),
   teacher: () => import('./pages/teacher.js'),
@@ -49,12 +50,13 @@ const NAV = [
   ['attendance', 'checklist', 'الحضور والإنجاز'],
   ['juz', 'book', 'إنجاز الأجزاء'],
   ['copies', 'pen', 'متابعة النسخ', 'admin'],
+  ['makeups', 'swap', 'التعويضات', 'admin'],
   ['reports', 'chart', 'التقارير'],
   null,
   ['settings', 'settings', 'الإعدادات'],
 ];
 
-const SUP_NAV = [['', 'home', 'الصفحة الرئيسية'], ['messages', 'inbox', 'الرسائل'], ['supervision', 'flower', 'مجموعاتي'], ['missing', 'clock', 'بيانات ناقصة'], ['teachers', 'user', 'المعلمات (اطلاع)'], ['account', 'settings', 'حسابي']];
+const SUP_NAV = [['', 'home', 'الصفحة الرئيسية'], ['messages', 'inbox', 'الرسائل'], ['supervision', 'flower', 'مجموعاتي'], ['missing', 'clock', 'بيانات ناقصة'], ['makeups', 'swap', 'التعويضات'], ['teachers', 'user', 'المعلمات (اطلاع)'], ['account', 'settings', 'حسابي']];
 const MY_PAGE = () => [session.profile?.teacher_id ? 'teacher/' + session.profile.teacher_id : '', 'user', 'صفحتي'];
 const ALL_GROUPS = 'supervision?all=1';
 /** عناصر القائمة حسب صلاحيات الحساب. النص وحده عنوان فوق مجموعة عناصر (تحديث 045) */
@@ -62,13 +64,13 @@ function navItems() {
   const sup = isSupervisor(), te = isTeacher();
   if (!sup && !te && seesAll()) return NAV.filter(n => !n || !n[3] || (n[3] === 'admin' ? isAdmin() : !isAdmin() && canEdit(n[3])));
   if (!isStaff() && !te) return SUP_NAV;
-  if (!isStaff() && !sup) return [NAV[0], ['messages', 'inbox', 'الرسائل'], MY_PAGE(), ['account', 'settings', 'حسابي']];
+  if (!isStaff() && !sup) return [NAV[0], ['messages', 'inbox', 'الرسائل'], MY_PAGE(), ['makeups', 'swap', 'التعويضات'], ['account', 'settings', 'حسابي']];
   // أكثر من صلاحية، أو إدخال أقسام محددة
   const staff = NAV.filter(n => n && n[0] && n[3] !== 'admin' && n[0] !== 'settings' && (n[3] ? canEdit(n[3]) : seesAll() || (n[0] === 'supervision' ? canEdit('groups') : n[0] === 'teachers' ? canEdit('teachers') || canEdit('teacher_evals') : canOpen(n[0]))) && isStaff())
     .map(n => sup && n[0] === 'supervision' ? [ALL_GROUPS, n[1], 'كل المجموعات'] : n);
   return [NAV[0], ...(sup || te ? [['messages', 'inbox', 'الرسائل']] : []),
-    ...(sup ? ['🌸 عملي كمشرفة', ...SUP_NAV.filter(n => ['supervision', 'missing'].includes(n[0]) || (n[0] === 'teachers' && !staff.some(s => s[0] === 'teachers')))] : []),
-    ...(te ? ['🌷 عملي كمعلمة', MY_PAGE()] : []),
+    ...(sup ? ['🌸 عملي كمشرفة', ...SUP_NAV.filter(n => ['supervision', 'missing', 'makeups'].includes(n[0]) || (n[0] === 'teachers' && !staff.some(s => s[0] === 'teachers')))] : []),
+    ...(te ? ['🌷 عملي كمعلمة', MY_PAGE(), ...(sup ? [] : [['makeups', 'swap', 'التعويضات']])] : []),
     ...(staff.length ? [rolesOf(session.profile).includes('editor') ? '✏️ إدخال البيانات' : '👁️ بيانات الموقع', ...staff] : []),
     null, ...(seesAll() ? [NAV.at(-1)] : []), ['account', 'settings', 'حسابي']];
 }
@@ -117,29 +119,29 @@ function renderNotConfigured() {
 async function renderPublic() {
   $('#app').innerHTML = `<div class="public-wrap one-font"><header class="public-top">${brandHtml()}<button class="btn" id="go-login">${icon('lock')} تسجيل الدخول</button></header>
     <main class="content public-content" id="pub">${loader()}</main></div>`;
-  $('#go-login').addEventListener('click', loginChooser); installStrip($('#pub'));
+  $('#go-login').addEventListener('click', loginChooser); const pub = $('#pub'); installStrip(pub);
   try {
     const r = await sb.rpc('home_data');
-    if (!$('#pub')) return; // انتقلت لصفحة الدخول أو دخلت أثناء التحميل
+    if (!pub.isConnected) return; // انتقلت لصفحة الدخول أو دخلت أثناء التحميل
     if (!r.error) {
       const d = r.data || {};
       if (d.branding && ((d.branding.logo || null) !== LOGO || (d.branding.tagline || '') !== TAGLINE)) applyBranding(d.branding.logo || null, d.branding.tagline || '');
       const { homeHtml } = await import('./home.js');
       const html = homeHtml(d, { staff: false });
-      $('#pub').innerHTML = html.trim() ? html : `<div class="card" style="text-align:center"><h2>أهلًا بك في دفء التلاوة</h2></div>`;
+      pub.innerHTML = html.trim() ? html : `<div class="card" style="text-align:center"><h2>أهلًا بك في دفء التلاوة</h2></div>`;
       return;
     }
     // قبل تنفيذ تحديث 029: الصفحة العامة القديمة
     const { publicHomeHtml } = await import('./pages/dashboard.js');
     const { data, error } = await sb.rpc('public_home'); if (error) throw error;
-    if (!$('#pub')) return;
+    if (!pub.isConnected) return;
     if (data?.branding && (data.branding.logo || null) !== LOGO) applyBranding(data.branding.logo || null);
     const { publicMessagesHtml } = await import('./messages.js');
     const html = (await publicMessagesHtml()) + publicHomeHtml(data || {});
-    $('#pub').innerHTML = html.trim() ? html : `<div class="card" style="text-align:center"><h2>أهلًا بك في دفء التلاوة</h2></div>`;
+    pub.innerHTML = html.trim() ? html : `<div class="card" style="text-align:center"><h2>أهلًا بك في دفء التلاوة</h2></div>`;
   } catch (e) {
     // قبل تنفيذ تحديث 011 تظهر صفحة الدخول مباشرة
-    console.warn('public home', e); if ($('#pub')) renderLogin();
+    console.warn('public home', e); if (pub.isConnected) renderLogin();
   }
 }
 /** زر «تسجيل الدخول»: اختيار الإدارة والمعلمات أو الطالبات */
@@ -150,7 +152,7 @@ function loginChooser() {
   m.el.querySelectorAll('.choice').forEach(a => a.addEventListener('click', () => m.close()));
 }
 async function renderStudentArea() {
-  $('#app').innerHTML = `<div class="public-wrap"><header class="public-top">${brandHtml()}<div><a class="btn ghost" href="#/">الصفحة الرئيسية</a> <a class="btn secondary" href="#/login">${icon('lock')} دخول الإدارة والمعلمات</a></div></header>
+  $('#app').innerHTML = `<div class="public-wrap"><header class="public-top"><a href="#/" title="الصفحة الرئيسية للموقع" style="color:inherit;text-decoration:none">${brandHtml()}</a><div><a class="btn ghost" href="#/">الصفحة الرئيسية</a> <a class="btn secondary" href="#/login">${icon('lock')} دخول الإدارة والمعلمات</a></div></header>
     <main class="content public-content" id="pub">${loader()}</main></div>`;
   installStrip($('#pub'));
   try { (await import('./messages.js')).renderStudentPage($('#pub')); } catch (e) { $('#pub').innerHTML = `<div class="alert err">${esc(e.message)}</div>`; }

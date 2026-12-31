@@ -1,3 +1,4 @@
+import { noteOf } from '../copytext.js';
 import { generalChecker, isAbsentStatus, GENERAL_ALL } from '../lapsed.js';
 import { sb, run, rpc, fetchAll, getCourses, getLevels, levelsForCourse, getTags, getFieldOptions, getSettings, getSettingsFor, currentCourseOf } from '../db.js';
 import { esc, options, mapOptions, emptyState, fmtDate, toast, toastError, arCompare, today } from '../ui.js';
@@ -212,7 +213,7 @@ export async function render(el, { query }) {
       // صف لكل طالبة في كل أسبوع فيه تقييم (تحديث 013)
       return { summary: `عدد الطالبات: ${list.length}`, columns: ['المعلمة', 'الفترة', 'الدورة', 'الرقم', 'اسم الطالبة', 'المستوى', 'الأسبوع', ...cols],
         rows: list.flatMap(({ r, e }) => { const ws = (byPs.get(r.id) || []).sort((a, b) => a.week_no - b.week_no); return (ws.length ? ws : [null]).map(w => [r.teacher_periods.teachers?.full_name, r.teacher_periods.name, e.course_name, e.student_no, e.full_name, e.current_level_name || '', w ? w.week_no : '',
-          ...['m1', 'm2'].flatMap(m => [lbl(w?.[m + '_opt1_id']), lbl(w?.[m + '_opt2_id']), w?.[m + '_amount'] || '', w?.[m + '_note'] || '', w?.[m + '_copy'] ? 'نعم' : ''])]); }) };
+          ...['m1', 'm2'].flatMap(m => [lbl(w?.[m + '_opt1_id']), lbl(w?.[m + '_opt2_id']), w?.[m + '_amount'] || '', noteOf(w, m), w?.[m + '_copy'] ? 'نعم' : ''])]); }) };
     }
     if (t === 'compare') {
       const [stats, att, lv, prog, tests, certs] = await Promise.all([

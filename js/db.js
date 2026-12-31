@@ -162,7 +162,7 @@ const SECTION_PAGES = { students: ['students'], courses: ['courses', 'course', '
 /** هل تفتح هذه الصفحة بصلاحيات حسابها؟ */
 export function canOpen(page, id = null) {
   if (seesAll() || ['', 'account'].includes(page)) return true;
-  if (page === 'messages') return isSupervisor() || isTeacher();
+  if (['messages', 'makeups'].includes(page)) return isSupervisor() || isTeacher();
   if (isSupervisor() && ['supervision', 'sgroup', 'missing', 'teachers', 'teacher'].includes(page)) return true;
   if (isTeacher() && (page === 'student' || (page === 'teacher' && isMyTeacherPage(id)))) return true;
   return has('editor') && (page === 'student' || session.profile.entry_sections.some(s => SECTION_PAGES[s]?.includes(page)));

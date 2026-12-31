@@ -1,7 +1,7 @@
 // متابعة النسخ (تحديث 075): الطالبات اللاتي ضغطت لهن المعلمة «✍️ نسخ»، ومن أنجزت منهن. للإدارة فقط.
 // عند «أنجزت» لطالبة المستوى الثاني تُختار عدد اللحون، ومجموعها في الدورة ينبّه عند الاقتراب من الحد وعند الوصول إليه (تحديث 097).
 // العلامة والملاحظة من صفحة المعلمة نفسها (teacher_week_evals)، و«أنجزت» تسجّلها الإدارة هنا (copy_done).
-import { sb, run, fetchAll, getCourses, getFieldOptions, getLevels, getSettings, currentCourseOf, isAdmin, invalidate } from '../db.js';
+import { sb, run, rpc, fetchAll, getCourses, getFieldOptions, getLevels, getSettings, currentCourseOf, isAdmin, invalidate } from '../db.js';
 import { setPageCourse } from '../theme.js';
 import { esc, options, emptyState, toast, toastError, modal, formModal, confirmDialog, arCompare, debounce, fmtDate } from '../ui.js';
 import { icon } from '../icons.js';
@@ -12,6 +12,9 @@ import { isUnsetLevel } from '../constants.js';
 import { isFirstLevel } from '../levelup.js';
 import { openLevelChange } from '../components.js';
 import { optionChip } from './teacher.js';
+import { wordsHtml, picsHtml, viewPic, askRedo, noSql } from '../uploads.js';
+import { editWords } from './makeups.js';
+import { refreshBell } from '../alerts.js';
 
 const ALL = 'all', MEET = ['اللقاء الأول', 'اللقاء الثاني'], KEY = 'copies_f';
 const NEED_SQL = 'لتسجيل «أنجزت» نفّذي ملف التحديث <b>075_copy_followup.sql</b> في Supabase.';
@@ -25,6 +28,7 @@ const CSS = `<style>
 .cf td { vertical-align: top; } .cf tbody + tbody { border-top: 2px solid var(--rose-200); }
 .cf .cf-note { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 200px; } .cf .cf-when { min-width: 130px; } .cf .cf-act { width: 1%; white-space: nowrap; }
 .cf tr.is-done .cf-when, .cf tr.is-done .cf-note { color: var(--muted); } .cf .cf-act small { display: block; color: var(--muted); }
+.cf-up { white-space: normal; border: 1px solid var(--rose-200); border-radius: 10px; background: #fff; padding: .45rem .6rem; margin-top: .4rem; } .cf .up-w { margin: .2rem 0; font-size: 1rem; } .cf .cf-act .btn { margin-bottom: .3rem; }
 .cf-sec { margin-top: 1.2rem; } .cf-sec > summary { cursor: pointer; font-weight: 700; color: var(--rose-800); padding: .4rem 0; }
 tbody.cf-near > tr > td { background: var(--warn-bg); } tbody.cf-full > tr > td { background: var(--err-bg); }
 .cf-tot { margin-top: .35rem; } .cf-prev { display: inline-block; margin-bottom: .35rem; font-weight: 600; color: var(--rose-800); }
@@ -42,6 +46,8 @@ tbody.cf-near > tr > td { background: var(--warn-bg); } tbody.cf-full > tr > td 
 /** كل علامات النسخ: { items, enr, ready, counts }. ready = false قبل ملف 075، وcounts = false قبل ملف 097 */
 async function load(courses) {
   const evs = await fetchAll(() => sb.from('teacher_week_evals').select('id, period_student_id, student_id, course_id, week_no, m1_opt1_id, m1_opt2_id, m1_note, m1_copy, m2_opt1_id, m2_opt2_id, m2_note, m2_copy').or('m1_copy.is.true,m2_copy.is.true').order('id'));
+  // ما رفعته الطالبات والنسخ بجانب 📝 (تحديث 098). null قبل تنفيذ الملف
+  const up = await rpc('my_copy_list').then(l => new Map(l.map(x => [`${x.eval}|${x.m}`, x]))).catch(e => { if (noSql(e) || e.raw?.code === '42P01') return null; throw e; });
   let counts = true; const dones = cols => fetchAll(() => sb.from('copy_done').select(cols).order('eval_id').order('meeting'));
   const [ps, enr, done] = await Promise.all([
     inChunks(evs.map(e => e.period_student_id), ids => sb.from('period_students').select('id, teacher_periods(id, name, time_text, teacher_id, teachers(full_name))').in('id', ids).order('id')),
@@ -52,9 +58,9 @@ async function load(courses) {
   const items = evs.flatMap(v => [1, 2].filter(m => v[`m${m}_copy`]).map(m => {
     const p = pOf.get(v.period_student_id) || {}, d = dOf.get(`${v.id}|${m}`), e = eOf.get(`${v.student_id}|${v.course_id}`) || {};
     return { key: `${v.id}|${m}`, eval_id: v.id, meeting: m, week: v.week_no, sid: v.student_id, course: cOf.get(v.course_id) || { id: v.course_id, name: '—' }, e, name: plainName(e.full_name || '—'), teacher_id: p.teacher_id, teacher: p.teachers?.full_name || '—', period_id: p.id,
-      period: p.name ? p.name + (p.time_text ? ` (${p.time_text})` : '') : '', opts: [v[`m${m}_opt1_id`], v[`m${m}_opt2_id`]].filter(Boolean), note: (v[`m${m}_note`] || '').trim(), done: d?.done_at || null, lahn: d?.lahn || null };
+      period: p.name ? p.name + (p.time_text ? ` (${p.time_text})` : '') : '', opts: [v[`m${m}_opt1_id`], v[`m${m}_opt2_id`]].filter(Boolean), note: (v[`m${m}_note`] || '').trim(), done: d?.done_at || null, lahn: d?.lahn || null, up: up?.get(`${v.id}|${m}`) || null };
   })).sort((a, b) => (b.course.course_no || 0) - (a.course.course_no || 0) || a.week - b.week || a.meeting - b.meeting);
-  return { items, enr, ready: !!done, counts: !!done && counts };
+  return { items, enr, up: !!up, ready: !!done, counts: !!done && counts };
 }
 
 export async function render(el, { query = {} }) {
@@ -74,10 +80,11 @@ export async function render(el, { query = {} }) {
   let doneOpen = false;
   const busy = new Set(); // لقاءات يجري حفظها الآن
 
+  const sent = x => !x.done && x.up?.state === 'waiting' && !!x.up.id, pics = new Map(); // صورة تنتظر المراجعة
   const active = () => data.items.filter(x => !isWithdrawn(x.e));
   const inCourse = l => l.filter(x => st.course === ALL || x.course.id === st.course);
   // الطالبة في كل دورة لحالها، لأن مجموع اللحون لكل دورة
-  const students = l => { const by = new Map(); for (const x of l) { const k = `${x.sid}|${x.course.id}`; if (!by.has(k)) by.set(k, { id: x.sid, name: x.name, items: [] }); by.get(k).items.push(x); } return [...by.values()].sort((a, b) => arCompare(a.name, b.name)); };
+  const students = l => { const by = new Map(); for (const x of l) { const k = `${x.sid}|${x.course.id}`; if (!by.has(k)) by.set(k, { id: x.sid, name: x.name, items: [] }); by.get(k).items.push(x); } return [...by.values()].sort((a, b) => b.items.some(sent) - a.items.some(sent) || arCompare(a.name, b.name)); };
   const left = s => s.items.some(x => !x.done);
   const people = l => new Set(l.map(s => s.id)).size;
   // ---- اللحون: كل ما أنجزته الطالبة في الدورة، مهما كان الفرز المختار
@@ -91,7 +98,7 @@ export async function render(el, { query = {} }) {
   const shown = () => { const q = normalizeName(st.q); return students(inCourse(active()).filter(x => (!st.teacher || x.teacher_id === st.teacher) && (!q || normalizeName(x.name).includes(q)))); };
 
   el.innerHTML = `${CSS}
-    <div class="page-head"><div><h1>✍️ متابعة النسخ</h1><div class="sub">الطالبات اللاتي ضغطت لهن المعلمة زر «نسخ»، مع ملاحظتها في اللقاء نفسه. هذه الصفحة للإدارة فقط</div></div>
+    <div class="page-head"><div><h1>✍️ متابعة النسخ</h1><div class="sub">الطالبات اللاتي ضغطت لهن المعلمة زر «نسخ»، مع ملاحظتها وصورة النسخ التي رفعتها الطالبة. هذه الصفحة للإدارة فقط</div></div>
       <div class="actions"><button class="btn ghost" id="cf-exp">${icon('download')} تصدير</button><button class="btn ghost" id="cf-print">${icon('printer')} طباعة</button></div></div>
     <div class="print-title"><h2>متابعة النسخ</h2></div>
     ${data.ready ? '' : `<div class="alert warn" id="cf-sql">${NEED_SQL}</div>`}
@@ -112,7 +119,10 @@ export async function render(el, { query = {} }) {
     if (st.teacher && !ts.some(t => t.id === st.teacher)) st.teacher = '';
     $('#cf-teacher').innerHTML = options(ts, st.teacher, { empty: 'كل المعلمات' });
   }
-  const action = x => `<button type="button" class="btn sm ${x.done ? 'ghost' : ''}" data-done="${x.key}" aria-pressed="${!!x.done}" ${busy.has(x.key) || !data.ready ? 'disabled' : ''}>${x.done ? 'إلغاء' : 'أنجزت ✅'}</button>`;
+  const action = x => `<button type="button" class="btn sm ${x.done ? 'ghost' : ''}" data-done="${x.key}" aria-pressed="${!!x.done}" ${busy.has(x.key) || !data.ready ? 'disabled' : ''}>${x.done ? 'إلغاء' : sent(x) ? 'قبول ✅' : 'أنجزت ✅'}</button>${sent(x) ? ` <button type="button" class="btn sm secondary" data-redo="${x.key}" ${busy.has(x.key) ? 'disabled' : ''}>📷 تحتاج إعادة</button>` : ''}`;
+  /** النسخ المطلوب، وما رفعته الطالبة */
+  const upload = x => { const u = x.up; if (!u) return ''; const f = pics.get(u.id), w = wordsHtml(u);
+    return `<div class="cf-up"><small class="muted">📝 تراه الطالبة</small>${w || '<div class="muted">الكلمات غير واضحة، وما تظهر لها</div>'}<button type="button" class="btn sm ghost no-print" data-words="${x.key}">✏️ ${u.text ? 'تعديل' : 'كتابة'} النسخ</button></div>${u.id ? `<div class="cf-up" data-state="${u.state}">${x.done ? '' : u.state === 'redo' ? `<span class="badge warn">📷 بانتظار إعادة الطالبة</span><div>${esc(u.staff_note || '')}</div>` : '<span class="badge info">⏳ صورة بانتظار المراجعة</span>'}${u.note ? `<div>ملاحظة الطالبة: ${esc(u.note)}</div>` : ''}${f ? `<div class="up-pics">${picsHtml(f, { name: 'صورة النسخ' }) || '<span class="muted">لا توجد صورة</span>'}</div>` : ` <button type="button" class="btn sm secondary no-print" data-show="${x.key}">🖼️ عرض الصورة</button>`}</div>` : ''}`; };
   const totalBadge = x => { const n = total(x.sid, x.course.id), a = alertOf(x); return !n ? '' : `<div class="cf-tot"><span class="badge ${a === 'full' ? 'err' : a === 'near' ? 'warn' : 'info'}" data-total="${n}">${a === 'full' ? '🔔 وصلت الحد: ' : a === 'near' ? '⚠️ قربت: ' : 'المجموع: '}${n} من ${limit}</span></div>`; };
   const prev = x => { const n = x.done ? 0 : total(x.sid, x.course.id); return n ? `<span class="cf-prev" data-prev>السابق: ${lahnText(n)}</span><br>` : ''; };
   const lahnBtn = x => !counted(x) && !x.lahn ? '' : `<button type="button" class="btn sm ${x.lahn ? 'ghost' : 'secondary'}" data-lahn="${x.key}" title="تغيير عدد اللحون" ${busy.has(x.key) || !data.counts ? 'disabled' : ''}>${x.lahn ? lahnText(x.lahn) : 'كم لحن؟'}</button> `;
@@ -122,7 +132,7 @@ export async function render(el, { query = {} }) {
       <td rowspan="${s.items.length}" style="min-width:140px"><a href="#/student/${s.id}"><b>${esc(s.name)}</b></a>${x.e.current_level_name ? `<br><small class="muted">${esc(x.e.current_level_name)}</small>` : ''}${totalBadge(x)}</td>`}
       <td style="min-width:120px">${teacherCell(x)}</td>
       <td class="cf-when"><b>الأسبوع ${x.week}</b> · ${MEET[x.meeting - 1]}${st.course === ALL ? `<br><small class="muted">${esc(x.course.name)}</small>` : ''}</td>
-      <td class="cf-note">${x.opts.map(o => optionChip(optOf.get(o))).filter(c => c !== '—').join(' ')}${x.note ? `<div>${esc(x.note)}</div>` : '<div class="muted">ما كتبت ملاحظة</div>'}</td>
+      <td class="cf-note">${x.opts.map(o => optionChip(optOf.get(o))).filter(c => c !== '—').join(' ')}${x.note ? `<div>${esc(x.note)}</div>` : '<div class="muted">ما كتبت ملاحظة</div>'}${upload(x)}</td>
       <td class="cf-act">${prev(x)}${x.done ? `<span class="badge ok">✅ أنجزت</span> ${lahnBtn(x)}` : ''}${action(x)}${x.done ? `<small>${fmtDate(x.done)}</small>` : ''}</td></tr>`).join('')}</tbody>`).join('')}</table></div>`;
 
   /** من وصلن الحد يبقين فوق بعد «أنجزت» حتى تنقلهن الإدارة */
@@ -136,18 +146,22 @@ export async function render(el, { query = {} }) {
     sessionStorage.setItem(KEY, JSON.stringify(st));
     drawFilters(); drawAlerts();
     const list = shown(), wait = list.filter(left), over = list.filter(s => !left(s)), box = (l, v, c, id) => `<div class="stat ${c}"><div class="label">${l}</div><div class="value" id="${id}">${v}</div></div>`;
-    $('#cf-stats').innerHTML = box('طالبات عليهن نسخ', people(list), 'accent', 'cf-n') + box('باقي عليهن', people(wait), 'warn', 'cf-wait') + box('أنجزن', people(list) - people(wait), 'ok', 'cf-ok');
+    $('#cf-stats').innerHTML = box('طالبات عليهن نسخ', people(list), 'accent', 'cf-n') + (data.up ? box('صور بانتظار المراجعة', list.flatMap(s => s.items).filter(sent).length, 'warn', 'cf-sent') : '') + box('باقي عليهن', people(wait), 'warn', 'cf-wait') + box('أنجزن', people(list) - people(wait), 'ok', 'cf-ok');
     const any = inCourse(active()).length;
     $('#cf-body').innerHTML = (!list.length ? emptyState(any ? 'لا توجد نتائج مطابقة' : 'ما في طالبات عليهن نسخ هنا. أول ما تضغط المعلمة زر «نسخ» تظهر الطالبة في هذه الصفحة') : wait.length ? table(wait) : `<div class="empty">🌸<div>كل الطالبات هنا أنجزن النسخ</div></div>`)
       + (over.length ? `<details class="cf-sec" id="cf-over" ${doneOpen ? 'open' : ''}><summary>✅ أنجزن النسخ (${over.length})</summary>${table(over)}</details>` : '')
       + withdrawnHtml('copies', students(inCourse(data.items.filter(x => isWithdrawn(x.e)))).map(s => ({ name: `<a href="#/student/${s.id}">${esc(s.name)}</a>`, since: s.items[0].e.withdrawn_on, sub: s.items[0].teacher,
         body: s.items.map(x => `<div class="cb-line"><span class="cb-when">الأسبوع ${x.week} · ${MEET[x.meeting - 1]}</span> ${x.done ? '<span class="badge ok">✅ أنجزت</span>' : ''} ${x.note ? `<small>${esc(x.note)}</small>` : ''}</div>`).join('') })));
+    list.flatMap(s => s.items).filter(x => sent(x) && !pics.has(x.up.id)).slice(0, 12).forEach(show); // أول الصور المنتظرة تظهر وحدها
     $('#cf-over')?.addEventListener('toggle', e => { doneOpen = e.target.open; });
   }
+  async function show(x) { const id = x.up.id; if (pics.has(id)) return; pics.set(id, null);
+    try { pics.set(id, await rpc('my_upload_files', { p_upload: id })); } catch (e) { pics.delete(id); return toastError(e); }
+    if ($('#cf-body') && !document.querySelector('.modal-backdrop')) draw(); }
   const page = () => setPageCourse(st.course === ALL ? null : st.course);
   page(); draw();
 
-  const reload = async () => { data = await load(courses); if (el.contains($('#cf-body'))) draw(); };
+  const reload = async () => { data = await load(courses); pics.clear(); if (el.contains($('#cf-body'))) draw(); };
   $('#cf-course').addEventListener('change', e => { st.course = e.target.value; page(); draw(); });
   $('#cf-teacher').addEventListener('change', e => { st.teacher = e.target.value; draw(); });
   $('#cf-q').addEventListener('input', debounce(e => { st.q = e.target.value; draw(); }));
@@ -156,22 +170,24 @@ export async function render(el, { query = {} }) {
     if (busy.has(x.key)) return;
     const was = alertOf(x), edit = on && x.done; busy.add(x.key); draw();
     try {
-      if (on) await run(sb.from('copy_done').upsert({ eval_id: x.eval_id, meeting: x.meeting, student_id: x.sid, ...(data.counts ? { lahn } : {}) }, { onConflict: 'eval_id,meeting' }));
+      if (on && sent(x)) { await rpc('review_upload', { p_upload: x.up.id, p_sent_at: x.up.sent_at, p_accept: true, p_note: null, p_lahn: data.counts ? lahn : null }); x.up.state = 'accepted'; refreshBell(true).catch(() => {}); }
+      else if (on) await run(sb.from('copy_done').upsert({ eval_id: x.eval_id, meeting: x.meeting, student_id: x.sid, ...(data.counts ? { lahn } : {}) }, { onConflict: 'eval_id,meeting' }));
       else await run(sb.from('copy_done').delete().eq('eval_id', x.eval_id).eq('meeting', x.meeting));
-      const now = data.items.find(i => i.key === x.key); if (now) { now.done = on ? now.done || new Date().toISOString() : null; now.lahn = on ? lahn : null; } // قد تكون القائمة تحدّثت أثناء الحفظ
+      const now = data.items.find(i => i.key === x.key); if (now) { now.done = on ? now.done || new Date().toISOString() : null; now.lahn = on ? lahn : null; if (!on && now.up?.id && now.up.state === 'accepted') now.up.state = 'waiting'; } // قد تكون القائمة تحدّثت أثناء الحفظ
       const n = total(x.sid, x.course.id), a = alertOf(now || x);
       if (on && a === 'full' && was !== 'full') toast(`🔔 ${x.name}: مجموعها ${lahnText(n)}، لازم تنتقل للمستوى الأول`, 'warn', 7000);
       else if (on && a === 'near' && was !== 'near') toast(`⚠️ ${x.name}: مجموعها ${lahnText(n)}، قربت توصل الحد`, 'warn', 6000);
       else toast(!on ? `${x.name}: رجعت لمن باقي عليهن نسخ` : edit ? `${x.name}: تم تغيير العدد إلى ${lahnText(lahn)}` : `${x.name}: أنجزت النسخ${lahn ? `، ${lahnText(lahn)}` : ''}`);
     } catch (err) {
-      if (err.raw?.code === '23503') { toast('المعلمة حذفت هذا التقييم. حدّثنا القائمة لك.', 'warn'); reload().catch(toastError); } else toastError(err);
+      if (on && x.up?.id && err.raw?.code === 'P0001') { toastError(err); reload().catch(toastError); } else if (err.raw?.code === '23503') { toast('المعلمة حذفت هذا التقييم. حدّثنا القائمة لك.', 'warn'); reload().catch(toastError); } else toastError(err);
     }
     busy.delete(x.key); if ($('#cf-body')) draw();
   }
   /** كم لحن كان عندها في هذا النسخ؟ ضغطة واحدة على العدد تحفظ */
   function askLahn(x) {
     const n = total(x.sid, x.course.id) - (x.done ? x.lahn || 0 : 0);
-    const m = modal({ title: `كم لحن عند ${x.name}؟`, body: `<div class="muted">الأسبوع ${x.week} · ${MEET[x.meeting - 1]}${n ? ` — <b>السابق: ${lahnText(n)}</b>` : ''}</div>${x.note ? `<div class="alert" style="white-space:pre-wrap;margin-top:.6rem">${esc(x.note)}</div>` : ''}
+    const hint = x.up?.words?.length && (x.up.text || x.up.sure) ? x.up.words.length : 0;
+    const m = modal({ title: `كم لحن عند ${x.name}؟`, body: `<div class="muted">الأسبوع ${x.week} · ${MEET[x.meeting - 1]}${n ? ` — <b>السابق: ${lahnText(n)}</b>` : ''}</div>${x.note ? `<div class="alert" style="white-space:pre-wrap;margin-top:.6rem">${esc(x.note)}</div>` : ''}${hint ? `<div class="up-copy" style="margin:.6rem 0 0">${wordsHtml(x.up)}<small>المكتوب: ${hint === 1 ? 'كلمة واحدة' : hint === 2 ? 'كلمتان' : `${hint} كلمات`}</small></div>` : ''}
       <div class="cf-nums">${Array.from({ length: 10 }, (_, i) => `<button type="button" class="btn ${x.lahn === i + 1 ? '' : 'secondary'}" data-n="${i + 1}">${i + 1}</button>`).join('')}</div>
       <div class="cf-other"><label for="cf-more" style="margin:0">أكثر من 10:</label><input type="number" id="cf-more" min="1" max="999" inputmode="numeric" value="${x.lahn > 10 ? x.lahn : ''}"><button type="button" class="btn sm" id="cf-more-ok">حفظ</button></div>`, foot: '<button class="btn ghost" data-close>إلغاء</button>' });
     const pick = v => { m.close(); save(x, true, v); };
@@ -195,8 +211,12 @@ export async function render(el, { query = {} }) {
   }
   const find = k => data.items.find(i => i.key === k);
   $('#cf-body').addEventListener('click', e => {
-    const b = e.target.closest('[data-done], [data-lahn]'); if (!b) return;
-    const x = find(b.dataset.done || b.dataset.lahn); if (!x || busy.has(x.key)) return;
+    const b = e.target.closest('[data-done], [data-lahn], [data-redo], [data-words], [data-show], [data-pic]'); if (!b) return;
+    if (b.dataset.pic) { const p = [...pics.values()].flat().find(y => y?.id === b.dataset.pic); return p && viewPic(p.data); }
+    const x = find(b.dataset.done || b.dataset.lahn || b.dataset.redo || b.dataset.words || b.dataset.show); if (!x || busy.has(x.key)) return;
+    if (b.dataset.show) return show(x);
+    if (b.dataset.words) return editWords({ ...x.up, note: x.note }, x.name, reload);
+    if (b.dataset.redo) return askRedo({ name: x.name, kind: 'copy', onSend: async note => { try { await rpc('review_upload', { p_upload: x.up.id, p_sent_at: x.up.sent_at, p_accept: false, p_note: note, p_lahn: null }); refreshBell(true).catch(() => {}); } finally { await reload(); } } });
     if (b.dataset.lahn) return askLahn(x);
     if (x.done) return save(x, false);
     return counted(x) ? askLahn(x) : save(x, true);
@@ -205,8 +225,8 @@ export async function render(el, { query = {} }) {
   $('#cf-limit-edit')?.addEventListener('click', () => formModal({ title: 'حد اللحون في الدورة', fields: `<div class="field"><label>بعد كم لحن تنتقل الطالبة للمستوى الأول؟</label><input type="number" name="n" min="1" max="999" required value="${limit}"></div><div class="muted">يطلع لك التنبيه لما يبقى لها لحن واحد، ولما توصل الحد.</div>`,
     onSubmit: async d => { await run(sb.from('app_settings').upsert({ key: 'copy_lahn_limit', value: +d.n, description: 'عدد اللحون في الدورة الذي تنتقل بعده الطالبة من المستوى الثاني إلى الأول' })); invalidate('settings'); limit = +d.n; toast('تم حفظ الحد'); draw(); } }));
   $('#cf-print').addEventListener('click', () => window.print());
-  $('#cf-exp').addEventListener('click', () => exportXlsx([['الرقم', 'الطالبة', 'المستوى', 'المعلمة', 'الفترة', 'الدورة', 'الأسبوع', 'اللقاء', 'تقييم المعلمة', 'ملاحظة المعلمة', 'أنجزت النسخ', 'عدد اللحون', 'مجموعها في الدورة'],
-    ...shown().flatMap(s => s.items.map(x => [x.e.student_no, s.name, x.e.current_level_name || '', x.teacher, x.period, x.course.name, x.week, MEET[x.meeting - 1], x.opts.map(o => optOf.get(o)?.label).filter(Boolean).join('، '), x.note, x.done ? 'نعم' : 'لا', x.lahn || '', total(x.sid, x.course.id) || '']))], 'متابعة النسخ', 'النسخ'));
+  $('#cf-exp').addEventListener('click', () => exportXlsx([['الرقم', 'الطالبة', 'المستوى', 'المعلمة', 'الفترة', 'الدورة', 'الأسبوع', 'اللقاء', 'تقييم المعلمة', 'ملاحظة المعلمة', 'النسخ', 'أنجزت النسخ', 'عدد اللحون', 'مجموعها في الدورة'],
+    ...shown().flatMap(s => s.items.map(x => [x.e.student_no, s.name, x.e.current_level_name || '', x.teacher, x.period, x.course.name, x.week, MEET[x.meeting - 1], x.opts.map(o => optOf.get(o)?.label).filter(Boolean).join('، '), x.note, x.up?.text || (x.up?.sure ? x.up.words.join('، ') : ''), x.done ? 'نعم' : 'لا', x.lahn || '', total(x.sid, x.course.id) || '']))], 'متابعة النسخ', 'النسخ'));
   // علامة ضغطتها معلمة والصفحة مفتوحة: تظهر عند الرجوع إليها
   const back = () => { if (!$('#cf-body')) return document.removeEventListener('visibilitychange', back); if (!document.hidden && !busy.size) reload().catch(() => {}); };
   document.addEventListener('visibilitychange', back);

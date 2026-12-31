@@ -1,4 +1,5 @@
 // الصفحات المجمّعة (تحديث 031): طالبات عدة معلمات أو فترات في مكان واحد — للإدارة فقط، للاطلاع والتصنيف
+import { noteOf } from '../copytext.js';
 import { sb, run, rpc, fetchAll, getCourses, getFieldOptions, getSettings, getCourseSetups, settingsWith, optionsForCourse, getLevels, levelsForCourse, currentCourseOf, isAdmin, invalidate } from '../db.js';
 import { setPageCourse } from '../theme.js';
 import { esc, options, emptyState, formModal, toast, toastError, confirmDialog, arCompare, debounce } from '../ui.js';
@@ -139,7 +140,7 @@ export async function render(el, { id, query = {} }) {
 
   const marking = () => !!(state.o1.length || state.o2 || state.copy);
   const evaluated = (v, m) => !!v && !!(v[m + '_opt1_id'] || v[m + '_opt2_id'] || v[m + '_copy']);
-  const has = (v, m) => evaluated(v, m) || !!(v?.[m + '_note'] || '').trim() || !!v?.[m + '_amount'];
+  const has = (v, m) => evaluated(v, m) || !!noteOf(v, m) || !!v?.[m + '_amount'];
   const absence = (r, w, m) => absOf.get(`${r.student_id}|${w}|${m}`);
   // «—» للقاءات التي أتى وقتها فقط: حتى آخر لقاء سُجّل فيه شيء، ولا يتجاوز الأسبوع الحالي
   const slot = (w, m) => w * 2 + (m === 'm2' ? 1 : 0);
@@ -177,7 +178,7 @@ export async function render(el, { id, query = {} }) {
   }
   const chips = (v, m) => [v[m + '_opt1_id'] && optionChip(optOf.get(v[m + '_opt1_id'])), v[m + '_opt2_id'] && optionChip(optOf.get(v[m + '_opt2_id'])), amountChip(v[m + '_amount']), v[m + '_copy'] && COPY].filter(Boolean).join(' ');
   const absChip = a => a ? `<span class="badge err" title="سجّلتها المشرفة">${esc(a.emoji)} ${esc(a.label || 'غياب')} <small>(المشرفة)</small></span>` : '';
-  const line = ({ w, m, l, v, abs, kind }) => `<div class="cb-line" data-slot="${w}-${m}" data-kind="${kind}"><span class="cb-when">الأسبوع ${w} · ${l}</span> ${kind === 'none' ? '<span class="badge grey">— ما تقيّمت</span>' : chips(v, m)} ${absChip(abs)}${v[m + '_note'] ? ` <small>${esc(v[m + '_note'])}</small>` : ''}</div>`;
+  const line = ({ w, m, l, v, abs, kind }) => `<div class="cb-line" data-slot="${w}-${m}" data-kind="${kind}"><span class="cb-when">الأسبوع ${w} · ${l}</span> ${kind === 'none' ? '<span class="badge grey">— ما تقيّمت</span>' : chips(v, m)} ${absChip(abs)}${noteOf(v, m) ? ` <small>${esc(noteOf(v, m))}</small>` : ''}</div>`;
   /** عدد المرات للتصنيف الأساسي فقط، والغياب و«ما تقيّمت» يُكتبان تحته منفصلين */
   const counts = list => {
     const n = k => list.filter(x => x.kind === k).length, normal = state.o1.some(x => x !== ABS && x !== NONE && !absIds.has(x));
@@ -207,7 +208,7 @@ export async function render(el, { id, query = {} }) {
       ? `<table class="tp-table"><thead><tr><th class="num" rowspan="2">#</th><th rowspan="2">الطالبة</th><th rowspan="2">المعلمة</th><th rowspan="2">المستوى</th>${MEET.map(([, l]) => `<th colspan="3" style="text-align:center;${bs}">${l}</th>`).join('')}</tr>
           <tr>${MEET.map(() => `<th style="${bs}">${esc(f1)}</th><th>${esc(f2)}</th><th>ملاحظات</th>`).join('')}</tr></thead>
           <tbody>${list.length ? list.map((x, i) => { const v = evals.get(`${x.r.id}|${wk}`) || {}; return `<tr data-ps="${x.r.id}">${who(x, i)}${MEET.map(([m]) => { const c = marking() && kindOf(x.r, wk, m) ? 'class="cb-hit"' : '';
-            return `<td ${c} style="${bs}">${optionChip(optOf.get(v[m + '_opt1_id']))}${v[m + '_amount'] ? `<br>${amountChip(v[m + '_amount'])}` : ''}${v[m + '_copy'] ? `<br>${COPY}` : ''}${absence(x.r, wk, m) ? `<br>${absChip(absence(x.r, wk, m))}` : ''}</td><td ${c}>${optionChip(optOf.get(v[m + '_opt2_id']))}</td><td ${c}>${esc(v[m + '_note'])}</td>`; }).join('')}</tr>`; }).join('') : empty(10)}</tbody></table>`
+            return `<td ${c} style="${bs}">${optionChip(optOf.get(v[m + '_opt1_id']))}${v[m + '_amount'] ? `<br>${amountChip(v[m + '_amount'])}` : ''}${v[m + '_copy'] ? `<br>${COPY}` : ''}${absence(x.r, wk, m) ? `<br>${absChip(absence(x.r, wk, m))}` : ''}</td><td ${c}>${optionChip(optOf.get(v[m + '_opt2_id']))}</td><td ${c} style="white-space:pre-line">${esc(noteOf(v, m))}</td>`; }).join('')}</tr>`; }).join('') : empty(10)}</tbody></table>`
       : `<table class="tp-table"><thead><tr><th class="num">#</th><th>الطالبة</th><th>المعلمة</th><th>المستوى</th><th>${marking() ? 'متى كانت؟' : 'التقييمات'}</th>${marking() ? '<th class="num">عدد المرات</th>' : ''}</tr></thead>
           <tbody>${list.length ? list.map((x, i) => `<tr data-ps="${x.r.id}">${who(x, i)}<td>${x.list.map(line).join('') || '<span class="muted">لم تُقيَّم بعد</span>'}</td>${marking() ? `<td class="num">${counts(x.list)}</td>` : ''}</tr>`).join('') : empty(marking() ? 6 : 5)}</tbody></table>`;
     el.querySelector('#cb-gone').innerHTML = withdrawnHtml('combined:' + id, gone.map(r => ({ name: `<a href="#/student/${r.student_id}">${esc(r.e.full_name || '—')}</a>`, since: r.e.withdrawn_on,
@@ -259,7 +260,7 @@ export async function render(el, { id, query = {} }) {
     const lab = oid => optOf.get(oid)?.label || '';
     const base = r => [r.e.student_no, r.e.full_name, r.e.current_level_name || '', r.p.teachers?.full_name || '', periodName(r.p)];
     exportXlsx([['الرقم', 'الطالبة', 'المستوى', 'المعلمة', 'الفترة', 'الأسبوع', 'اللقاء', f1, f2, 'مقدار المقرر', 'نسخ', 'غياب عند المشرفة', 'ملاحظات'],
-      ...visible().flatMap(({ r, list }) => list.length ? list.map(({ w, m, l, v, abs, kind }) => [...base(r), w, l, kind === 'none' ? '— ما تقيّمت' : lab(v[m + '_opt1_id']), lab(v[m + '_opt2_id']), v[m + '_amount'] || '', v[m + '_copy'] ? 'نعم' : '', abs ? `${abs.emoji} ${abs.label || 'غياب'}` : '', v[m + '_note'] || '']) : [[...base(r), '', '', '', '', '', '', '', '']])],
+      ...visible().flatMap(({ r, list }) => list.length ? list.map(({ w, m, l, v, abs, kind }) => [...base(r), w, l, kind === 'none' ? '— ما تقيّمت' : lab(v[m + '_opt1_id']), lab(v[m + '_opt2_id']), v[m + '_amount'] || '', v[m + '_copy'] ? 'نعم' : '', abs ? `${abs.emoji} ${abs.label || 'غياب'}` : '', noteOf(v, m)]) : [[...base(r), '', '', '', '', '', '', '', '']])],
       `${cp.name} - ${course?.name || ''}`, cp.name);
   });
 }

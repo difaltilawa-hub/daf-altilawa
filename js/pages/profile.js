@@ -1,6 +1,7 @@
 // الملف الشخصي للطالبة — نفس الصفحة للإدارة وللطالبة (تحديث 028)
 // تبويب «الملف الشخصي»: ما تراه الطالبة نفسه (+ أزرار التعديل للإدارة)
 // تبويب «🔒 خاص بالإدارة»: الملاحظات، ملاحظات المعلمة، العلامات المخصصة، «منقطعة» — لا يظهر للطالبة أبدًا
+import { noteOf } from '../copytext.js';
 import { themeAttr } from '../theme.js';
 import { sb, run, getLevels, getTags, getNoteTypes, getCourses, getFieldOptions, getSettingsFor, tagsForCourse, canEdit, canOpen, isAdmin } from '../db.js';
 import { optionChip } from './teacher.js';
@@ -116,15 +117,12 @@ async function staffCourseData(id, cid) {
 }
 
 // ------------------------------------------------ الطالبة (بعد الدخول برقمها وكلمة السر)
-export async function renderStudentProfile(el, token) {
-  el.innerHTML = '<div class="loader"></div>';
+/** بيانات الطالبة لصفحاتها («مسيرتي» و«متابعة إنجازي») وطريقة تحميل دورة وفتح شهادة */
+async function studentParts(token) {
   const [r, x] = await Promise.all([sb.rpc('student_profile', { p_token: token }), sb.rpc('student_excellence', { p_token: token })]); // x: بدون ملف 089 تبقى الصفحة كما كانت
-  if (r.error) { el.innerHTML = `<div class="alert err">${esc(r.error.message)}</div>`; return; }
+  if (r.error) throw r.error;
   const d = r.data;
-  const P = { st: d.student, levels: d.levels, enr: d.enrollments, juzP: d.juz_progress, juzT: d.juz_tests, certs: d.certificates, att: d.attendance, files: d.cert_files, stars: x.data || [] };
-  el.innerHTML = excellenceCards(P) + profileHtml(P, { staff: false });
-  bindExcellenceCards(el, token);
-  bindProfile(el, P, {
+  return { P: { st: d.student, levels: d.levels, enr: d.enrollments, juzP: d.juz_progress, juzT: d.juz_tests, certs: d.certificates, att: d.attendance, files: d.cert_files, stars: x.data || [] }, ctx: {
     staff: false,
     openCert: async certId => {
       const x = await sb.rpc('student_cert_file', { p_token: token, p_cert: certId });
@@ -137,7 +135,21 @@ export async function renderStudentProfile(el, token) {
       const x = await sb.rpc('student_course', { p_token: token, p_course: cid }); if (x.error) throw x.error;
       return { ...x.data, f1: x.data.field_names?.f1, f2: x.data.field_names?.f2 };
     },
-  });
+  } };
+}
+/** كل ما يخص دورة واحدة، لصفحة «متابعة إنجازي» (تحديث 098) */
+export async function renderStudentCourse(el, token, cid) {
+  const { P, ctx } = await studentParts(token), e = P.enr.find(x => x.course_id === cid); if (!e) return;
+  el.innerHTML = courseHtml(P, e, await ctx.loadCourse(cid), false);
+  el.querySelector('[data-drop=tilawa]')?.setAttribute('open', '');
+  bindProfile(el, P, ctx);
+}
+export async function renderStudentProfile(el, token) {
+  el.innerHTML = '<div class="loader"></div>';
+  let x; try { x = await studentParts(token); } catch (e) { el.innerHTML = `<div class="alert err">${esc(e.message)}</div>`; return; }
+  el.innerHTML = excellenceCards(x.P) + profileHtml(x.P, { staff: false });
+  bindExcellenceCards(el, token);
+  bindProfile(el, x.P, x.ctx);
 }
 
 /** معاينة الإدارة: دورة واحدة كما تراها الطالبة (بيانات student_view_preview) */
@@ -299,7 +311,7 @@ async function privateTab(body, P, { state }) {
     run(sb.from('enrollment_tags').select('*').eq('student_id', id)),
     run(sb.from('tag_history').select('*').eq('student_id', id).order('changed_at', { ascending: false }).limit(200)),
     run(sb.from('enrollment_notes').select('*').eq('student_id', id).order('note_date').order('created_at')),
-    run(sb.from('teacher_week_evals').select('course_id, week_no, m1_note, m2_note').eq('student_id', id).order('week_no')).catch(() => []),
+    run(sb.from('teacher_week_evals').select('*').eq('student_id', id).order('week_no')).catch(() => []),
     run(sb.from('evaluations').select('course_id, notes, curriculum').eq('student_id', id)),
     run(sb.from('juz_progress').select('course_id, juz_no, notes').eq('student_id', id).not('notes', 'is', null)),
     run(sb.from('juz_tests').select('course_id, juz_no, notes').eq('student_id', id).not('notes', 'is', null)),
@@ -327,7 +339,7 @@ async function privateTab(body, P, { state }) {
     notesBy.set(cid, nt.filter(n => n.course_id === cid));
     const draw = () => {
       const hist = th.filter(h => h.course_id === cid).slice(0, 30);
-      const tnotes = twe.filter(w => w.course_id === cid && (w.m1_note || w.m2_note));
+      const tnotes = twe.filter(w => w.course_id === cid && (noteOf(w, 'm1') || noteOf(w, 'm2')));
       const evx = ev.find(x => x.course_id === cid);
       const jn = [...jp, ...jt, ...jc].filter(x => x.course_id === cid);
       box.innerHTML = `
@@ -339,7 +351,7 @@ async function privateTab(body, P, { state }) {
         <div data-notes-wrap>${notesBlock(notesBy.get(cid), { studentId: id, courseId: cid, noteTypes })}</div>
         <div class="section-title">👩‍🏫 ملاحظات المعلمة</div>
         ${tnotes.length ? `<div class="table-wrap"><table><thead><tr><th>الأسبوع</th><th>اللقاء الأول</th><th>اللقاء الثاني</th></tr></thead><tbody>
-          ${tnotes.map(w => `<tr><td class="num">${w.week_no}</td><td>${esc(w.m1_note || '—')}</td><td>${esc(w.m2_note || '—')}</td></tr>`).join('')}</tbody></table></div>` : '<div class="muted">لا توجد ملاحظات.</div>'}
+          ${tnotes.map(w => `<tr><td class="num">${w.week_no}</td><td style="white-space:pre-line">${esc(noteOf(w, 'm1') || '—')}</td><td style="white-space:pre-line">${esc(noteOf(w, 'm2') || '—')}</td></tr>`).join('')}</tbody></table></div>` : '<div class="muted">لا توجد ملاحظات.</div>'}
         ${evx?.notes || evx?.curriculum ? `<div class="section-title">${icon('star')} ملاحظات التقييم</div><dl class="kv">${evx.curriculum ? `<dt>المقرر (قديم)</dt><dd>${esc(evx.curriculum)}</dd>` : ''}${evx.notes ? `<dt>الملاحظات</dt><dd>${esc(evx.notes)}</dd>` : ''}</dl>` : ''}
         ${jn.length ? `<div class="section-title">${icon('book')} ملاحظات الأجزاء</div><ul>${jn.map(x => `<li>${esc(juzLabel(x.juz_no))}: ${esc(x.notes)}</li>`).join('')}</ul>` : ''}`;
     };

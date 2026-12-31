@@ -1,4 +1,5 @@
 // صفحة مجموعة المشرفة: المتابعة اليومية بالرموز + التقارير (الأسبوعي، الغيابات، نهاية الدورة، اليومي، الناقص) + الإعداد
+import { noteOf } from '../copytext.js';
 import { amountChip } from '../amounts.js';
 import { sb, run, rpc, fetchAll, canEdit, isAdmin, isSupervisor, groupAccess, getFieldOptions, getSettingsFor, getLevels, invalidate } from '../db.js';
 import { setPageCourse } from '../theme.js';
@@ -225,7 +226,7 @@ export async function render(el, { id, query }) {
     const pendNote = k => { const p = pendMap.get(`${sid}|${w}|${d}|${k}`); return p && !markMap.has(`${sid}|${w}|${d}|${k}`) ? `<span class="badge warn">⏳ لم تُعبّأ — رمزها في التقرير ${esc(p.t)}</span>` : ''; };
     const m = d <= 2 ? 'm' + d : null;
     const tInfo = ps.map(r0 => { const r = tevs.get(`${r0.id}|${w}`) || {}; const o1 = m ? r[m + '_opt1_id'] : null, unl = o1 && !syms.some(y => y.kind === 'tilawa' && y.linked_option_id === o1);
-      const bits = m ? [o1 ? chip(o1) + (unl ? ' <span class="badge warn" title="اربطي رمز التلاوة بهذا الخيار من «الإعدادات ← رموز المشرفات»">⚠️ غير مربوط برمز</span>' : '') : '', r[m + '_opt2_id'] ? chip(r[m + '_opt2_id']) : '', r[m + '_note'] ? `<span class="muted">«${esc(r[m + '_note'])}»</span>` : '', r[m + '_copy'] ? '<span class="badge warn" title="سجّلت المعلمة أن على الطالبة نسخًا">✍️ نسخ</span>' : ''].filter(Boolean) : [];
+      const bits = m ? [o1 ? chip(o1) + (unl ? ' <span class="badge warn" title="اربطي رمز التلاوة بهذا الخيار من «الإعدادات ← رموز المشرفات»">⚠️ غير مربوط برمز</span>' : '') : '', r[m + '_opt2_id'] ? chip(r[m + '_opt2_id']) : '', noteOf(r, m) ? `<span class="muted">«${esc(noteOf(r, m))}»</span>` : '', r[m + '_copy'] ? '<span class="badge warn" title="سجّلت المعلمة أن على الطالبة نسخًا">✍️ نسخ</span>' : ''].filter(Boolean) : [];
       return `<span class="sg-tinfo">👩‍🏫 ${esc(periodLabel(r0))}${bits.length ? ' — ' + bits.join(' ') : ''}</span>`; }).join('');
     return `<div class="sg-row" data-sid="${sid}">${head}
       <div class="sg-row-top"><span class="sg-flags">${s.seat_flag ? ' 🪑' : ''}${outAt.has(s.student_id) ? ` <span class="badge err">انسحبت ${pointText(outAt.get(s.student_id))}</span>` : ''}${isVase(w, d, sid) ? ' <span class="badge warn sg-vase" title="غيابات البطاقة السابقة: ${cardAbsBefore(w, d, sid)} (الحد في هذه الدورة ${vaseN}). إذا لم تنجز بطاقة هذا اللقاء لا تدخل في التقرير اليومي">🏺 مزهرية</span>' : ''}${prevReachedHtml(prevR.get(s.student_id))}${dup ? ` <span class="badge warn" title="${esc(ps.map(periodLabel).join(' + '))}">⚠ في أكثر من فترة</span>` : ''}${s.student_id ? '' : ' <span class="badge grey">غير مربوطة بسجل الدورة</span>'}${(bl => bl ? ` <span class="badge err" title="تُفتح بعد الضغط على «تعويض» في ذلك اللقاء">🚫 موقوفة عن التصحيح — بطاقة الأسبوع ${bl.week_no} اللقاء ${bl.day_no}</span>` : '')(blockOf(sid))}</span>
@@ -532,7 +533,7 @@ export async function render(el, { id, query }) {
       <div class="section-title">${icon('user')} عند المعلمة (اطلاع فقط)</div>
       ${ps.length ? `<div class="table-wrap"><table><thead><tr><th rowspan="2">المعلمة / الفترة</th><th colspan="3">اللقاء الأول</th><th colspan="3">اللقاء الثاني</th></tr>
         <tr>${[1, 2].map(() => `<th>${esc(f1)}</th><th>${esc(f2)}</th><th>ملاحظات</th>`).join('')}</tr></thead><tbody>
-        ${ps.map(x => `<tr><td>${esc(x.teacher_periods?.teachers?.full_name)} / ${esc(x.teacher_periods?.name)}</td>${['m1', 'm2'].map(k => `<td>${chip(x[k + '_opt1_id'])}</td><td>${chip(x[k + '_opt2_id'])}</td><td>${esc(x[k + '_note'] || '—')}</td>`).join('')}</tr>`).join('')}
+        ${ps.map(x => `<tr><td>${esc(x.teacher_periods?.teachers?.full_name)} / ${esc(x.teacher_periods?.name)}</td>${['m1', 'm2'].map(k => `<td>${chip(x[k + '_opt1_id'])}</td><td>${chip(x[k + '_opt2_id'])}</td><td>${esc(noteOf(x, k) || '—')}</td>`).join('')}</tr>`).join('')}
         </tbody></table></div>` : '<div class="muted">لم تُوزَّع على معلمة في هذه الدورة.</div>'}`, foot: '<button class="btn ghost" data-close>إغلاق</button>' });
     m.el.querySelector('#st-save')?.addEventListener('click', async () => {
       const f = m.el.querySelector('#st-f'); if (!f.reportValidity()) return;

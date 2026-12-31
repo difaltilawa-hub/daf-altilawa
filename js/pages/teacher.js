@@ -1,3 +1,4 @@
+import { noteOf, noteBox, hasCopyText } from '../copytext.js';
 import { juzChips, juzShort, juzDoneModal } from '../juzpick.js';
 import { save, typing, pendingOps, saveInfo, ensureSaved, problemText, changesText } from '../savequeue.js';
 import { prevReachedMap, prevReachedHtml, absentOptions, metInWeek } from '../reached.js';
@@ -86,6 +87,7 @@ export async function render(el, { id, query }) {
   // علامة النسخ: لطالبات المستويات المحددة في الإعدادات (الافتراضي: المستوى الثاني) — تحديث 030
   const copyLv = copyLevelIds(settings, levels);
   const amounts = amountsOf(settings), openOther = new Set(); // مقدار المقرر، وما اختير فيه «غير ذلك» ولم يُكتب بعد (تحديث 088)
+  const askCopyText = hasCopyText(), autoCopy = new Set(); let copyText = true; // سطر 📝 داخل خانة الملاحظات (تحديث 098)
   const ro = !canEdit('teachers');
   const canEval = canEdit('teacher_evals') || own; // المعلمة تقيّم طالباتها فقط، ولا تدير الفترات
   const canLevel = canEdit('courses') || own, canJuz = canEdit('juz') || own, canExam = own || canEdit('juz') || canEdit('teacher_evals'), linked = isStaff() || own; // linked: يفتح اسم الطالبة ملفها
@@ -137,7 +139,7 @@ export async function render(el, { id, query }) {
     if (state.period && !periods.some(p => p.id === state.period)) state.period = '';
     if (!state.period && periods.length) state.period = periods[0].id;
   }
-  await load();
+  await load(); copyText = await askCopyText;
   const enrOf = sid => enr.find(e => e.student_id === sid) || {};
   // المنسحبة تخرج من الجدول والأعداد والتصدير، وتظهر في سطر «المنسحبات» آخر الصفحة (تحديث 040)
   const isOut = r => isWithdrawn(enrOf(r.student_id));
@@ -192,7 +194,7 @@ export async function render(el, { id, query }) {
     const shown = new Set();
     return withdrawnHtml(`teacher:${id}:${course.id}`, list.map(({ r, e }) => {
       const lines = Array.from({ length: WEEKS }, (_, i) => i + 1).flatMap(w => { const v = evals.get(`${r.id}|${w}`) || {};
-        return M.map(([m, l]) => { const bits = [opt(v[m + '_opt1_id']), opt(v[m + '_opt2_id']), amountChip(v[m + '_amount']), v[m + '_copy'] ? '<span class="badge warn">✍️ عليها نسخ</span>' : '', v[m + '_note'] ? `<small>${esc(v[m + '_note'])}</small>` : ''].filter(Boolean);
+        return M.map(([m, l]) => { const bits = [opt(v[m + '_opt1_id']), opt(v[m + '_opt2_id']), amountChip(v[m + '_amount']), v[m + '_copy'] ? '<span class="badge warn">✍️ عليها نسخ</span>' : '', noteOf(v, m) ? `<small>${esc(noteOf(v, m))}</small>` : ''].filter(Boolean);
           return bits.length ? `<div class="cb-line"><span class="cb-when">الأسبوع ${w} · ${l}</span> ${bits.join(' ')}</div>` : ''; }); });
       if (canEval && !shown.has(r.student_id)) { shown.add(r.student_id); lines.push(`${lines.some(Boolean) ? '' : '<div class="muted">ما لها تقييم مسجّل</div>'}${goneField(r.student_id, metWithMe(r.student_id))}`); }
       else if (reached.has(r.student_id)) lines.push(`<div class="cb-line">🏁 ${esc(reached.get(r.student_id))}</div>`);
@@ -202,7 +204,7 @@ export async function render(el, { id, query }) {
 
   /** الأسابيع التي سُجّل فيها شيء للفترة المعروضة */
   const filledWeeks = () => { const ids = new Set(rows.filter(r => !isOut(r) && (state.period === 'all' || r.period_id === state.period)).map(r => r.id));
-    return new Set([...evals.values()].filter(v => ids.has(v.period_student_id) && v.week_no <= WEEKS && M.some(([m]) => v[m + '_opt1_id'] || v[m + '_opt2_id'] || v[m + '_note'] || v[m + '_copy'] || v[m + '_amount'])).map(v => v.week_no)); };
+    return new Set([...evals.values()].filter(v => ids.has(v.period_student_id) && v.week_no <= WEEKS && M.some(([m]) => v[m + '_opt1_id'] || v[m + '_opt2_id'] || noteOf(v, m) || v[m + '_copy'] || v[m + '_amount'])).map(v => v.week_no)); };
 
   /** حالة الحفظ بجانب زر «حفظ الفترة»، وتمييز الخانات التي لم تُقبل */
   function drawSave() {
@@ -253,7 +255,7 @@ export async function render(el, { id, query }) {
           <td>${!canLevel ? esc(e.current_level_name || '—') : `<select class="inline-input" data-level>${options(levelsForCourse(levels, course, [e.current_level_id]), e.current_level_id, { empty: e.current_level_id ? null : '—' })}</select>`}</td>
           ${M.map(([m], mi) => { const lk = !canEval || lockedMeeting(r, mi + 1), v = ev(r); return `<td style="border-inline-start:2px solid var(--rose-100)" ${lockedMeeting(r, mi + 1) ? 'class="tp-locked" title="مقفل حتى تعوّض البطاقة"' : ''}>${colorSelect(opts1, v[m + '_opt1_id'], `data-f="${m}_opt1_id"`, lk)}${copyLv.has(e.current_level_id) || v[m + '_copy'] ? copyBtn(m, !!v[m + '_copy'], lk) : ''}${amountField(m, v[m + '_amount'], amounts, { disabled: lk, open: openOther.has(`${r.id}|${state.week}|${m}`) })}</td>
             <td ${lockedMeeting(r, mi + 1) ? 'class="tp-locked"' : ''}>${colorSelect(opts2, v[m + '_opt2_id'], `data-f="${m}_opt2_id"`, lk)}</td>
-            <td ${lockedMeeting(r, mi + 1) ? 'class="tp-locked"' : ''}><textarea class="inline-input" data-f="${m}_note" rows="1" style="min-height:34px" maxlength="2000" ${lk ? 'disabled' : ''}>${esc(v[m + '_note'])}</textarea></td>`; }).join('')}
+            <td ${lockedMeeting(r, mi + 1) ? 'class="tp-locked"' : ''}>${copyText ? noteBox(m, v, lk) : `<textarea class="inline-input" data-f="${m}_note" rows="1" style="min-height:34px" maxlength="2000" ${lk ? 'disabled' : ''}>${esc(v[m + '_note'])}</textarea>`}</td>`; }).join('')}
           ${lastWeek() ? `<td class="jx-col">${examCell(r)}</td>` : ''}${ro ? '' : `<td><button class="btn sm danger icon" data-remove title="إزالة من الفترة">${icon('x')}</button></td>`}</tr>`; }).join('')
           : `<tr><td colspan="13">${emptyState(rows.some(r => !isOut(r) && (all || r.period_id === state.period)) ? 'لا توجد نتائج مطابقة' : 'لم تُضف طالبات لهذه الفترة بعد', 'users')}</td></tr>`}</tbody>
       </table></div>${canEval && list.length ? `<div class="tp-save no-print"><span id="tp-save-text" role="status"></span><button type="button" class="btn" id="tp-save-btn">${icon('check')} حفظ الفترة</button></div>` : ''}${withdrawnBox()}`;
@@ -357,7 +359,7 @@ export async function render(el, { id, query }) {
 
   // حفظ فوري للخانات: كل خانة تغيير مستقل، وتظهر قيمتها فورًا وتبقى حتى يؤكدها الخادم (تحديث 042)
   const table = el.querySelector('#table');
-  const CELL = { opt1_id: f1, opt2_id: f2, note: 'ملاحظات', copy: 'نسخ', amount: 'مقدار المقرر' };
+  const CELL = { opt1_id: f1, opt2_id: f2, note: 'ملاحظات', copy_text: '📝 النسخ', copy: 'نسخ', amount: 'مقدار المقرر' };
   function saveCell(r, f, val) {
     const wk = state.week, [m, ...kind] = f.split('_'), row = { period_student_id: r.id, week_no: wk, [f]: val };
     setEval(row); edits.push({ row, at: Date.now() });
@@ -369,6 +371,9 @@ export async function render(el, { id, query }) {
     if ((ev(r)[f] || null) === val) return;
     if (inp.tagName === 'SELECT') { const o = allOpts.find(x => x.id === val); inp.style.cssText = o ? `background:${o.color}22;border-color:${o.color};color:${o.color};font-weight:600` : ''; }
     saveCell(r, f, val);
+    // كتابة النسخ لطالبة لها زر «نسخ» تضغط الزر وحدها، ومسح ما كُتب الآن يلغيه
+    if (f.endsWith('_copy_text')) { const m = f.slice(0, 2), k = `${r.id}|${state.week}|${m}`, btn = inp.closest('tr').querySelector(`[data-copy="${m}"]`), on = !!ev(r)[m + '_copy'];
+      if (btn && val && !on) { autoCopy.add(k); saveCopy(btn); } else if (btn && !val && on && autoCopy.has(k)) { autoCopy.delete(k); saveCopy(btn); } }
   }
   function saveAmount(inp) {
     const box = inp.closest('[data-amt]'), m = box.dataset.amt, r = rows.find(x => x.id === box.closest('tr[data-row]').dataset.row), text = box.querySelector('[data-amt-text]'), k = `${r.id}|${state.week}|${m}`, other = readAmount(box).other;
@@ -650,7 +655,7 @@ export async function render(el, { id, query }) {
     exportXlsx([['الرقم', 'الطالبة', 'الفترة', 'المستوى', 'الأسبوع', ...M.flatMap(([, l]) => [`${l} - ${f1}`, `${l} - ${f2}`, `${l} - مقدار المقرر`, `${l} - ملاحظات`])],
       ...list.flatMap(r => Array.from({ length: WEEKS }, (_, i) => { const v = evals.get(`${r.id}|${i + 1}`) || {};
         return [enrOf(r.student_id).student_no, enrOf(r.student_id).full_name, periods.find(x => x.id === r.period_id)?.name, enrOf(r.student_id).current_level_name || '', i + 1,
-          ...M.flatMap(([mm]) => [optLabel(v[mm + '_opt1_id']), optLabel(v[mm + '_opt2_id']), v[mm + '_amount'] || '', v[mm + '_note'] || ''])]; }))],
+          ...M.flatMap(([mm]) => [optLabel(v[mm + '_opt1_id']), optLabel(v[mm + '_opt2_id']), v[mm + '_amount'] || '', noteOf(v, mm)])]; }))],
       `${teacher.full_name} - ${course.name}`, teacher.full_name);
   });
 
