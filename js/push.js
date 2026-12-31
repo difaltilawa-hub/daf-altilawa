@@ -115,12 +115,12 @@ export function bindPush(root) {
   b.onclick = () => openPush();
   rpc('my_push_info').then(i => { if (!b.isConnected) return; b.hidden = !i.key && !i.admin; return refresh({}, i, document.querySelector('#view')); }).catch(e => { if (!missing(e)) console.warn('push', e); else if (isAdmin()) b.hidden = false; });
 }
-/** صفحة الطالبة: الزر بجانب «كلمة السر»، والشريط فوق صفحتها */
+/** صفحة الطالبة: يجدد تسجيل جهازها، وزر الإشعارات في «حسابي» فقط (تحديث 099) */
 export function bindStudentPush(root, token) {
-  const who = { token }, box = root.querySelector('.page-head .actions');
+  const who = { token };
   rpc('student_push_info', { p_token: token }).then(i => {
-    if (!i.key || !box?.isConnected) return;
-    const b = document.createElement('button'); b.className = 'btn ghost'; b.id = 'st-push'; b.textContent = '🔔 الإشعارات'; b.onclick = () => openPush(who); box.prepend(b);
-    return refresh(who, i, root.querySelector('.st-tabs'));
+    if (!i.key) return;
+    const box = root.querySelector('#sa-push'); if (box) { box.hidden = false; box.querySelector('#st-push').onclick = () => openPush(who); }
+    return refresh(who, i, null);
   }).catch(e => { if (!missing(e)) console.warn('push', e); });
 }

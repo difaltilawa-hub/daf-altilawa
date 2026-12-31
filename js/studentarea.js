@@ -1,4 +1,4 @@
-// صفحة الطالبة (تحديث 098): الرئيسية، مسيرتي، متابعة إنجازي، الرسائل. القائمة تحت في الجوال وعلى الجنب في الكمبيوتر.
+// صفحة الطالبة (تحديث 098): الرئيسية، مسيرتي، متابعة إنجازي، الرسائل. ومن تحديث 099: قائمة جانبية في الجوال والكمبيوتر، والرئيسية هي رئيسية الموقع، و«حسابي».
 // «مسيرتي» هي ملف الطالبة نفسه (renderStudentProfile) بدون تغيير.
 import { sb } from './db.js';
 import { esc, fmtDate, modal, toast, toastError, loader, confirmDialog } from './ui.js';
@@ -8,7 +8,8 @@ import { meetText, wordsHtml, picsHtml, viewPic, readPics, MAX_PICS, noSql } fro
 
 const I = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const NAV = [['home', 'الرئيسية', '<path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/>'], ['profile', 'مسيرتي', '<path d="M5 20V5a1 1 0 0 1 1-1h11l-2.5 4L17 12H5"/>'],
-  ['track', 'متابعة إنجازي', '<path d="M8 6h12M8 12h12M8 18h12"/><path d="M3.5 6l.8.8L6 5M3.5 12l.8.8L6 11M3.5 18l.8.8L6 17"/>'], ['msgs', 'الرسائل', '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>']];
+  ['track', 'متابعة إنجازي', '<path d="M8 6h12M8 12h12M8 18h12"/><path d="M3.5 6l.8.8L6 5M3.5 12l.8.8L6 11M3.5 18l.8.8L6 17"/>'], ['msgs', 'الرسائل', '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>'],
+  ['account', 'حسابي', '<circle cx="12" cy="8" r="4"/><path d="M4.5 20.5a7.5 7.5 0 0 1 15 0"/>']];
 const BELL = I('<path d="M6 9.5a6 6 0 0 1 12 0c0 5.5 2 7 2 7H4s2-1.5 2-7"/><path d="M10 20a2.2 2.2 0 0 0 4 0"/>');
 export const TABS = NAV.map(n => n[0]);
 
@@ -23,17 +24,16 @@ if (!document.getElementById('sa-css')) document.head.insertAdjacentHTML('before
 .sa .stats.two{grid-template-columns:1fr 1fr}.sa-st{border:1px solid var(--grey-pink-light);background:#fff;border-radius:14px;padding:.75rem .9rem;margin-bottom:.6rem}.sa-st.due,.sa-st.redo{background:var(--warn-bg);border-color:var(--warn)}.sa-st .top{display:flex;justify-content:space-between;align-items:center;gap:.5rem;flex-wrap:wrap}.sa-st small{color:var(--muted)}.sa-st .why{white-space:pre-line;overflow-wrap:anywhere;margin:.4rem 0}.sa-st .btn{margin-top:.5rem}
 .sa-ok{background:var(--ok-bg);border-radius:12px;padding:.65rem .9rem}.sa-empty{text-align:center;padding:2.5rem 1rem}.sa-empty .brand-logo{width:84px;height:84px;border-radius:22px;margin:0 auto 1rem}.sa-empty .brand-logo svg{width:44px;height:44px}.sa-empty .emo-logo{font-size:2.8rem}
 .sa-al{display:flex;gap:.7rem;align-items:center;width:100%;text-align:start;font:inherit;color:var(--text);border:1px solid var(--grey-pink-light);background:#fff;border-radius:12px;padding:.6rem .8rem;margin-top:.5rem;cursor:pointer}.sa-al.new{background:var(--rose-50);border-color:var(--rose-400)}.sa-al small{display:block;color:var(--muted);white-space:pre-line}
-.sa-acct{margin-top:1.4rem}.sa-acct h2{font-size:1rem}.sa-track .pc-head{display:none}.sa-last{white-space:pre-line;overflow-wrap:anywhere;margin:.4rem 0 0}
+.sa-menu{display:none;border:0;background:none;color:var(--rose-700);padding:.5rem;cursor:pointer;border-radius:10px}.sa-menu svg{width:26px;height:26px;display:block}.sa-acct{max-width:520px}.sa-acct .btn{min-height:44px}.sa-track .pc-head{display:none}.sa-last{white-space:pre-line;overflow-wrap:anywhere;margin:.4rem 0 0}
 .sa textarea{width:100%}.sa-back{margin-bottom:.8rem}.sa-send{margin-top:.8rem}.sa-hint{text-align:center;margin-top:.4rem}
-@media(max-width:760px){.sa{display:block;padding-bottom:86px}.sa-nav{position:fixed;inset:auto 0 0 0;z-index:40;grid-template-columns:repeat(4,1fr);gap:0;border-radius:0;border-width:1px 0 0;padding:.35rem .2rem calc(.4rem + env(safe-area-inset-bottom))}
-.sa-nav a{flex-direction:column;gap:.1rem;padding:.35rem .1rem;font-size:.8rem;text-align:center;color:var(--muted)}.sa-nav a.active{background:none}.sa-nav .st-count,.sa-nav .sa-dot{position:absolute;top:2px;inset-inline-end:calc(50% - 24px);margin:0}
-body:has(.sa-nav) .toasts{bottom:92px}}
-@media print{.sa-nav,.sa-bell,.sa-acct{display:none}.sa{display:block}}
+@media(max-width:760px){.sa{display:block}.sa-nav{position:fixed;inset-block:0;inset-inline-start:0;z-index:90;width:min(78vw,270px);align-content:start;border-radius:0;border-width:0;padding:1.2rem .8rem;overflow:auto;transform:translateX(100%);visibility:hidden;transition:transform .25s,visibility .25s;box-shadow:var(--shadow-lg)}.sa-nav.open{transform:none;visibility:visible}
+.sa-nav a{min-height:48px}.sa-menu{display:block}}
+@media print{.sa-nav,.sa-bell,.sa-menu,.sa-acct{display:none}.sa{display:block}}
 </style>`);
 
 const topOf = root => root.closest('.public-wrap')?.querySelector('.public-top > div:last-child');
 /** روابط أعلى الصفحة ترجع كما كانت عند تسجيل الخروج */
-export function resetTop(root) { const t = topOf(root); if (t && t._links != null) { t.innerHTML = t._links; delete t._links; } }
+export function resetTop(root) { const t = topOf(root); if (t && t._links != null) { t.innerHTML = t._links; delete t._links; const h = t.parentElement.querySelector('a[href="#/"]'); if (h) h.onclick = null; t.parentElement.querySelector('#sa-menu')?.remove(); } }
 
 export const loadArea = async token => { const r = await sb.rpc('student_area', { p_token: token }); if (!r.error) return r.data; if (noSql(r.error)) return null; throw r.error; }; // null قبل ملف 098
 
@@ -64,10 +64,18 @@ export function renderArea(root, token, d, area, { tab, unread, go, messages, ac
   const alerts = alertsOf(area, unread), fresh = alerts.filter(a => a.must || !seen.has(a.k)), owes = alerts.some(a => a.must && a.go);
   const logo = root.closest('.public-wrap')?.querySelector('.public-top .brand-logo')?.innerHTML || icon('book');
   const top = topOf(root); if (top) { top._links ??= top.innerHTML; top.innerHTML = `<button type="button" class="sa-bell" id="sa-bell" aria-label="${fresh.length ? `التنبيهات: ${fresh.length}` : 'التنبيهات'}">${BELL}${fresh.length ? `<i>${fresh.length}</i>` : ''}</button>`; }
-  root.innerHTML = `<div class="sa"><nav class="sa-nav" aria-label="القائمة">${NAV.map(([k, t, p]) => `<a href="#" data-sttab="${k}" class="${k === tab ? 'active' : ''}" ${k === tab ? 'aria-current="page"' : ''}>${I(p)}<span>${t}</span>${k === 'msgs' && unread && tab !== 'msgs' ? `<span class="nav-count st-count">${unread}</span>` : k === 'track' && owes ? '<span class="sa-dot" title="عليك شيء هنا"></span>' : ''}</a>`).join('')}</nav>
+  root.innerHTML = `<div class="sa"><nav class="sa-nav" aria-label="القائمة">${NAV.map(([k, t, p]) => `<a href="#" data-sttab="${k}" class="${k === tab ? 'active' : ''}" ${k === tab ? 'aria-current="page"' : ''}>${I(p)}<span>${t}</span>${k === 'msgs' && unread && tab !== 'msgs' ? `<span class="nav-count st-count">${unread}</span>` : k === 'track' && owes ? '<span class="sa-dot" title="عليك شيء هنا"></span>' : ''}</a>`).join('')}</nav><div class="sidebar-backdrop" id="sa-shade" hidden></div>
     <div class="sa-main"><div class="st-tabs"></div><div id="st-body"></div></div></div>`;
   const body = root.querySelector('#st-body');
-  root.querySelectorAll('[data-sttab]').forEach(a => a.addEventListener('click', e => { e.preventDefault(); go(a.dataset.sttab); }));
+  const nav = root.querySelector('.sa-nav'), shade = root.querySelector('#sa-shade'), menu = on => { nav.classList.toggle('open', on); shade.hidden = !on; };
+  shade.onclick = () => menu(false); nav.addEventListener('keydown', e => { if (e.key === 'Escape') menu(false); });
+  root.querySelectorAll('[data-sttab]').forEach(a => a.addEventListener('click', e => { e.preventDefault(); menu(false); go(a.dataset.sttab); }));
+  if (top) {
+    if (!top.parentElement.querySelector('#sa-menu')) top.parentElement.insertAdjacentHTML('afterbegin', `<button type="button" class="sa-menu" id="sa-menu" aria-label="القائمة">${icon('menu')}</button>`);
+    top.parentElement.querySelector('#sa-menu').onclick = () => menu(true);
+    const brand = top.parentElement.querySelector('a[href="#/"]'); if (brand) brand.onclick = e => { e.preventDefault(); go('home'); }; // الشعار يفتح رئيسيتها
+  }
+  push();
   const open = g => { body.replaceChildren(); uploadForm(body, token, area, g, () => go('track')); scrollTo(0, 0); root.querySelectorAll('[data-sttab]').forEach(a => a.classList.toggle('active', a.dataset.sttab === 'track')); };
   if (top) top.querySelector('#sa-bell').onclick = () => {
     const m = modal({ title: '🔔 التنبيهات', body: alerts.length ? alerts.map((a, i) => `<button type="button" class="sa-al ${fresh.includes(a) ? 'new' : ''}" data-al="${i}"><span aria-hidden="true">${a.ic}</span><span><b>${a.t}</b>${a.s ? `<small>${esc(a.s)}</small>` : ''}</span></button>`).join('') : '<div class="empty">ما عندك تنبيهات</div>', foot: '<button class="btn ghost" data-close>إغلاق</button>' });
@@ -81,19 +89,17 @@ export function renderArea(root, token, d, area, { tab, unread, go, messages, ac
   if (tab === 'profile') return import('./pages/profile.js').then(m => m.renderStudentProfile(body, token)).catch(toastError);
   if (tab === 'track') return track(body, token, area, logo);
 
-  // ---- الرئيسية
-  const c = area?.course, need = (list, kind) => { const l = list.filter(x => ['due', 'redo'].includes(x.state)); if (!l.length) return '';
-    const redo = l.find(x => x.state === 'redo'), x = redo || l[0], one = l.length === 1;
-    return `<div class="sa-need" data-need="${kind}"><b>${redo ? (kind === 'card' ? '📷 تعويضك يحتاج إعادة' : '📷 صورة النسخ تحتاج إعادة') : kind === 'card' ? `🔁 عليك تعويض ${one ? 'بطاقة' : l.length === 2 ? 'بطاقتين' : `${l.length} بطاقات`}` : `✍️ عندك نسخ${one ? '' : ` في ${l.length === 2 ? 'لقائين' : `${l.length} لقاءات`}`}`}</b>
-      <p>${redo ? `${meetText(x.w, x.d)}\n${esc(x.staff_note || '')}` : l.map(y => meetText(y.w, y.d)).join('، ') + (kind === 'card' ? '\nارفعي البطاقة عشان ينفتح لك التصحيح.' : '\nارفعي صورته بعد ما تخلصين.')}</p>
-      ${one || redo ? `<button type="button" class="btn w" data-up="${kind}|${x.w}|${x.d}">${redo ? 'الرفع من جديد' : kind === 'card' ? 'إرفاق التعويض' : 'فتح النسخ'}</button>` : '<button type="button" class="btn w" data-tab="track">فتحها</button>'}</div>`; };
-  const at = area?.att, met = at ? at.present + at.absent : 0, last = d.messages[0];
-  body.innerHTML = `<div class="sa-hi"><div class="brand-logo">${logo}</div><h1>أهلًا ${esc(d.name)}</h1></div>
-    ${c ? need(area.cards, 'card') + need(area.copies, 'copy') + courseCard(c) : area ? '<div class="sa-ok" id="sa-wait" style="margin-bottom:.9rem">ننتظرك في دوراتنا القادمة</div>' : ''}
-    ${c && (met || at?.cards) ? `<div class="stats two">${met ? `<div class="stat ok"><div class="label">الحضور</div><div class="value">${at.present}</div><div class="hint">من ${met}</div></div>` : ''}${at.cards ? `<div class="stat"><div class="label">البطاقات</div><div class="value">${at.done}</div><div class="hint">من ${at.cards}</div></div>` : ''}</div>` : ''}
-    ${last ? `<div class="card" id="sa-msg"><div class="card-head"><h2>✉️ آخر رسالة</h2><button type="button" class="btn sm ghost" data-tab="msgs">كل الرسائل</button></div><b>${esc(last.title || '')}</b>${last.body ? `<p class="sa-last">${esc(last.body.length > 220 ? last.body.slice(0, 220) + '…' : last.body)}</p>` : last.title ? '' : '<p class="sa-last">فيها صورة أو ملف</p>'}</div>` : ''}
-    <div class="page-head sa-acct"><h2>حسابي</h2><div class="actions"><button class="btn ghost" id="st-pw">🔒 كلمة السر والجوال</button><button class="btn ghost" id="st-out">تسجيل الخروج</button></div></div>`;
-  account(body); push();
+  if (tab === 'account') return account(body);
+
+  // ---- الرئيسية: نفس رئيسية الموقع التي يراها الزوار وطاقم العمل (تحديث 099)
+  body.innerHTML = `<div class="one-font"><div class="sa-hi"><h1>أهلًا ${esc(d.name)}</h1></div><div id="sa-home">${loader()}</div></div>`;
+  return homeInto(body.querySelector('#sa-home'));
+}
+async function homeInto(box) {
+  try {
+    const [r, { homeHtml }] = await Promise.all([sb.rpc('home_data'), import('./home.js')]); if (r.error) throw r.error;
+    box.innerHTML = homeHtml(r.data || {}, { staff: false });
+  } catch (e) { console.warn('student home', e); box.innerHTML = '<div class="alert err">تعذّر فتح الصفحة. تأكدي من الإنترنت ثم أعيدي المحاولة.</div>'; }
 }
 
 // ------------------------------------------------ متابعة إنجازي

@@ -7,6 +7,7 @@ import { sb, run, getLevels, getTags, getNoteTypes, getCourses, getFieldOptions,
 import { optionChip } from './teacher.js';
 import { esc, today, fmtDate, fmtDateTime, pct, participationBadge, courseBadge, emptyState, badge, toast, toastError } from '../ui.js';
 import { icon } from '../icons.js';
+import { avatarHtml } from '../imagepick.js';
 import { studentReport, reportHtml } from '../studentreport.js';
 import { TEST_RESULTS, juzLabel, weekLabel } from '../constants.js';
 import { juzChips, openCertFile } from '../juzpick.js';
@@ -102,13 +103,13 @@ async function staffCourseData(id, cid) {
     run(sb.from('teacher_week_evals').select('*').eq('student_id', id).eq('course_id', cid).order('week_no')).catch(() => []),
     run(sb.from('course_reached').select('reached, updated_at, teachers(full_name)').eq('student_id', id).eq('course_id', cid)).catch(() => []),
     run(sb.from('level_changes').select('*').eq('student_id', id).eq('course_id', cid).order('changed_on').order('created_at')),
-    run(sb.from('sup_students').select('sup_groups!inner(name, course_id, kind)').eq('student_id', id).eq('sup_groups.course_id', cid)).catch(() => []),
+    run(sb.from('sup_students').select('sup_groups!inner(name, course_id, kind, icon)').eq('student_id', id).eq('sup_groups.course_id', cid)).catch(() => []),
     loadViews().catch(() => null),
     loadNotes({ student_id: id, course_id: cid, kind: 'student' }),
     run(sb.rpc('student_report_staff', { p_student: id, p_course: cid })).catch(e => { if (['PGRST202', '42883'].includes(e.raw?.code)) return {}; throw e; }), // {} قبل تنفيذ ملف 073
   ]);
   return {
-    hidden: hiddenNames(views?.get(cid)), groups: [...new Set(grp.filter(x => x.sup_groups.kind !== 'absence').map(x => x.sup_groups.name))],
+    hidden: hiddenNames(views?.get(cid)), groups: [...new Set(grp.filter(x => x.sup_groups.kind !== 'absence').map(x => x.sup_groups.name))], group_icons: Object.fromEntries(grp.filter(x => x.sup_groups.icon).map(x => [x.sup_groups.name, x.sup_groups.icon])),
     options: fopts, f1: sets.teacher_field1_name, f2: sets.teacher_field2_name,
     periods: ps.map(x => ({ id: x.id, period: x.teacher_periods?.name, time_text: x.teacher_periods?.time_text, teacher: x.teacher_periods?.teachers?.full_name, teacher_id: x.teacher_periods?.teacher_id, period_id: x.period_id })),
     week_evals: twe, reached: rch[0] ? { reached: rch[0].reached, updated_at: rch[0].updated_at, teacher: rch[0].teachers?.full_name } : null,
@@ -258,7 +259,7 @@ function courseHtml(P, e, C, staff) {
   const reps = reports.map(({ r, x }) => drop('📊', 'تقرير الإنجاز', (reports.length > 1 && r.name ? r.name : 'كل أسابيع الدورة') + (star ? ` · ${star.emoji} متميزة` : ''), reportHtml(x), 'report')).join('')
     || (C.reports && (staff || (V.report && !noEmpty)) ? drop('📊', 'تقرير الإنجاز', 'لم تُسجّل المشرفة رموزًا لها بعد', '', 'report') : '');
   // المجموعة أول ما يظهر، ثم المعلمة، ثم الحضور والإنجاز، ثم الأجزاء والشهادات (ترتيب طلبته)
-  const groupBox = groups ? `<div style="margin-top:1rem">${drop('🌸', 'المجموعة', groups, '', 'group')}</div>` : staff || (V.group && !noEmpty) ? `<div class="muted" style="margin-top:1rem">🌸 ${staff ? 'لم تُسجَّل في مجموعة في هذه الدورة.' : 'لم تُسجَّلي في مجموعة في هذه الدورة.'}</div>` : '';
+  const groupBox = groups ? `<div style="margin-top:1rem">${drop(C.groups.map(n => C.group_icons?.[n] ? avatarHtml(C.group_icons[n], n, 38) : '🌸').join(''), 'المجموعة', groups, '', 'group')}</div>` : staff || (V.group && !noEmpty) ? `<div class="muted" style="margin-top:1rem">🌸 ${staff ? 'لم تُسجَّل في مجموعة في هذه الدورة.' : 'لم تُسجَّلي في مجموعة في هذه الدورة.'}</div>` : '';
   const attBox = !line && !reps ? '' : `
     <div class="section-title">${icon('checklist')} الحضور والإنجاز</div>${line}${reps}`;
   // تظهر فقط لمن عندها جزء أو شهادة في الدورة (طلب 073)

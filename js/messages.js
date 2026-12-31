@@ -235,19 +235,36 @@ export async function renderStudentPage(root) {
     if (e.code !== 'P0001') { root.innerHTML = '<div class="alert err">تعذّر الاتصال. تأكدي من الإنترنت ثم أعيدي المحاولة.</div><button class="btn secondary" id="st-again">إعادة المحاولة</button>'; root.querySelector('#st-again').onclick = () => renderStudentPage(root); return; }
     localStorage.removeItem(TOKEN_KEY); return studentLogin(root, e.message);
   }
-  if (!d.has_password) return studentSetPassword(root, token, d, true);
+  if (!d.has_password) return studentSetPassword(root, token, d);
   const seenKey = 'dt_seen_' + (d.id || d.name), seen = new Set(JSON.parse(localStorage.getItem(seenKey) || '[]'));
   const newCount = d.messages.filter(m => !seen.has(m.id)).length;
   if (root._turn !== turn) return;
   const { renderArea, TABS } = await import('./studentarea.js');
-  const asked = location.hash.match(/^#\/student-area\?tab=(msgs|profile|home|track)/)?.[1]; // من إشعار الجوال (تحديث 080)
+  const asked = location.hash.match(/^#\/student-area\?tab=(msgs|profile|home|track|account)/)?.[1]; // من إشعار الجوال (تحديث 080)
   if (asked) { sessionStorage.setItem(TAB_KEY, asked); history.replaceState(null, '', '#/student-area'); }
   const was = sessionStorage.getItem(TAB_KEY), tab = TABS.includes(was) ? was : 'home';
   const go = t => { sessionStorage.setItem(TAB_KEY, t); renderStudentPage(root).then(() => scrollTo(0, 0)); };
-  return renderArea(root, token, d, area, { tab, unread: newCount, go, messages: body => studentMessages(root, body, token, d, seen, seenKey), push: () => bindStudentPush(root, token), account: () => {
-    root.querySelector('#st-pw').onclick = () => studentSetPassword(root, token, d, false);
-    root.querySelector('#st-out').onclick = async () => { try { await pushOff(true); } catch { /* بدون إشعارات */ } try { await sb.rpc('student_logout', { p_token: token }); } catch {} localStorage.removeItem(TOKEN_KEY); sessionStorage.removeItem(TAB_KEY); renderStudentPage(root); };
-  } });
+  return renderArea(root, token, d, area, { tab, unread: newCount, go, messages: body => studentMessages(root, body, token, d, seen, seenKey), push: () => bindStudentPush(root, token), account: body => studentAccount(root, body, token, d) });
+}
+// «حسابي» (تحديث 099): رقم الجوال، كلمة السر، الإشعارات، تسجيل الخروج
+const phoneOf = v => v.trim().replace(/[٠-٩۰-۹]/g, c => c.charCodeAt(0) & 15);
+function studentAccount(root, body, token, d) {
+  body.innerHTML = `<div class="sa-acct"><div class="page-head"><h1>حسابي</h1></div>
+    <form class="card" id="ac-ph"><h2>📱 رقم جوالي</h2><div class="field"><label for="ac-phone">رقم الجوال</label><input id="ac-phone" type="tel" inputmode="tel" dir="ltr" required autocomplete="tel" value="${esc(d.phone || '')}" placeholder="05xxxxxxxx"></div><div class="ac-err"></div><button class="btn">حفظ الرقم</button></form>
+    <form class="card" id="ac-pw"><h2>🔒 كلمة السر</h2><div class="field"><label for="ac-pw1">كلمة السر الجديدة (6 على الأقل)</label><input type="password" id="ac-pw1" required autocomplete="new-password"></div>
+      <div class="field"><label for="ac-pw2">تأكيد كلمة السر</label><input type="password" id="ac-pw2" required autocomplete="new-password"></div><div class="ac-err"></div><button class="btn">تغيير كلمة السر</button></form>
+    <div class="card" id="sa-push" hidden><h2>🔔 الإشعارات</h2><p class="muted">تصلك على جوالك الرسائل والتعويض والنسخ.</p><button type="button" class="btn secondary" id="st-push">تفعيل الإشعارات أو إيقافها</button></div>
+    <button type="button" class="btn ghost" id="st-out">تسجيل الخروج</button></div>`;
+  const form = (id, save) => body.querySelector(id).addEventListener('submit', async e => {
+    e.preventDefault(); const f = e.target, btn = f.querySelector('button'), err = f.querySelector('.ac-err'); err.innerHTML = ''; btn.disabled = true;
+    try { await save(f); } catch (x) { err.innerHTML = `<div class="alert err">${esc(x.code === 'PGRST202' ? 'حفظ الرقم يجهز قريبًا. حاولي لاحقًا.' : x.message)}</div>`; }
+    btn.disabled = false; });
+  form('#ac-ph', async f => { const ph = phoneOf(f.querySelector('#ac-phone').value), r = await sb.rpc('student_set_phone', { p_token: token, p_phone: ph }); if (r.error) throw r.error; d.phone = ph; f.querySelector('#ac-phone').value = ph; toast('تم حفظ رقم جوالك'); });
+  form('#ac-pw', async f => {
+    const [a, b] = ['#ac-pw1', '#ac-pw2'].map(i => f.querySelector(i).value);
+    if (a.length < 6) throw new Error('كلمة السر لازم تكون 6 أحرف أو أرقام على الأقل'); if (a !== b) throw new Error('كلمتا السر غير متطابقتين');
+    const r = await sb.rpc('student_set_password', { p_token: token, p_password: a, p_phone: null }); if (r.error) throw r.error; f.reset(); toast('تم تغيير كلمة السر'); });
+  body.querySelector('#st-out').onclick = async () => { try { await pushOff(true); } catch { /* بدون إشعارات */ } try { await sb.rpc('student_logout', { p_token: token }); } catch {} localStorage.removeItem(TOKEN_KEY); sessionStorage.removeItem(TAB_KEY); renderStudentPage(root); };
 }
 function studentMessages(root, body, token, d, seen, seenKey) {
   const emojis = (d.emojis && d.emojis.length ? d.emojis : DEFAULT_EMOJIS);
@@ -275,22 +292,21 @@ function studentMessages(root, body, token, d, seen, seenKey) {
     renderStudentPage(root);
   }));
 }
-function studentSetPassword(root, token, d, first) {
+function studentSetPassword(root, token, d) {
   import('./studentarea.js').then(m => m.resetTop(root));
-  root.innerHTML = `<div class="auth-card" style="margin:1rem auto;max-width:440px"><h2 style="text-align:center">${first ? `أهلًا ${esc(d.name)} 🌸` : '🔒 كلمة السر والجوال'}</h2>
-    ${first ? '<p class="muted" style="text-align:center">هذا أول دخول لك. أنشئي كلمة سر، وفي المرات القادمة ادخلي برقمك وكلمة السر.</p>' : ''}
+  root.innerHTML = `<div class="auth-card" style="margin:1rem auto;max-width:440px"><h2 style="text-align:center">أهلًا ${esc(d.name)} 🌸</h2>
+    <p class="muted" style="text-align:center">هذا أول دخول لك. أنشئي كلمة سر، وفي المرات القادمة ادخلي برقمك وكلمة السر.</p>
     <div id="st-err"></div>
     <form id="pw-form"><div class="field"><label>كلمة السر الجديدة (6 على الأقل)</label><input type="password" id="pw1" minlength="6" required autocomplete="new-password"></div>
       <div class="field"><label>تأكيد كلمة السر</label><input type="password" id="pw2" minlength="6" required autocomplete="new-password"></div>
       <div class="field"><label>رقم جوالك (اختياري)</label><input id="pw-ph" inputmode="tel" dir="ltr" value="${esc(d.phone || '')}" placeholder="05xxxxxxxx"></div>
-      <button class="btn" style="width:100%">حفظ</button>${first ? '' : ' <button type="button" class="btn ghost" id="pw-back" style="width:100%;margin-top:.4rem">رجوع</button>'}</form></div>`;
-  root.querySelector('#pw-back')?.addEventListener('click', () => renderStudentPage(root));
+      <button class="btn" style="width:100%">حفظ</button></form></div>`;
   root.querySelector('#pw-form').addEventListener('submit', async e => {
     e.preventDefault(); const a = root.querySelector('#pw1').value, b = root.querySelector('#pw2').value;
     const err = m => { root.querySelector('#st-err').innerHTML = `<div class="alert err">${esc(m)}</div>`; };
     if (a.length < 6) return err('كلمة السر لازم تكون 6 أحرف أو أرقام على الأقل');
     if (a !== b) return err('كلمتا السر غير متطابقتين');
-    const r = await sb.rpc('student_set_password', { p_token: token, p_password: a, p_phone: root.querySelector('#pw-ph').value.trim() || null });
+    const r = await sb.rpc('student_set_password', { p_token: token, p_password: a, p_phone: phoneOf(root.querySelector('#pw-ph').value) || null });
     if (r.error) return err(r.error.message);
     toast('تم حفظ كلمة السر ✓ — في المرة القادمة ادخلي برقمك وكلمة السر'); renderStudentPage(root);
   });
