@@ -33,6 +33,58 @@
   <div id="app"><div class="loader"></div></div>
   <noscript>يتطلب هذا النظام تفعيل JavaScript في المتصفح.</noscript>
   <script src="js/vendor/supabase.js"></script>
-  <script type="module" src="js/app.js"></script>
+  <!-- التحديث التلقائي (تحديث 101): لا يحتاج أي تعديل هنا مع التحديثات القادمة.
+       رقم النسخة = تاريخ نشر الموقع في GitHub. إذا تغيّر نجلب ملفات js كلها معًا قبل التشغيل، فلا يختلط قديم بجديد. -->
+  <script>
+  (function () {
+    var KEY = 'dt_ver', base = new URL('./', location.href).href, entry = base + 'js/app.js';
+    var maps = !!(HTMLScriptElement.supports && HTMLScriptElement.supports('importmap'));
+    function get(url, opt, ms) { var c = new AbortController(), t = setTimeout(function () { c.abort(); }, ms); opt.signal = c.signal; return fetch(url, opt).finally(function () { clearTimeout(t); }); }
+    function when(r) { return r.ok && !r.redirected ? Date.parse(r.headers.get('last-modified') || '') || 0 : 0; }
+    function read() { try { var c = JSON.parse(localStorage.getItem(KEY)); return c && c.v > 0 && Array.isArray(c.files) ? c : null; } catch (e) { return null; } }
+    function tag(url, v) { return maps && v ? url + '?u=' + v : url; }
+    var dt = window.__dt = {
+      ver: 0,
+      latest: function () { return get(base + 'index.html', { method: 'HEAD', cache: 'no-store' }, 4000).then(when); },
+      /** يجلب صفحة الموقع وكل ملفات js من النسخة v نفسها، أو يفشل إن كانت النسخة لم تكتمل بعد */
+      prepare: async function (v) {
+        var seen = new Set([entry]);
+        async function load(url, crawl) {
+          var r = await get(url, { cache: 'no-cache' }, 20000), at = when(r);
+          if (!at || Math.abs(at - v) > 60000) throw new Error('not ready: ' + url);
+          var text = await r.text(), jobs = [], m;
+          if (crawl) { var re = /(?:\bfrom|\bimport)\s*\(?\s*['"](\.{1,2}\/[^'"]+\.js)['"]/g;
+            while ((m = re.exec(text))) { var u = new URL(m[1], url).href; if (!seen.has(u)) { seen.add(u); jobs.push(load(tag(u, v), true)); } } }
+          await Promise.all(jobs); return text;
+        }
+        var page = base === location.href.split(/[?#]/)[0] ? base : base + 'index.html';
+        var both = await Promise.all([load(page), load(tag(entry, v), true)]);
+        await Promise.all((both[0].match(/(?:href|src)="(?:css|js)\/[^"]+"/g) || []).map(function (x) { return load(new URL(x.split('"')[1], base).href); }));
+        return Array.from(seen);
+      },
+      save: function (v, files) { try { localStorage.setItem(KEY, JSON.stringify({ v: v, files: files })); } catch (e) { /* بدون تخزين */ } var c = read(); return !!c && c.v === v; }
+    };
+    function start(v, files) {
+      dt.ver = v;
+      if (maps && v) { var im = {}, s = document.createElement('script'); files.forEach(function (f) { im[f] = tag(f, v); }); s.type = 'importmap'; s.textContent = JSON.stringify({ imports: im }); document.head.appendChild(s); }
+      import(entry).then(function () { try { sessionStorage.removeItem('dt_fix'); } catch (e) { /* بدون تخزين */ } }, failed);
+    }
+    function failed(e) {
+      console.error(e);
+      try { if (navigator.onLine && !sessionStorage.getItem('dt_fix')) { sessionStorage.setItem('dt_fix', '1'); localStorage.removeItem(KEY); return location.reload(); } } catch (x) { /* بدون تخزين */ }
+      document.getElementById('app').innerHTML = '<div class="auth-wrap"><div class="auth-card"><div class="alert warn">تعذّر فتح الموقع. تأكدي من اتصال الإنترنت ثم أعيدي المحاولة.</div><button class="btn" onclick="location.reload()">إعادة المحاولة</button></div></div>';
+    }
+    (async function () {
+      var old = read(), v = 0;
+      try { v = await dt.latest(); } catch (e) { /* بدون إنترنت أو بطيء: نفتح بما لدينا */ }
+      if (!v || (old && v <= old.v)) return old ? start(old.v, old.files) : start(0, []);
+      try {
+        var files = await dt.prepare(v), kept = dt.save(v, files);
+        if (old && kept) return location.reload(); // لتصل صفحة الموقع والتنسيق الجديدان أيضًا
+        start(v, files);
+      } catch (e) { old ? start(old.v, old.files) : start(0, []); }
+    })();
+  })();
+  </script>
 </body>
 </html>

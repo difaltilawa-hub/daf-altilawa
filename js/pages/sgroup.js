@@ -16,6 +16,7 @@ import { nameToSave } from '../cleanname.js';
 import { withdrawnMap, withdrawnPoints, withdrawnHtml, withdrawStudent, undoWithdraw } from '../withdrawn.js';
 import { HOLIDAY } from '../holidays.js';
 import { markLogic, ordName, toAr, stripStars, fill } from '../marklogic.js';
+import { sentHtml } from '../uploads.js';
 import { syncTeachers } from '../teachersync.js';
 import { groupMissing, groupCards, cardText, cardsTitle, weeksDone, weekText, cellText, loadSkip, resetMissing } from '../missing.js';
 
@@ -46,6 +47,7 @@ export async function render(el, { id, query }) {
   const saveNav = () => localStorage.setItem(LS, JSON.stringify(nav));
 
   let G, GS = {}, vaseN = 3, prevR = new Map(), courseName = '', syms = [], students = [], marks = [], acts = [], out = new Map(), outAt = new Map(), tps = [], pss = [], tevs = new Map(), fopts = [], fieldNames = ['القائمة 1', 'القائمة 2'];
+  let sentAt = new Map(); // وقت إرسال التعويض من صفحة الطالبة (تحديث 102)
   let levelOf = new Map(); // student_id ← اسم مستواها في هذه الدورة (تحديث 060)
   let openSid = null, listIds = []; // الطالبة المفتوحة في المتابعة، وطالبات القائمة المعروضة (تحديث 059)
   let merge = null; // أسابيع التقرير المدمج [1, 2] (تحديث 054)
@@ -75,6 +77,7 @@ export async function render(el, { id, query }) {
       const nm = new Map(lv.map(l => [l.id, l.name])); levelOf = new Map(en.map(e => [e.student_id, nm.get(e.current_level_id)]));
     } catch (e) { console.warn('levels', e); }
     skip = await loadSkip().catch(() => new Set());
+    sentAt = new Map((await rpc('sup_upload_times', { p_group: id }).catch(() => [])).map(x => [`${x.s}|${x.w}|${x.d}`, x])); // فارغ قبل ملف 102
     await loadTeacher();
     build();
   }
@@ -240,8 +243,9 @@ export async function render(el, { id, query }) {
   const blockOf = sid => marks.filter(m => m.sup_student_id === sid && cardMissed(m) && !m.compensated_at && !hol(m.week_no, m.day_no)).sort((a, b) => a.week_no - b.week_no || a.day_no - b.day_no)[0] || null;
   function compBtn(sid, w, d) {
     const m = markMap.get(`${sid}|${w}|${d}|btq`); if (!cardMissed(m)) return '';
-    return m.compensated_at ? `<button class="sg-btn sel sg-comp" data-comp="1" ${ro ? 'disabled' : ''} title="إلغاء التعويض">✅ عوّضت البطاقة</button>`
-      : `<button class="sg-btn sg-comp" data-comp="1" ${ro ? 'disabled' : ''} title="بعد أن تنجز الطالبة البطاقة">🔁 تعويض</button>`;
+    const sent = sentAt.get(`${sid}|${w}|${d}`), time = sent ? `<small class="sg-sent" style="flex-basis:100%">${sentHtml(sent)}</small>` : ''; // وقت إرسال الطالبة من صفحتها (تحديث 102)
+    return (m.compensated_at ? `<button class="sg-btn sel sg-comp" data-comp="1" ${ro ? 'disabled' : ''} title="إلغاء التعويض">✅ عوّضت البطاقة</button>`
+      : `<button class="sg-btn sg-comp" data-comp="1" ${ro ? 'disabled' : ''} title="بعد أن تنجز الطالبة البطاقة">🔁 تعويض</button>`) + time;
   }
   // زر «أنجزت التحدي» ضمن رموز إنجاز البطاقة في يوم التحدي من أسابيع التحدي
   function chlBtn(sid, w, d) {

@@ -1,11 +1,11 @@
 // التعويضات (تحديث 098): ما رفعته الطالبات من بطاقات، يقبله أول من يراجعه. المعلمة والمشرفة ترى طالباتها، والإدارة ترى الكل.
 // القبول و«تم التعويض» يسجلان علامة التعويض نفسها التي في متابعة المشرفة (sup_marks.compensated_at).
 import { rpc, isAdmin } from '../db.js';
-import { esc, toast, toastError, emptyState, options, arCompare, debounce, fmtDateTime, modal } from '../ui.js';
+import { esc, toast, toastError, emptyState, options, arCompare, debounce, modal } from '../ui.js';
 import { normalizeName, plainName } from '../normalize.js';
 import { resetMissing } from '../missing.js';
 import { refreshBell } from '../alerts.js';
-import { meetText, wordsHtml, picsHtml, viewPic, askRedo, noSql, NEED_SQL } from '../uploads.js';
+import { sentHtml, makkahTime, meetText, wordsHtml, picsHtml, viewPic, askRedo, noSql, NEED_SQL } from '../uploads.js';
 
 const CSS = `<style>
 #mu-cs:empty{display:none}
@@ -36,12 +36,12 @@ export async function render(el) {
       return `<div class="card mu-c" data-key="${x.key}"><div class="top"><div><h2>${link(x)}</h2><small>${who(x)}</small></div><span class="badge warn">${at(x)}</span></div>
         <div class="mu-in" data-pics="${x.id}">${!f ? '<div class="loader"></div>' : `<div><b>البطاقة</b><div class="up-pics">${picsHtml(of_('card'), { name: 'صورة البطاقة' }) || '<span class="muted">لا توجد صورة</span>'}</div></div>${of_('copy').length ? `<div><b>النسخ</b><div class="up-pics">${picsHtml(of_('copy'), { name: 'صورة النسخ' })}</div></div>` : ''}`}
           ${n ? `<div class="up-copy"><b>✍️ المطلوب نسخه</b><small>${meetText(n.w, n.d)}</small>${wordsHtml(n) || `<p class="muted" style="margin:.3rem 0">${n.note ? 'الكلمات غير واضحة في الملاحظة' : 'ما كتبت المعلمة الكلمات'}</p>`}${n.note ? `<small style="white-space:pre-line">ملاحظة المعلمة: ${esc(n.note)}</small>` : ''}${n.with_w ? `<small>صورة النسخ مرفقة مع تعويض ${meetText(n.with_w, n.with_d)}</small>` : ''}<button type="button" class="btn sm ghost" data-words="${x.key}">✏️ ${n.text ? 'تعديل' : 'كتابة'} النسخ</button></div>` : ''}</div>
-        ${x.note ? `<p class="mu-note"><b>ملاحظة الطالبة:</b> ${esc(x.note)}</p>` : ''}<small style="margin:.3rem 0 .7rem">رفعتها ${fmtDateTime(x.sent_at)}</small>
+        ${x.note ? `<p class="mu-note"><b>ملاحظة الطالبة:</b> ${esc(x.note)}</p>` : ''}<div style="margin:.3rem 0 .7rem">${sentHtml(x)}</div>
         <div class="mu-act"><button type="button" class="btn" data-ok="${x.key}" ${busy.has(x.key) || !f ? 'disabled' : ''}>✅ قبول</button><button type="button" class="btn secondary" data-redo="${x.key}" ${busy.has(x.key) || !f ? 'disabled' : ''}>📷 تحتاج إعادة</button></div></div>`; }).join('')
       || (list.length ? '<div class="card" id="mu-none">ما في صور تنتظر المراجعة الآن</div>' : `<div class="card">${emptyState('ما في طالبات عليهن تعويض', 'checkCircle')}</div>`))
-      + (redo.length ? `<div class="card"><h2>تنتظر إعادة الطالبة</h2>${redo.map(x => `<div class="mu-row" data-key="${x.key}"><div><b>${link(x)}</b><small>${at(x)}</small><p class="mu-why">${esc(x.staff_note || '')}</p><small>${esc(x.by || '')}</small></div>${manual(x)}</div>`).join('')}</div>` : '')
+      + (redo.length ? `<div class="card"><h2>تنتظر إعادة الطالبة</h2>${redo.map(x => `<div class="mu-row" data-key="${x.key}"><div><b>${link(x)}</b><small>${at(x)}</small><small>${sentHtml(x)}</small><p class="mu-why">${esc(x.staff_note || '')}</p><small>${esc(x.by || '')}</small></div>${manual(x)}</div>`).join('')}</div>` : '')
       + (due.length ? `<div class="card"><h2>ما رفعت تعويضها</h2><p class="muted">إذا أرسلته لك في الواتساب اضغطي «تم التعويض».</p>${due.map(x => `<div class="mu-row" data-key="${x.key}"><div><b>${link(x)}</b><small>${at(x)}${x.inc ? ' (ناقصة)' : ''}</small><small>${who(x)}</small></div>${manual(x)}</div>`).join('')}</div>` : '')
-      + (ok.length ? `<details class="card" id="mu-ok" ${okOpen ? 'open' : ''}><summary><b>✅ عوّضت خلال أسبوعين</b> <span class="badge ok">${ok.length}</span></summary><div style="margin-top:.7rem">${ok.map(x => `<div class="mu-row"><div><b>${link(x)}</b><small>${at(x)}</small></div><small>${x.by ? `${esc(x.by)} · ` : ''}${x.at ? fmtDateTime(x.at) : ''}</small></div>`).join('')}</div></details>` : '');
+      + (ok.length ? `<details class="card" id="mu-ok" ${okOpen ? 'open' : ''}><summary><b>✅ عوّضت خلال أسبوعين</b> <span class="badge ok">${ok.length}</span></summary><div style="margin-top:.7rem">${ok.map(x => `<div class="mu-row"><div><b>${link(x)}</b><small>${at(x)}</small>${x.sent_at ? `<small>${sentHtml(x)}</small>` : ''}</div><small>${x.by ? `${esc(x.by)} · ` : ''}${x.at ? `قُبلت ${makkahTime(x.at)}` : ''}</small></div>`).join('')}</div></details>` : '');
     $('#mu-ok')?.addEventListener('toggle', e => { okOpen = e.target.open; });
     watch();
   }

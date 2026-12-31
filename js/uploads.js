@@ -7,6 +7,12 @@ export const meetText = (w, d) => `الأسبوع ${w} · اللقاء ${DAY[d] 
 export const MAX_PICS = 6, NEED_SQL = 'نفّذي ملف التحديث <b>098_student_area.sql</b> في Supabase أولًا، ثم حدّثي الصفحة.';
 export const noSql = e => ['PGRST202', '42883'].includes(e?.raw?.code || e?.code);
 
+/** اليوم والساعة بتوقيت مكة أيًا كان توقيت الجهاز (تحديث 102) */
+export const makkahTime = t => new Date(t).toLocaleString('ar-EG-u-nu-latn', { timeZone: 'Asia/Riyadh', weekday: 'long', day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit' });
+/** وقت الإرسال من ساعة الموقع، ومعه آخر إرسال إذا أعادت الرفع */
+export const sentHtml = (x, verb = 'أرسلتها') => { if (!x.sent_at) return ''; const a = makkahTime(x.first_at || x.sent_at), b = makkahTime(x.sent_at);
+  return `<span class="up-time">🕐 ${a === b ? `${verb} ${a}` : `أول إرسال: ${a}<br>آخر إرسال: ${b}`} <span class="muted">(توقيت مكة)</span></span>`; };
+
 /** ما يُنسخ: كما كتبته المعلمة بجانب 📝، أو الكلمات من الملاحظة القديمة إذا اتضحت. فارغ = لم يتضح */
 export const wordsHtml = x => x.text ? `<p class="up-w">${esc(x.text)}</p>` : x.sure && x.words?.length ? `<p class="up-w">${x.words.map(w => `«${esc(w)}»`).join('، ')}</p>` : '';
 

@@ -5,6 +5,7 @@ import { ROLES, ROLE_SHORT } from './constants.js';
 import { avatarHtml, iconPicker } from './imagepick.js';
 import { ensureSaved, resumePending } from './savequeue.js';
 import { initUndo } from './undo.js';
+import { updateReady, updateOr, recover } from './update.js';
 import { loadThemes, applyTheme, pageStart, pageEnd, leavePages } from './theme.js';
 import { bellHtml, bellRoute, openBell } from './alerts.js';
 import { installBtnHtml, reloadBtnHtml, bindInstall, installStrip, openStudentHome } from './install.js';
@@ -256,7 +257,7 @@ const onTeacherPage = () => /^#\/?teacher\//.test(shownHash);
 async function leaveTeacherPage() {
   const target = location.hash;
   history.replaceState(null, '', shownHash); // نبقى في الصفحة إلى أن يكتمل الحفظ
-  if (await ensureSaved()) { history.replaceState(null, '', target); route(); }
+  if (await ensureSaved()) { history.replaceState(null, '', target); if (updateReady()) return updateOr(route); route(); }
 }
 async function route() {
   if (!session.profile) return;
@@ -278,7 +279,7 @@ async function route() {
   view.innerHTML = loader();
   const token = ++navToken; pageStart();
   try {
-    const mod = await loaderFn();
+    let mod; try { mod = await loaderFn(); } catch (e) { if (await recover()) return; throw e; } // ملفات قديمة بعد نشر تحديث (تحديث 101)
     if (token !== navToken) return;
     await mod.render(view, { id, query });
     if (token === navToken) pageEnd();
@@ -319,9 +320,10 @@ async function boot() {
 }
 
 window.addEventListener('hashchange', () => {
-  if (sb && !session.user) return showAnon();
-  if (onTeacherPage() && location.hash !== shownHash) return leaveTeacherPage();
-  route();
+  const show = () => sb && !session.user ? showAnon() : route();
+  if (sb && session.user && onTeacherPage() && location.hash !== shownHash) return leaveTeacherPage();
+  if (updateReady()) return updateOr(show); // وصل تحديث: الانتقال أنسب وقت له (تحديث 101)
+  show();
 });
 const offlineBar = () => {
   let bar = $('.offline-bar');

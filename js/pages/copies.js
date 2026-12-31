@@ -12,7 +12,7 @@ import { isUnsetLevel } from '../constants.js';
 import { isFirstLevel } from '../levelup.js';
 import { openLevelChange } from '../components.js';
 import { optionChip } from './teacher.js';
-import { wordsHtml, picsHtml, viewPic, askRedo, noSql } from '../uploads.js';
+import { sentHtml, wordsHtml, picsHtml, viewPic, askRedo, noSql } from '../uploads.js';
 import { editWords } from './makeups.js';
 import { refreshBell } from '../alerts.js';
 
@@ -122,7 +122,7 @@ export async function render(el, { query = {} }) {
   const action = x => `<button type="button" class="btn sm ${x.done ? 'ghost' : ''}" data-done="${x.key}" aria-pressed="${!!x.done}" ${busy.has(x.key) || !data.ready ? 'disabled' : ''}>${x.done ? 'إلغاء' : sent(x) ? 'قبول ✅' : 'أنجزت ✅'}</button>${sent(x) ? ` <button type="button" class="btn sm secondary" data-redo="${x.key}" ${busy.has(x.key) ? 'disabled' : ''}>📷 تحتاج إعادة</button>` : ''}`;
   /** النسخ المطلوب، وما رفعته الطالبة */
   const upload = x => { const u = x.up; if (!u) return ''; const f = pics.get(u.id), w = wordsHtml(u);
-    return `<div class="cf-up"><small class="muted">📝 تراه الطالبة</small>${w || '<div class="muted">الكلمات غير واضحة، وما تظهر لها</div>'}<button type="button" class="btn sm ghost no-print" data-words="${x.key}">✏️ ${u.text ? 'تعديل' : 'كتابة'} النسخ</button></div>${u.id ? `<div class="cf-up" data-state="${u.state}">${x.done ? '' : u.state === 'redo' ? `<span class="badge warn">📷 بانتظار إعادة الطالبة</span><div>${esc(u.staff_note || '')}</div>` : '<span class="badge info">⏳ صورة بانتظار المراجعة</span>'}${u.note ? `<div>ملاحظة الطالبة: ${esc(u.note)}</div>` : ''}${f ? `<div class="up-pics">${picsHtml(f, { name: 'صورة النسخ' }) || '<span class="muted">لا توجد صورة</span>'}</div>` : ` <button type="button" class="btn sm secondary no-print" data-show="${x.key}">🖼️ عرض الصورة</button>`}</div>` : ''}`; };
+    return `<div class="cf-up"><small class="muted">📝 تراه الطالبة</small>${w || '<div class="muted">الكلمات غير واضحة، وما تظهر لها</div>'}<button type="button" class="btn sm ghost no-print" data-words="${x.key}">✏️ ${u.text ? 'تعديل' : 'كتابة'} النسخ</button></div>${u.id ? `<div class="cf-up" data-state="${u.state}">${x.done ? '' : u.state === 'redo' ? `<span class="badge warn">📷 بانتظار إعادة الطالبة</span><div>${esc(u.staff_note || '')}</div>` : '<span class="badge info">⏳ صورة بانتظار المراجعة</span>'}<div>${sentHtml(u)}</div>${u.note ? `<div>ملاحظة الطالبة: ${esc(u.note)}</div>` : ''}${f ? `<div class="up-pics">${picsHtml(f, { name: 'صورة النسخ' }) || '<span class="muted">لا توجد صورة</span>'}</div>` : ` <button type="button" class="btn sm secondary no-print" data-show="${x.key}">🖼️ عرض الصورة</button>`}</div>` : ''}`; };
   const totalBadge = x => { const n = total(x.sid, x.course.id), a = alertOf(x); return !n ? '' : `<div class="cf-tot"><span class="badge ${a === 'full' ? 'err' : a === 'near' ? 'warn' : 'info'}" data-total="${n}">${a === 'full' ? '🔔 وصلت الحد: ' : a === 'near' ? '⚠️ قربت: ' : 'المجموع: '}${n} من ${limit}</span></div>`; };
   const prev = x => { const n = x.done ? 0 : total(x.sid, x.course.id); return n ? `<span class="cf-prev" data-prev>السابق: ${lahnText(n)}</span><br>` : ''; };
   const lahnBtn = x => !counted(x) && !x.lahn ? '' : `<button type="button" class="btn sm ${x.lahn ? 'ghost' : 'secondary'}" data-lahn="${x.key}" title="تغيير عدد اللحون" ${busy.has(x.key) || !data.counts ? 'disabled' : ''}>${x.lahn ? lahnText(x.lahn) : 'كم لحن؟'}</button> `;

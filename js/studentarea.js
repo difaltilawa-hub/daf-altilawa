@@ -4,7 +4,7 @@ import { sb } from './db.js';
 import { esc, fmtDate, modal, toast, toastError, loader, confirmDialog } from './ui.js';
 import { icon } from './icons.js';
 import { themeAttr } from './theme.js';
-import { meetText, wordsHtml, picsHtml, viewPic, readPics, MAX_PICS, noSql } from './uploads.js';
+import { meetText, sentHtml, wordsHtml, picsHtml, viewPic, readPics, MAX_PICS, noSql } from './uploads.js';
 
 const I = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const NAV = [['home', 'الرئيسية', '<path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/>'], ['profile', 'مسيرتي', '<path d="M5 20V5a1 1 0 0 1 1-1h11l-2.5 4L17 12H5"/>'],
@@ -116,6 +116,7 @@ async function track(body, token, area, logo) {
   }
   const row = (x, kind) => `<div class="sa-st ${x.state}" data-item="${kind}|${x.w}|${x.d}"><div class="top"><b>${meetText(x.w, x.d)}</b>${kind === 'copy' && x.state === 'accepted' ? '<span class="badge ok">✅ أنجزتِ</span>' : stateBadge(x.state)}</div>
       ${kind === 'card' ? x.state === 'accepted' ? '' : `<small>${x.inc ? 'بطاقة ناقصة' : 'ما وصلت البطاقة'}</small>` : `<small>${x.teacher ? `تقييم المعلمة ${esc(x.teacher)}: ` : ''}</small>${(x.opts || []).map(o => `<span class="badge" style="background:${esc(o.color)}22;color:${esc(o.color)};border:1px solid ${esc(o.color)}55">${esc(o.label)}</span>`).join(' ')}${wordsHtml(x) ? `<div class="up-copy" style="margin:.5rem 0 0"><small>📝 المطلوب نسخه</small>${wordsHtml(x)}</div>` : x.state === 'accepted' ? '' : askTeacher}`}
+      ${x.sent_at ? `<small style="display:block;margin-top:.3rem">${sentHtml(x, 'أرسلتِها')}</small>` : ''}
       ${x.state === 'redo' && x.staff_note ? `<p class="why"><b>السبب:</b> ${esc(x.staff_note)}</p>` : ''}
       ${x.state === 'waiting' ? `<small style="display:block">${kind === 'card' ? 'وصل لمعلمتك ومشرفتك والإدارة' : 'وصل للإدارة'}</small>` : x.state === 'accepted' && x.by ? `<small style="display:block">قبلته ${esc(x.by)}</small>` : ''}
       ${x.state === 'accepted' ? '' : `<button type="button" class="btn ${x.state === 'waiting' ? 'sm ghost' : 'w'}" data-up="${kind}|${x.w}|${x.d}">${x.state === 'waiting' ? 'إضافة صورة' : x.state === 'redo' ? 'الرفع من جديد' : kind === 'card' ? 'إرفاق التعويض' : 'إرفاق صورة النسخ'}</button>`}</div>`;

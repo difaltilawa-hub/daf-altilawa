@@ -3,6 +3,7 @@
 // والحذف يخصها وحدها ولا يغيّر البيانات، وتقدر ترجّعه من «المحذوفة». إذا حدث شيء جديد للطالبة نفسها يرجع تنبيهها.
 //   الإدارة: كل الأنواع. المشرفة: مجموعاتها والرسائل. المعلمة: الرسائل.
 // عنصر = { type, href, title, sub, parts: [{ key, text }] }. يختفي إذا حُذفت كل أجزائه، ويعرض ما لم يُحذف منها.
+import { makkahTime } from './uploads.js';
 import { sb, run, rpc, fetchAll, getCourses, isAdmin, isSupervisor, isTeacher, canEdit, session } from './db.js';
 import { esc, modal, toast, toastError, fmtDate, loader, arCompare } from './ui.js';
 import { loadMissing, resetMissing, seesMissing, weekText, cardText } from './missing.js';
@@ -32,7 +33,7 @@ const messages = async () => (await rpc('my_messages')).filter(m => m.to_me && !
 
 /** ما رفعته الطالبات ولم يُراجع (تحديث 098). المفتاح فيه وقت الإرسال: إعادة الرفع ترجع التنبيه */
 const uploads = async () => (await rpc('my_uploads_waiting').catch(e => { if (['PGRST202', '42883'].includes(e.raw?.code)) return []; throw e; })).map(u => ({ type: 'upl', href: u.kind === 'card' ? '#/makeups' : '#/copies', title: u.name, sub: u.course,
-  parts: [{ key: `upl|${u.id}|${new Date(u.sent_at).getTime()}`, text: `${u.kind === 'card' ? 'تعويض' : 'نسخ'}: الأسبوع ${u.w} اللقاء ${u.d}` }] }));
+  parts: [{ key: `upl|${u.id}|${new Date(u.sent_at).getTime()}`, text: `${u.kind === 'card' ? 'تعويض' : 'نسخ'}: الأسبوع ${u.w} اللقاء ${u.d}، أرسلته ${makkahTime(u.sent_at)}` }] }));
 
 /** اختبارات سجّلتها المعلمات ولم تعتمد الإدارة نتيجتها. تُفحص الدورات التي فيها علامات بلا نتيجة فقط */
 async function exams() {
