@@ -228,8 +228,8 @@ export async function renderStudentPage(root) {
   if (!token) return studentLogin(root);
   const turn = root._turn = (root._turn || 0) + 1, old = root.querySelector('.sa #st-body'); // القائمة تبقى أثناء الانتقال
   (old || root).innerHTML = '<div class="loader"></div>';
-  let d, area;
-  try { const { loadArea } = await import('./studentarea.js'), a = loadArea(token); a.catch(() => {}); const r = await sb.rpc('student_messages', { p_token: token }); if (r.error) throw r.error; d = r.data; if (d.has_password) area = await a; }
+  let d, area, guides;
+  try { const { loadArea, loadGuides } = await import('./studentarea.js'), a = loadArea(token), g = loadGuides(token); a.catch(() => {}); const r = await sb.rpc('student_messages', { p_token: token }); if (r.error) throw r.error; d = r.data; if (d.has_password) { area = await a; guides = await g; } }
   catch (e) {
     // انقطاع الإنترنت لا يُخرج الطالبة من حسابها (تحديث 080)
     if (e.code !== 'P0001') { root.innerHTML = '<div class="alert err">تعذّر الاتصال. تأكدي من الإنترنت ثم أعيدي المحاولة.</div><button class="btn secondary" id="st-again">إعادة المحاولة</button>'; root.querySelector('#st-again').onclick = () => renderStudentPage(root); return; }
@@ -240,11 +240,11 @@ export async function renderStudentPage(root) {
   const newCount = d.messages.filter(m => !seen.has(m.id)).length;
   if (root._turn !== turn) return;
   const { renderArea, TABS } = await import('./studentarea.js');
-  const asked = location.hash.match(/^#\/student-area\?tab=(msgs|profile|home|track|account)/)?.[1]; // من إشعار الجوال (تحديث 080)
+  const asked = location.hash.match(/^#\/student-area\?tab=(msgs|profile|home|track|account|guides)/)?.[1]; // من إشعار الجوال (تحديث 080)
   if (asked) { sessionStorage.setItem(TAB_KEY, asked); history.replaceState(null, '', '#/student-area'); }
   const was = sessionStorage.getItem(TAB_KEY), tab = TABS.includes(was) ? was : 'home';
   const go = t => { sessionStorage.setItem(TAB_KEY, t); renderStudentPage(root).then(() => scrollTo(0, 0)); };
-  return renderArea(root, token, d, area, { tab, unread: newCount, go, messages: body => studentMessages(root, body, token, d, seen, seenKey), push: () => bindStudentPush(root, token), account: body => studentAccount(root, body, token, d) });
+  return renderArea(root, token, d, area, { tab, guides, unread: newCount, go, messages: body => studentMessages(root, body, token, d, seen, seenKey), push: () => bindStudentPush(root, token), account: body => studentAccount(root, body, token, d) });
 }
 // «حسابي» (تحديث 099): رقم الجوال، كلمة السر، الإشعارات، تسجيل الخروج
 const phoneOf = v => v.trim().replace(/[٠-٩۰-۹]/g, c => c.charCodeAt(0) & 15);
@@ -253,7 +253,7 @@ function studentAccount(root, body, token, d) {
     <form class="card" id="ac-ph"><h2>📱 رقم جوالي</h2><div class="field"><label for="ac-phone">رقم الجوال</label><input id="ac-phone" type="tel" inputmode="tel" dir="ltr" required autocomplete="tel" value="${esc(d.phone || '')}" placeholder="05xxxxxxxx"></div><div class="ac-err"></div><button class="btn">حفظ الرقم</button></form>
     <form class="card" id="ac-pw"><h2>🔒 كلمة السر</h2><div class="field"><label for="ac-pw1">كلمة السر الجديدة (6 على الأقل)</label><input type="password" id="ac-pw1" required autocomplete="new-password"></div>
       <div class="field"><label for="ac-pw2">تأكيد كلمة السر</label><input type="password" id="ac-pw2" required autocomplete="new-password"></div><div class="ac-err"></div><button class="btn">تغيير كلمة السر</button></form>
-    <div class="card" id="sa-push" hidden><h2>🔔 الإشعارات</h2><p class="muted">تصلك على جوالك الرسائل والتعويض والنسخ.</p><button type="button" class="btn secondary" id="st-push">تفعيل الإشعارات أو إيقافها</button></div>
+    <div class="card" id="sa-push" hidden><h2>🔔 الإشعارات</h2><p class="muted">تصلك على جوالك الرسائل والتعويض والنسخ وتغيير المستوى.</p><button type="button" class="btn secondary" id="st-push">تفعيل الإشعارات أو إيقافها</button></div>
     <button type="button" class="btn ghost" id="st-out">تسجيل الخروج</button></div>`;
   const form = (id, save) => body.querySelector(id).addEventListener('submit', async e => {
     e.preventDefault(); const f = e.target, btn = f.querySelector('button'), err = f.querySelector('.ac-err'); err.innerHTML = ''; btn.disabled = true;

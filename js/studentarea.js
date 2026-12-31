@@ -8,7 +8,7 @@ import { meetText, wordsHtml, picsHtml, viewPic, readPics, MAX_PICS, noSql } fro
 
 const I = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const NAV = [['home', 'الرئيسية', '<path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/>'], ['profile', 'مسيرتي', '<path d="M5 20V5a1 1 0 0 1 1-1h11l-2.5 4L17 12H5"/>'],
-  ['track', 'متابعة إنجازي', '<path d="M8 6h12M8 12h12M8 18h12"/><path d="M3.5 6l.8.8L6 5M3.5 12l.8.8L6 11M3.5 18l.8.8L6 17"/>'], ['msgs', 'الرسائل', '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>'],
+  ['track', 'متابعة إنجازي', '<path d="M8 6h12M8 12h12M8 18h12"/><path d="M3.5 6l.8.8L6 5M3.5 12l.8.8L6 11M3.5 18l.8.8L6 17"/>'], ['guides', 'الشروحات', '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9.2v5.6l4.8-2.8z"/>'], ['msgs', 'الرسائل', '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>'],
   ['account', 'حسابي', '<circle cx="12" cy="8" r="4"/><path d="M4.5 20.5a7.5 7.5 0 0 1 15 0"/>']];
 const BELL = I('<path d="M6 9.5a6 6 0 0 1 12 0c0 5.5 2 7 2 7H4s2-1.5 2-7"/><path d="M10 20a2.2 2.2 0 0 0 4 0"/>');
 export const TABS = NAV.map(n => n[0]);
@@ -36,6 +36,7 @@ const topOf = root => root.closest('.public-wrap')?.querySelector('.public-top >
 export function resetTop(root) { const t = topOf(root); if (t && t._links != null) { t.innerHTML = t._links; delete t._links; const h = t.parentElement.querySelector('a[href="#/"]'); if (h) h.onclick = null; t.parentElement.querySelector('#sa-menu')?.remove(); } }
 
 export const loadArea = async token => { const r = await sb.rpc('student_area', { p_token: token }); if (!r.error) return r.data; if (noSql(r.error)) return null; throw r.error; }; // null قبل ملف 098
+export const loadGuides = token => sb.rpc('student_guides', { p_token: token }).then(r => r.error ? null : r.data, () => null); // «الشروحات» (تحديث 100)
 
 const key = (x, kind) => `${kind}|${x.id || ''}|${x.w}|${x.d}|${x.state}|${x.at || ''}`;
 /** تنبيهات الطالبة: ما عليها أولًا، ثم ما انقبل، ثم الرسائل */
@@ -59,12 +60,15 @@ const askTeacher = '<p>اسألي معلمتك عن الكلمات المطلو�
 const section = t => `<div class="section-title">${t}</div>`;
 
 /** هيكل صفحة الطالبة. d من student_messages، وarea من student_area، وmessages(box) ترسم الرسائل */
-export function renderArea(root, token, d, area, { tab, unread, go, messages, account, push }) {
+export function renderArea(root, token, d, area, { tab, guides, unread, go, messages, account, push }) {
   const seenKey = 'dt_seen_al_' + (d.id || d.name), seen = new Set(JSON.parse(localStorage.getItem(seenKey) || '[]'));
-  const alerts = alertsOf(area, unread), fresh = alerts.filter(a => a.must || !seen.has(a.k)), owes = alerts.some(a => a.must && a.go);
+  if (tab === 'guides' && !guides?.any) tab = 'home';
+  const lv = guides?.change, alerts = alertsOf(area, unread), more = !!guides?.items.length;
+  if (lv) alerts.unshift({ k: 'lv|' + lv.id, ic: '📶', t: `${lv.first ? 'تم تحديد مستواكِ:' : 'تم تغيير مستواكِ إلى'} ${esc(lv.name)}`, s: more ? 'راجعي طريقة الإنجاز' : '', tab: more ? 'guides' : 'profile' });
+  const fresh = alerts.filter(a => a.must || !seen.has(a.k)), owes = alerts.some(a => a.must && a.go);
   const logo = root.closest('.public-wrap')?.querySelector('.public-top .brand-logo')?.innerHTML || icon('book');
   const top = topOf(root); if (top) { top._links ??= top.innerHTML; top.innerHTML = `<button type="button" class="sa-bell" id="sa-bell" aria-label="${fresh.length ? `التنبيهات: ${fresh.length}` : 'التنبيهات'}">${BELL}${fresh.length ? `<i>${fresh.length}</i>` : ''}</button>`; }
-  root.innerHTML = `<div class="sa"><nav class="sa-nav" aria-label="القائمة">${NAV.map(([k, t, p]) => `<a href="#" data-sttab="${k}" class="${k === tab ? 'active' : ''}" ${k === tab ? 'aria-current="page"' : ''}>${I(p)}<span>${t}</span>${k === 'msgs' && unread && tab !== 'msgs' ? `<span class="nav-count st-count">${unread}</span>` : k === 'track' && owes ? '<span class="sa-dot" title="عليك شيء هنا"></span>' : ''}</a>`).join('')}</nav><div class="sidebar-backdrop" id="sa-shade" hidden></div>
+  root.innerHTML = `<div class="sa"><nav class="sa-nav" aria-label="القائمة">${NAV.filter(n => n[0] !== 'guides' || guides?.any).map(([k, t, p]) => `<a href="#" data-sttab="${k}" class="${k === tab ? 'active' : ''}" ${k === tab ? 'aria-current="page"' : ''}>${I(p)}<span>${t}</span>${k === 'msgs' && unread && tab !== 'msgs' ? `<span class="nav-count st-count">${unread}</span>` : k === 'track' && owes ? '<span class="sa-dot" title="عليك شيء هنا"></span>' : ''}</a>`).join('')}</nav><div class="sidebar-backdrop" id="sa-shade" hidden></div>
     <div class="sa-main"><div class="st-tabs"></div><div id="st-body"></div></div></div>`;
   const body = root.querySelector('#st-body');
   const nav = root.querySelector('.sa-nav'), shade = root.querySelector('#sa-shade'), menu = on => { nav.classList.toggle('open', on); shade.hidden = !on; };
@@ -90,6 +94,7 @@ export function renderArea(root, token, d, area, { tab, unread, go, messages, ac
   if (tab === 'track') return track(body, token, area, logo);
 
   if (tab === 'account') return account(body);
+  if (tab === 'guides') return import('./guides.js').then(m => m.guidesPage(body, guides)).catch(toastError);
 
   // ---- الرئيسية: نفس رئيسية الموقع التي يراها الزوار وطاقم العمل (تحديث 099)
   body.innerHTML = `<div class="one-font"><div class="sa-hi"><h1>أهلًا ${esc(d.name)}</h1></div><div id="sa-home">${loader()}</div></div>`;
