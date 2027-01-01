@@ -1,5 +1,6 @@
 // الفعاليات للإدارة والمشرفات (تحديث 110): #/events قائمة، و#/events/<id> فعالية واحدة بكل صفحات مجموعاتها.
 // الإدارة ترى كل المجموعات وتدير الفعالية. المشرفة ترى صفحة مجموعتها: تنسخ الرابط وتقبل الصور وتضيفها.
+import { mountRich } from '../rich.js';
 import { rpc, isAdmin } from '../db.js';
 import { setPageCourse } from '../theme.js';
 import { esc, options, formModal, modal, toast, toastError, confirmDialog, emptyState, loader } from '../ui.js';
@@ -43,7 +44,7 @@ function eventForm(e, courseId, done) {
     <div class="field"><label for="ef-w">الصفحات</label><select id="ef-w" name="whole">${options([{ id: '', name: 'صفحة ورابط لكل مجموعة' }, { id: '1', name: 'صفحة واحدة لكل طالبات الدورة' }], e?.whole ? '1' : '')}</select></div>
     ${time('collect_until', 'آخر موعد لإرسال الصور (اختياري)', 'بتوقيت مكة. يظهر للطالبات عداد، ويقفل الإرسال وحده.')}
     ${time('ends_at', 'موعد انتهاء التصويت (اختياري)', 'بتوقيت مكة. يظهر للطالبات عداد، وينتهي التصويت وحده. بدون موعد تنهينه بالزر.')}`,
-  onOpen: f => { mountLook(f); const sync = () => { f.querySelector('[data-f=approve]').hidden = f.querySelector('[data-f=collect_until]').hidden = !f.can_add.checked; f.querySelector('[data-f=ends_at] label').textContent = `موعد انتهاء ${f.view.value === 'likes' ? 'التصويت' : 'الفعالية'} (اختياري)`; }; f.addEventListener('change', sync); sync(); },
+  onOpen: f => { mountRich(f.about); mountLook(f); const sync = () => { f.querySelector('[data-f=approve]').hidden = f.querySelector('[data-f=collect_until]').hidden = !f.can_add.checked; f.querySelector('[data-f=ends_at] label').textContent = `موعد انتهاء ${f.view.value === 'likes' ? 'التصويت' : 'الفعالية'} (اختياري)`; }; f.addEventListener('change', sync); sync(); },
   onSubmit: async f => {
     const c = f.can_add ? fromMakkah(f.collect_until) : null, v = fromMakkah(f.ends_at);
     if (c && v && c >= v) { toast('موعد انتهاء التصويت لازم يكون بعد آخر موعد لإرسال الصور', 'warn'); return false; }

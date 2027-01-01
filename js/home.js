@@ -1,5 +1,6 @@
 // الصفحة الرئيسية (تحديث 029): الإعلانات ← «دفء التلاوة بالأرقام» ← بطاقات الدورات
 // نفس الصفحة للعامة ولطاقم العمل؛ طاقم العمل يرى كل الأرقام + ملخص الحضور.
+import { rich, plain } from './rich.js';
 import { esc, pct, fmtDate, courseBadge } from './ui.js';
 import { themeAttr } from './theme.js';
 import { isUnsetLevel } from './constants.js';
@@ -19,8 +20,8 @@ const fmtN = n => Number(n || 0).toLocaleString('en-US');
 const safeLink = u => /^https?:\/\//i.test(u || '') ? u : null;
 export function announcementsHtml(list) {
   return (list || []).length ? `<div class="ann-list">${list.map(a => { const l = safeLink(a.link); return `<div class="ann ${a.image ? 'has-img' : ''} wide">
-    ${a.image ? (l ? `<a href="${esc(l)}" target="_blank" rel="noopener"><img src="${a.image}" alt="${esc(a.title)}"></a>` : `<img src="${a.image}" alt="${esc(a.title)}">`) : ''}
-    ${a.title || a.body || l ? `<div class="ann-body">${a.title ? `<h3>${esc(a.title)}</h3>` : ''}${a.body ? `<p>${esc(a.body)}</p>` : ''}${l ? `<a class="btn sm secondary" href="${esc(l)}" target="_blank" rel="noopener">فتح الرابط</a>` : ''}</div>` : ''}
+    ${a.image ? (l ? `<a href="${esc(l)}" target="_blank" rel="noopener"><img src="${a.image}" alt="${esc(plain(a.title))}"></a>` : `<img src="${a.image}" alt="${esc(plain(a.title))}">`) : ''}
+    ${a.title || a.body || l ? `<div class="ann-body">${a.title ? `<h3>${rich(a.title)}</h3>` : ''}${a.body ? `<p>${rich(a.body)}</p>` : ''}${l ? `<a class="btn sm secondary" href="${esc(l)}" target="_blank" rel="noopener">فتح الرابط</a>` : ''}</div>` : ''}
   </div>`; }).join('')}</div>` : '';
 }
 

@@ -1,3 +1,4 @@
+import { rich, plain } from '../rich.js';
 import { sb, run, rpc, getCourses, currentCourseOf, getSettings, invalidate, isAdmin, isSupervisor, isTeacher, canEdit, canOpen, session } from '../db.js';
 import { esc, options, pct, courseBadge, fmtDate, emptyState } from '../ui.js';
 import { icon } from '../icons.js';
@@ -11,8 +12,8 @@ const QUICK = [['reports', 'chart', 'التقارير'], ['students', 'users', '
 export function announcementsHtml(list) {
   const safeLink = u => /^https?:\/\//i.test(u || '') ? u : null;
   return list.length ? `<div class="ann-list">${list.map(a => { const l = safeLink(a.link); return `<div class="ann ${a.image ? 'has-img' : ''} wide">
-    ${a.image ? (l ? `<a href="${esc(l)}" target="_blank" rel="noopener"><img src="${a.image}" alt="${esc(a.title)}"></a>` : `<img src="${a.image}" alt="${esc(a.title)}">`) : ''}
-    ${a.title || a.body || l ? `<div class="ann-body">${a.title ? `<h3>${esc(a.title)}</h3>` : ''}${a.body ? `<p>${esc(a.body)}</p>` : ''}${l ? `<a class="btn sm secondary" href="${esc(l)}" target="_blank" rel="noopener">فتح الرابط</a>` : ''}</div>` : ''}</div>`; }).join('')}</div>` : '';
+    ${a.image ? (l ? `<a href="${esc(l)}" target="_blank" rel="noopener"><img src="${a.image}" alt="${esc(plain(a.title))}"></a>` : `<img src="${a.image}" alt="${esc(plain(a.title))}">`) : ''}
+    ${a.title || a.body || l ? `<div class="ann-body">${a.title ? `<h3>${rich(a.title)}</h3>` : ''}${a.body ? `<p>${rich(a.body)}</p>` : ''}${l ? `<a class="btn sm secondary" href="${esc(l)}" target="_blank" rel="noopener">فتح الرابط</a>` : ''}</div>` : ''}</div>`; }).join('')}</div>` : '';
 }
 export async function loadAnnouncements() {
   try { return await run(sb.from('home_announcements').select('*').eq('is_active', true).order('sort_order').order('created_at', { ascending: false })); } catch { return []; }

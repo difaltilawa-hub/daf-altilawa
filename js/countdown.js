@@ -4,6 +4,7 @@
 // ساعة الجهاز قد تكون خاطئة، فنحسب من ساعة الخادم.
 import { sb } from './db.js';
 import { esc } from './ui.js';
+import { rich } from './rich.js';
 
 const UNITS = [[86400, 'يوم'], [3600, 'ساعة'], [60, 'دقيقة'], [1, 'ثانية']];
 /** حقل التاريخ والساعة بتوقيت مكة ← → الوقت المحفوظ */
@@ -15,7 +16,7 @@ class CountDown extends HTMLElement {
   connectedCallback() {
     this.skew ??= new Date(this.getAttribute('now')).getTime() - Date.now(); this.end = new Date(this.getAttribute('until')).getTime();
     const label = this.getAttribute('label');
-    this.innerHTML = `${label ? `<div class="cd-l">${esc(label)}</div>` : ''}<div class="cd-b" role="timer">${UNITS.map(([, n]) => `<span><b>0</b><small>${n}</small></span>`).join('')}</div>`;
+    this.innerHTML = `${label ? `<div class="cd-l">${rich(label)}</div>` : ''}<div class="cd-b" role="timer">${UNITS.map(([, n]) => `<span><b>0</b><small>${n}</small></span>`).join('')}</div>`;
     this.nums = [...this.querySelectorAll('b')]; this.tick(); this.t = setInterval(() => this.tick(), 1000);
   }
   disconnectedCallback() { clearInterval(this.t); }
@@ -35,7 +36,7 @@ class HomeCounters extends HTMLElement {
 }
 if (!customElements.get('count-down')) { customElements.define('count-down', CountDown); customElements.define('home-counters', HomeCounters); }
 if (!document.getElementById('cd-css')) document.head.insertAdjacentHTML('beforeend', `<style id="cd-css">
-count-down,home-counters{display:block}.cd-l{text-align:center;font-weight:700;color:var(--rose-800);margin-bottom:.5rem;overflow-wrap:anywhere;font-family:var(--sf,inherit)}
+count-down,home-counters{display:block}.cd-l{text-align:center;font-weight:700;color:var(--sc,var(--rose-800));margin-bottom:.5rem;overflow-wrap:anywhere;font-family:var(--sf,inherit)}
 .cd-b{display:flex;justify-content:center;gap:.5rem}.cd-b span{flex:0 1 76px;min-width:0;background:var(--rose-50);border:1px solid var(--rose-200);border-radius:12px;padding:.45rem .2rem;text-align:center}.cd-b b{display:block;font-size:1.45rem;line-height:1.3;color:var(--rose-700);font-variant-numeric:tabular-nums}.cd-b small{color:var(--muted)}
 home-counters{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:0 1rem}.cd-card{text-align:center}
 </style>`);

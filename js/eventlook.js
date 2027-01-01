@@ -24,7 +24,7 @@ export function mountLook(form) {
     b.querySelectorAll('[data-c]').forEach(x => x.setAttribute('aria-pressed', x.dataset.c === color.value));
     b.querySelector('.el-own').classList.toggle('on', !!color.value && !COLORS.some(c => c[0] === color.value));
     b.querySelector('[data-light]').hidden = !HEX.test(color.value) || rgb2lab([1, 3, 5].map(i => parseInt(color.value.slice(i, i + 2), 16)))[0] < .68;
-    form[k].style.cssText = cssOf(k, { font: font.value, color: color.value }); };
+    (form[k].rt || form[k]).style.cssText = cssOf(k, { font: font.value, color: color.value }); };
   boxes.forEach(b => {
     b.addEventListener('click', e => { const x = e.target.closest('button'); if (!x) return; const key = 'c' in x.dataset ? 'c' : 'font', at = x.dataset[key]; form[`${b.dataset.el}_${key === 'c' ? 'color' : 'font'}`].value = at; draw(b); b.querySelector(`[data-${key}="${CSS.escape(at)}"]`)?.focus(); });
     b.querySelector('input[type=color]').addEventListener('input', e => { form[`${b.dataset.el}_color`].value = e.target.value.toLowerCase(); draw(b); }); draw(b); });

@@ -5,7 +5,7 @@ import { shrinkImage } from './imagepick.js';
 import { themeCss, softBg, lchHex, rgb2lab, loadThemes } from './theme.js';
 
 /** ألوان جاهزة: الاسم، الأساسي، المساند */
-const PRESETS = [['بحري', '#2b6489', '#9cc5d8'], ['سماوي', '#2f87a8', '#bfe0ec'], ['أخضر', '#4f7a52', '#c9d8a8'], ['بنفسجي', '#75609b', '#d9c6ec'], ['ذهبي', '#94702a', '#ecd9a8'], ['وردي', '#9a4f69', '#d7a9b8']];
+export const PRESETS = [['بحري', '#2b6489', '#9cc5d8'], ['سماوي', '#2f87a8', '#bfe0ec'], ['أخضر', '#4f7a52', '#c9d8a8'], ['بنفسجي', '#75609b', '#d9c6ec'], ['ذهبي', '#94702a', '#ecd9a8'], ['وردي', '#9a4f69', '#d7a9b8']];
 
 // ------------------------------------------------ أبرز ألوان الصورة
 const loadImg = src => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error('تعذّر فتح الصورة')); i.src = src; });
@@ -55,7 +55,7 @@ export async function bindStamp(form, course, courseImage) {
       ${S.main ? `${S.sw?.length ? `<p class="muted">ألوان الصورة، اضغطي اللي يعجبك:</p><div class="tb-sw">${S.sw.map(c => `<button type="button" data-sw="${c}" style="background:${c}" aria-label="اللون ${c}" aria-pressed="${S.main === c}"></button>`).join('')}</div>` : ''}
         <div class="tb-cols">${[['main', 'الأساسي'], ['side', 'المساند'], ['bg', 'الخلفية']].map(([k, l]) => `<div><label for="tb-${k}">${l}</label><input type="color" id="tb-${k}" data-col="${k}" value="${S[k]}"></div>`).join('')}</div>
         <div class="tb-pv" data-th><b>${esc(form.elements.name?.value || 'اسم الدورة')}</b><div class="stat accent"><div class="label">المشاركات</div><div class="value">20</div></div><span class="btn sm">زر</span></div>
-        <label class="check tb-site"><input type="checkbox" id="tb-site" ${S.site ? 'checked' : ''}> <span><b>طبّقيه على الموقع كله</b><small>صفحة الدخول والصفحة الرئيسية وكل الصفحات.${other ? ` الموقع الآن بلون «${esc(other)}»، وترجع هي بلونها داخل صفحاتها.` : ''} اتركيه بدون علامة للدورات السابقة.</small></span></label>` : ''}`;
+        <label class="check tb-site"><input type="checkbox" id="tb-site" ${S.site ? 'checked' : ''}> <span><b>طبّقيه على الموقع كله</b><small>صفحة الدخول والصفحة الرئيسية وكل الصفحات.${other ? ` الموقع الآن بلون «${esc(other)}»، وترجع هي بلونها داخل صفحاتها.` : ''} بدون علامة يبقى الموقع بطابعه من الإعدادات ← «شكل الموقع».</small></span></label>` : ''}`;
     paint();
   }
   const paint = () => { const pv = body.querySelector('.tb-pv'); if (pv) pv.style.cssText = themeCss(S); };

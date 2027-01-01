@@ -6,6 +6,7 @@ import { avatarHtml, iconPicker, shrinkImage, trimImage } from '../imagepick.js'
 import { HOME_SECTIONS, PUBLIC_SECTIONS, announcementsHtml } from './dashboard.js';
 import { TOTAL_NUMS, COURSE_NUMS } from '../home.js';
 import { applyBranding, applyNameImage, nameImage } from '../app.js';
+import { rich, plain, mountRich } from '../rich.js';
 import { greeting, positionOf, setGreet, GREET } from '../staff.js';
 import { READY_FONTS, EXTRA_FONTS, useFont, fontStack, loadThemes } from '../theme.js';
 import '../eventlook.js'; // شكل أزرار الخطوط
@@ -22,6 +23,7 @@ export async function adminPane(el, tabKey, query = {}) {
   if (!isAdmin()) { el.innerHTML = `<div class="alert err">هذا التبويب للمديرة والمشرفة العامة فقط.</div>`; return; }
   if (tabKey === 'courseSetup') return courseSetupPane(el, query);
   if (tabKey === 'training') return (await import('./training-setup.js')).trainingPane(el);
+  if (tabKey === 'look') return (await import('./look-setup.js')).lookPane(el);
   if (tabKey === 'fonts') return (await import('./fonts-setup.js')).fontsPane(el);
   el.innerHTML = '<div id="as-pane"></div>';
   const P = () => el.querySelector('#as-pane');
@@ -56,7 +58,7 @@ export async function adminPane(el, tabKey, query = {}) {
       d.innerHTML = `<div class="grid-2">
         <div class="card"><div class="card-head"><h2>أيقونة الموقع</h2><button class="btn sm" id="logo-edit">${icon('edit')} تغيير الأيقونة</button></div>
           <div style="display:flex;gap:1rem;align-items:center">${avatarHtml(logo || '📖', '', 72)}<div class="muted" style="font-size:.9rem">تظهر في أعلى القائمة الجانبية، وفي صفحة الدخول، وفي تبويب المتصفح. يمكن اختيار إيموجي أو رفع صورة (يفضَّل مربعة).</div></div>
-          <form id="tag-form" style="margin-top:1.1rem"><div class="field" style="margin-bottom:.5rem"><label for="tag-in">العبارة تحت اسم «دفء التلاوة»</label><input id="tag-in" maxlength="80" value="${esc(tagline)}" placeholder="اكتبي عبارتكم القصيرة هنا"></div>
+          <form id="tag-form" style="margin-top:1.1rem"><div class="field" style="margin-bottom:.5rem"><label for="tag-in">العبارة تحت اسم «دفء التلاوة»</label><input id="tag-in" maxlength="160" value="${esc(tagline)}" placeholder="اكتبي عبارتكم القصيرة هنا"></div>
             <div class="muted" style="font-size:.85rem;margin-bottom:.6rem">تظهر تحت الاسم في كل الموقع: القائمة الجانبية وصفحة الدخول وصفحة الزوار والطالبات. إذا تركتيها فاضية ما يظهر شي تحت الاسم.</div>
             <button class="btn sm" type="submit">${icon('check')} حفظ العبارة</button></form>
           <div style="margin-top:1.1rem"><b>«دفء التلاوة» أعلى الجوال</b>
@@ -82,15 +84,16 @@ export async function adminPane(el, tabKey, query = {}) {
         <div class="card" style="margin-top:1.2rem"><div class="card-head"><h2>📣 الإعلانات والصور</h2><button class="btn sm" id="ann-add">${icon('plus')} إضافة إعلان</button></div>
           <div class="muted" style="margin-bottom:.4rem">صورة (مثل إعلان أو تصميم) مع عنوان ونص ورابط اختياري. تظهر أعلى الصفحة الرئيسية حسب الترتيب.</div>
           ${anns.map(a => `<div class="ann-admin" data-ann="${a.id}"><div class="thumb">${a.image ? `<img src="${a.image}" alt="">` : 'بدون صورة'}</div>
-            <div><b>${esc(a.title || '(بدون عنوان)')}</b> ${a.is_active ? '<span class="badge ok">ظاهر</span>' : '<span class="badge grey">مخفي</span>'} ${a.show_public ? '<span class="badge">يظهر للزوار</span>' : ''} ${a.show_to_supervisors ? '<span class="badge">يظهر للمشرفات</span>' : ''}
-              ${a.body ? `<div class="muted" style="font-size:.85rem;white-space:pre-line">${esc(a.body.slice(0, 160))}</div>` : ''}<small class="muted">الترتيب: ${a.sort_order}</small></div>
+            <div><b>${rich(a.title) || '(بدون عنوان)'}</b> ${a.is_active ? '<span class="badge ok">ظاهر</span>' : '<span class="badge grey">مخفي</span>'} ${a.show_public ? '<span class="badge">يظهر للزوار</span>' : ''} ${a.show_to_supervisors ? '<span class="badge">يظهر للمشرفات</span>' : ''}
+              ${a.body ? `<div class="muted" style="font-size:.85rem;white-space:pre-line">${a.body.length > 400 ? esc(plain(a.body).slice(0, 160)) + '…' : rich(a.body)}</div>` : ''}<small class="muted">الترتيب: ${a.sort_order}</small></div>
             <div style="white-space:nowrap"><button class="btn sm ghost" data-aedit>${icon('edit')}</button><button class="btn sm ghost" data-ahide>${a.is_active ? 'إخفاء' : 'إظهار'}</button><button class="btn sm danger" data-adel>${icon('trash')}</button></div></div>`).join('') || '<div class="muted">لا توجد إعلانات بعد.</div>'}</div>
         ${anns.some(a => a.is_active) ? `<div class="card" style="margin-top:1.2rem"><h2>معاينة</h2>${announcementsHtml(anns.filter(a => a.is_active))}</div>` : ''}`;
+      mountRich(d.querySelector('#tag-in'));
     };
     const annForm = a => {
       let img = a?.image || null;
       const m = modal({ title: a ? 'تعديل الإعلان' : 'إعلان جديد', wide: true, body: `
-        <div class="field"><label>العنوان</label><input id="an-title" maxlength="150" value="${esc(a?.title || '')}"></div>
+        <div class="field"><label>العنوان</label><input id="an-title" maxlength="250" value="${esc(a?.title || '')}"></div>
         <div class="field"><label>النص (اختياري)</label><textarea id="an-body" rows="3">${esc(a?.body || '')}</textarea></div>
         <div class="field"><label>رابط (اختياري، يبدأ بـ https://)</label><input id="an-link" dir="ltr" value="${esc(a?.link || '')}"></div>
         <div class="field"><label>الصورة</label><div id="an-prev" style="margin-bottom:.4rem">${img ? `<img src="${img}" style="max-width:100%;max-height:220px;border-radius:12px">` : '<span class="muted">لا توجد صورة</span>'}</div>
@@ -101,6 +104,7 @@ export async function adminPane(el, tabKey, query = {}) {
           <label><input type="checkbox" id="an-active" ${a ? (a.is_active ? 'checked' : '') : 'checked'}> ظاهر</label></div></div>`,
         foot: `<button class="btn" id="an-save">${icon('check')} حفظ</button><button class="btn ghost" data-close>إلغاء</button>` });
       const q = s2 => m.el.querySelector(s2);
+      mountRich(q('#an-title')); mountRich(q('#an-body'));
       const prev = () => { q('#an-prev').innerHTML = img ? `<img src="${img}" style="max-width:100%;max-height:220px;border-radius:12px">` : '<span class="muted">لا توجد صورة</span>'; };
       q('#an-file').addEventListener('change', async e => { try { img = await shrinkImage(e.target.files[0], 1200, 0.82); prev(); } catch (err) { toast(err.message, 'warn'); } });
       q('#an-noimg')?.addEventListener('click', () => { img = null; prev(); });
@@ -138,7 +142,7 @@ export async function adminPane(el, tabKey, query = {}) {
       }
       if (e.target.id !== 'tag-form') return; e.preventDefault();
       const inp = e.target.querySelector('#tag-in'), b = e.target.querySelector('button'), v = inp.value.replace(/\s+/g, ' ').trim(); b.disabled = true;
-      try { await saveBranding({ tagline: v }); tagline = v; inp.value = v; applyBranding(undefined, v); toast(v ? 'تم حفظ العبارة' : 'تم إخفاء العبارة'); } catch (err) { toastError(err); }
+      try { await saveBranding({ tagline: v }); tagline = v; applyBranding(undefined, v); toast(v ? 'تم حفظ العبارة' : 'تم إخفاء العبارة'); } catch (err) { toastError(err); }
       b.disabled = false;
     });
     d.addEventListener('click', async e => {

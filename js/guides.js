@@ -1,5 +1,6 @@
 // «الشروحات» (تحديث 100): عرض الفيديو والشرح المكتوب. تستعملها صفحة الطالبة والمعاينة في الإعدادات
 import { esc } from './ui.js';
+import { rich } from './rich.js';
 import { SUPABASE_URL } from './config.js';
 
 if (!document.getElementById('gd-css')) document.head.insertAdjacentHTML('beforeend', `<style id="gd-css">
@@ -27,7 +28,7 @@ export function guideHtml(x) {
   const v = !x.file && x.url && embedOf(x.url);
   return `${x.file ? `<video class="gd-f" controls playsinline preload="none" controlslist="nodownload" ${x.w && x.h ? `style="aspect-ratio:${+x.w}/${+x.h}"` : ''} ${/^data:image\/jpeg/.test(x.poster || '') ? `poster="${esc(x.poster)}"` : ''} src="${esc(fileUrl(x.file))}"></video>`
     : v ? `<div class="gd-v ${v.tall ? 'tall' : ''}"><iframe src="${esc(v.src)}" title="${esc(x.title)}" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" allow="encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe></div>`
-    : x.url && isLink(x.url) ? `<a class="btn secondary" href="${esc(x.url)}" target="_blank" rel="noopener">▶️ فتح الفيديو</a>` : ''}${x.text ? `<p class="gd-t">${esc(x.text)}</p>` : ''}`;
+    : x.url && isLink(x.url) ? `<a class="btn secondary" href="${esc(x.url)}" target="_blank" rel="noopener">▶️ فتح الفيديو</a>` : ''}${x.text ? `<p class="gd-t">${rich(x.text)}</p>` : ''}`;
 }
 /** صفحة الطالبة: g من student_guides */
 export function guidesPage(body, g) {

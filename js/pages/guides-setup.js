@@ -4,6 +4,7 @@ import { esc, formModal, confirmDialog, toast, toastError } from '../ui.js';
 import { icon } from '../icons.js';
 import { isUnsetLevel } from '../constants.js';
 import { guideHtml, isLink } from '../guides.js';
+import { mountRich } from '../rich.js';
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from '../config.js';
 
 const KEY = 'level_guides', MAX = 50, mb = n => (n / 1048576).toFixed(n < 10485760 ? 1 : 0);
@@ -64,6 +65,7 @@ export async function guidesPane(p) {
         ${x?.file ? '<label class="check"><input type="checkbox" name="drop"> حذف المقطع الحالي</label>' : ''}<div data-up-state role="status"></div></div>
       <div class="field"><label>الشرح المكتوب</label><textarea name="text" rows="7" maxlength="6000">${esc(x?.text || '')}</textarea></div>
       <details ${x?.url ? 'open' : ''}><summary>عندي رابط بدل المقطع</summary><div class="field"><input name="url" dir="ltr" inputmode="url" maxlength="500" aria-label="رابط الفيديو" value="${esc(x?.url || '')}" placeholder="https://"></div></details>`,
+      onOpen: form => mountRich(form.text),
       onSubmit: async (f, form) => {
         const file = f.video?.size ? f.video : null, say = t => { form.querySelector('[data-up-state]').innerHTML = t ? `<div class="alert" style="margin:.6rem 0 0">${t}</div>` : ''; };
         const y = { ...(f.drop ? {} : x), id: x?.id || crypto.randomUUID(), title: f.title.trim(), url: f.url.trim(), text: f.text.trim() };

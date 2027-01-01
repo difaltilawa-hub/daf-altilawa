@@ -10,8 +10,10 @@ export const GREET = 'أهلا بك';
 let greet = '';
 export const setGreet = v => { greet = v || ''; };
 export const greeting = (name, text = greet) => [text || GREET, name].filter(Boolean).join(' ');
+// المنصب تحت الاسم معرّف (تحديث 119). في القوائم والصلاحيات يبقى ROLE_SHORT
+const POSITION = { admin: 'المديرة', general_supervisor: 'المشرفة العامة', supervisor: 'المشرفة', teacher: 'المعلمة' };
 /** المنصب فقط بدون وصف الصلاحيات، بالمؤنث دائمًا */
-export const positionOf = p => rolesOf(p).map(r => ROLE_SHORT[r]).join(' + ');
+export const positionOf = p => rolesOf(p).map(r => POSITION[r] || ROLE_SHORT[r]).join(' + ');
 /** تحديث الاسم والصورة في القائمة الجانبية بعد تغييرهما */
 export const showMe = () => { const p = session.profile, a = document.querySelector('.user-chip [data-name]'); if (!a) return; a.textContent = nameOf(p); document.querySelector('#my-avatar').innerHTML = avatarHtml(p.avatar, p.full_name, 34); };
 

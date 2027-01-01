@@ -10,33 +10,36 @@ import { avatarHtml } from '../imagepick.js';
 import { positionOf, editName, editAvatar } from '../staff.js';
 import { VALUE_TYPES, REQ_KINDS, ROLE_SHORT, SECTIONS, TAG_COLORS } from '../constants.js';
 
-const TABS = [['tags', 'الخانات والعلامات'], ['levels', 'المستويات'], ['notes', 'أنواع الملاحظات'], ['reqs', 'أنواع الاستحقاقات'], ['course', 'إعدادات الدورة'], ['account', 'الحساب والصلاحيات']];
-export const SETTINGS_TABS = TABS;
-// كل الإعدادات في صفحة واحدة، مقسّمة في مجموعات (تحديث 019)
+// خمسة أزرار، وأقسام كل زر جنب بعض فوق المحتوى (تحديث 119). 'viewer' = للعرض فقط ولا يظهر للإدارة
 const GROUPS = [
-  { title: 'الطالبات والدورات', items: [['course', '📚', 'إعدادات الدورة', 'viewer'], ['levels', '📶', 'المستويات', 'viewer'], ['reqs', '📅', 'أنواع الاستحقاقات'], ['notes', '📝', 'أنواع الملاحظات'], ['tags', '🏷️', 'الخانات والعلامات'], ['studentView', '👁️', 'ما تراه الطالبة'], ['guides', '🎬', 'الشروحات']] },
-  { title: 'المشرفات والمعلمات', admin: true, items: [['courseSetup', '🗂️', 'دورات جديدة'], ['training', '🎓', 'تجربة المعلمات']] },
-  { title: 'الموقع والحسابات', items: [['fonts', '🔤', 'خطوط الموقع', true], ['home', '🎨', 'الصفحة الرئيسية والشعار', true], ['buttons', '🔘', 'أزرار القائمة'], ['counters', '⏱️', 'العداد'], ['reactions', '💬', 'الرسائل وتفاعلات الطالبات'], ['account', '👥', 'الحساب والصلاحيات']] },
+  { ic: '🎨', title: 'شكل الموقع', items: [['look', 'طابع الموقع'], ['fonts', 'خطوط الموقع'], ['home', 'الصفحة الرئيسية والشعار'], ['buttons', 'أزرار القائمة'], ['counters', 'العداد']] },
+  { ic: '🌸', title: 'صفحة الطالبة', items: [['studentView', 'ما تراه الطالبة'], ['guides', 'الشروحات'], ['reactions', 'الرسائل والتفاعلات']] },
+  { ic: '🗂️', title: 'الدورات والمعلمات', items: [['courseSetup', 'دورات جديدة'], ['training', 'تجربة المعلمات'], ['course', 'إعدادات الدورة', 'viewer'], ['levels', 'المستويات', 'viewer']] },
+  { ic: '📋', title: 'القوائم', items: [['reqs', 'الاستحقاقات'], ['notes', 'أنواع الملاحظات'], ['tags', 'الخانات والعلامات']] },
+  { ic: '👥', title: 'الحساب والصلاحيات', items: [['account', 'الحساب والصلاحيات']] },
 ];
-const ADMIN_KEYS = ['home', 'courseSetup', 'fonts', 'training'];
+const ADMIN_KEYS = ['look', 'home', 'courseSetup', 'fonts', 'training'];
 const SETUP_KEYS = { course: 'course', levels: 'teacherFields', symbols: 'symbols', challenge: 'challenge', report: 'report', teacherFields: 'teacherFields' }; // قوائم داخل «دورات جديدة» (تحديث 034)
 const ADMIN_ONLY = ['reactions', 'studentView', 'guides', 'counters'];
 export async function render(el, { query }) {
   const admin = isAdmin();
   if (admin && SETUP_KEYS[query.tab]) query = { ...query, open: SETUP_KEYS[query.tab], tab: 'courseSetup' };
-  const groups = GROUPS.filter(g => admin || !g.admin).map(g => ({ ...g, items: g.items.filter(i => admin ? i[3] !== 'viewer' : (!ADMIN_KEYS.includes(i[0]) && !ADMIN_ONLY.includes(i[0]))) })).filter(g => g.items.length);
-  const all = groups.flatMap(g => g.items.map(i => i[0]));
+  const groups = GROUPS.map(g => ({ ...g, items: g.items.filter(i => admin ? i[2] !== 'viewer' : (!ADMIN_KEYS.includes(i[0]) && !ADMIN_ONLY.includes(i[0]))) })).filter(g => g.items.length);
+  const all = groups.flatMap(g => g.items.map(i => i[0])), groupOf = k => groups.find(g => g.items.some(i => i[0] === k));
   let tab = all.includes(query.tab) ? query.tab : all[0];
-  el.innerHTML = `<div class="page-head"><div><h1>الإعدادات</h1><div class="sub">${admin ? 'كل إعدادات الموقع في مكان واحد. اختاري القسم من القائمة.' : 'عرض فقط — التعديل متاح للمديرة'}</div></div>${admin ? '<div class="actions"><a class="btn secondary" href="#/import-reports">📥 التقارير القديمة</a></div>' : ''}</div>
-    <div class="set-layout">
-      <nav class="set-menu card">${groups.map(g => `<div class="set-group"><div class="set-gtitle">${g.title}</div>${g.items.map(([k, ic, l]) => `<button type="button" data-tab="${k}" class="${k === tab ? 'active' : ''}"><span class="set-ic">${ic}</span><span>${l}</span></button>`).join('')}</div>`).join('')}</nav>
-      <div class="set-body"><div id="pane"></div></div>
-    </div>`;
-  el.querySelector('.set-menu').addEventListener('click', e => {
-    const b = e.target.closest('[data-tab]'); if (!b) return; tab = b.dataset.tab; query = {};
-    el.querySelectorAll('.set-menu [data-tab]').forEach(x => x.classList.toggle('active', x === b));
-    history.replaceState(null, '', '#/settings?tab=' + tab); draw();
+  el.innerHTML = `<div class="page-head"><div><h1>الإعدادات</h1><div class="sub">${admin ? 'اختاري الزر، وأقسامه تطلع لك فوق جنب بعض.' : 'عرض فقط، والتعديل متاح للمديرة'}</div></div>${admin ? '<div class="actions"><a class="btn secondary" href="#/import-reports">📥 التقارير القديمة</a></div>' : ''}</div>
+    <div class="set-layout"><nav class="set-menu card" aria-label="الإعدادات"></nav><div class="set-body"><nav class="tabs set-strip" aria-label="أقسام الإعدادات"></nav><div id="pane"></div></div></div>`;
+  const menu = () => {
+    const g = groupOf(tab), strip = el.querySelector('.set-strip');
+    el.querySelector('.set-menu').innerHTML = groups.map(x => `<button type="button" data-tab="${x.items[0][0]}" class="${x === g ? 'active' : ''}"${x === g ? ' aria-current="true"' : ''}><span class="set-ic" aria-hidden="true">${x.ic}</span><span><b>${x.title}</b>${x.items.length > 1 ? `<small>${x.items.map(i => i[1]).join('، ')}</small>` : ''}</span></button>`).join('');
+    strip.hidden = g.items.length < 2;
+    strip.innerHTML = g.items.map(([k, l]) => `<button type="button" class="tab-link${k === tab ? ' active' : ''}" data-tab="${k}"${k === tab ? ' aria-current="true"' : ''}>${l}</button>`).join('');
+  };
+  el.querySelector('.set-layout').addEventListener('click', e => {
+    const b = e.target.closest('.set-menu [data-tab], .set-strip [data-tab]'); if (!b) return; tab = b.dataset.tab; query = {};
+    menu(); history.replaceState(null, '', '#/settings?tab=' + tab); draw();
   });
+  menu();
   const pane = () => el.querySelector('#pane');
   const draw = async () => { pane().innerHTML = '<div class="loader"></div>'; try { if (ADMIN_KEYS.includes(tab)) { const m = await import('./admin-setup.js'); await m.adminPane(pane(), tab, query); } else await ({ tags, levels, notes, reqs, course, account, reactions, studentView: studentViewPane, guides: guidesPane, counters: countersPane, buttons: sideButtonsPane })[tab](pane()); } catch (e) { pane().innerHTML = `<div class="alert err">${esc(e.message)}</div>`; } };
 

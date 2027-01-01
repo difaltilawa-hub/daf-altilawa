@@ -1,4 +1,4 @@
-// شكل الدورة: الألوان (تحديث 061)، وخطوط الموقع كامل (تحديث 081)
+// شكل الدورة: الألوان (تحديث 061)، وخطوط الموقع كامل (تحديث 081)، وطابع الموقع نفسه (تحديث 119)
 // الشكل كله متغيرات CSS: شكل الموقع على <html>، وشكل صفحة الدورة على <body>، وشكل بطاقة الدورة على البطاقة نفسها
 import { sb } from './db.js';
 
@@ -20,7 +20,7 @@ export const lchHex = (L, C, H) => {
   for (;;) { r = lab2lin([L, C * Math.cos(H), C * Math.sin(H)]); if (C < .002 || r.every(v => v > -.001 && v < 1.001)) break; C *= .94; }
   return '#' + r.map(v => Math.round(255 * gam(Math.min(1, Math.max(0, v)))).toString(16).padStart(2, '0')).join('');
 };
-const lum = h => { const [r, g, b] = rgbOf(h).map(v => lin(v / 255)); return .2126 * r + .7152 * g + .0722 * b; };
+export const lum = h => { const [r, g, b] = rgbOf(h).map(v => lin(v / 255)); return .2126 * r + .7152 * g + .0722 * b; };
 /** خلفية فاتحة جدًا من نفس اللون */
 export const softBg = h => { const c = lch(h); return lchHex(.982, Math.min(c.C, .1) * .09, c.H); };
 
@@ -39,18 +39,27 @@ export function palette({ main, side, bg }) {
   v['grey-pink'] = v.muted = lchHex(.53, Math.min(m.C, .1) * .25, m.H);
   v.text = lchHex(.29, Math.min(m.C, .1) * .35, m.H);
   const sh = rgbOf(v['rose-800']).join(', ');
+  v.hc = v.sc = 'initial'; // لون العناوين المختار للموقع لا يدخل صفحات دورة لها لونها
   v.shadow = `0 2px 10px rgba(${sh}, .07)`; v['shadow-lg'] = `0 12px 40px rgba(${sh}, .18)`;
   return { vars: v, darker: m.L - L > .03 };
 }
 // الشكل الأصلي للموقع (نفس قيم style.css): للدورات السابقة داخل موقع بشكل دورة أخرى
 const BASE = {
   ivory: '#fffaf7', 'rose-50': '#fdf4f6', 'rose-100': '#f8e6ec', 'rose-200': '#efd0db', 'rose-300': 'initial', dusty: '#d7a9b8', 'rose-400': '#c4809a', 'rose-500': '#b0657f',
-  'rose-600': '#9a4f69', 'rose-700': '#7f3d55', 'rose-800': '#642f43', 'grey-pink': '#8f7c84', 'grey-pink-light': '#ece2e6', text: '#3d2b33', muted: '#8f7c84',
+  'rose-600': '#9a4f69', 'rose-700': '#7f3d55', 'rose-800': '#642f43', 'grey-pink': '#8f7c84', 'grey-pink-light': '#ece2e6', text: '#3d2b33', muted: '#8f7c84', hc: 'initial', sc: 'initial',
   shadow: '0 2px 10px rgba(122, 61, 85, 0.07)', 'shadow-lg': '0 12px 40px rgba(100, 47, 67, 0.18)',
   ...Object.fromEntries([50, 100, 200, 300, 400, 500, 600, 700, 800, 'line'].map(n => ['t-' + n, 'initial'])),
 };
 const css = v => Object.entries(v).map(([k, x]) => `--${k}:${x}`).join(';');
 export const baseCss = () => css(BASE);
+/** ألوان طابع الموقع كلها. l = { main, side, bg, head, sub, text } والفارغ تلقائي، وبدون main تبقى ألوان الموقع الأصلية */
+export function siteVars(l) {
+  const c = l.main && lch(l.main), v = c ? palette({ main: l.main, side: l.side || lchHex(.82, Math.min(c.C, .1) * .6, c.H), bg: l.bg || softBg(l.main) }).vars : { ...BASE, ...(l.bg && { ivory: palette({ main: l.bg, side: l.bg, bg: l.bg }).vars.ivory }) };
+  return { ...v, ...(l.head && { hc: l.head }), ...(l.sub && { sc: l.sub }), ...(l.text && { text: l.text }) };
+}
+export const siteCss = l => css(siteVars(l));
+/** نفس اللون أغمق بدرجة */
+export const darker = h => { const c = lch(h); return lchHex(Math.max(.12, c.L - .09), c.C, c.H); };
 
 // ------------------------------------------------ الخطوط
 const PLAIN = '"IBM Plex Sans Arabic", "Tajawal", "Segoe UI", Tahoma, sans-serif';
@@ -94,7 +103,7 @@ export const themeCss = t => css(palette(t).vars);
 
 // ------------------------------------------------ أشكال الدورات وتطبيقها
 const KEY = 'daf_look', HEX = /^#[0-9a-f]{6}$/;
-let themes = new Map(), fonts = null, site = null, page = null, pageSet = false;
+let themes = new Map(), fonts = null, site = null, own = '', page = null, pageSet = false;
 const cssCache = new Map();
 const cssOf = t => { if (!cssCache.has(t.course_id)) cssCache.set(t.course_id, themeCss(t)); return cssCache.get(t.course_id); };
 function setLook(look) {
@@ -102,19 +111,20 @@ function setLook(look) {
   const ok = (Array.isArray(list) ? list : []).filter(t => t && [t.main, t.side, t.bg].every(c => HEX.test(c)));
   themes = new Map(ok.map(t => [t.course_id, t])); site = ok.find(t => t.scope === 'site') || null; cssCache.clear();
   fonts = look?.fonts || (site ? { ...site, sub_font: site.head_font, name_font: site.head_font, one_home: true } : null); // قبل ملف 081: خطوط شكل الموقع
+  const l = Object.fromEntries(Object.entries(look?.fonts?.look || {}).filter(([, c]) => HEX.test(c || ''))); own = Object.keys(l).length ? siteCss(l) : '';
 }
 /** شكل الدورة كما يظهر الآن، أو '' إن كانت تتبع ما حولها */
-const courseCss = id => { const t = id && themes.get(id); return t ? cssOf(t) : id && site ? baseCss() : ''; };
+const courseCss = id => { const t = id && themes.get(id); return t ? cssOf(t) : id && site ? own || baseCss() : ''; };
 /** يوضع داخل وسم بطاقة الدورة: <details ... ${themeAttr(id)}> */
 export const themeAttr = id => { const c = courseCss(id); return c ? ` data-th style="${c.replace(/"/g, '&quot;')}"` : ''; };
 
 /** بعد رسم الهيكل أو تغيّر الشكل. القائمة الجانبية تبقى بشكل الموقع ولو كانت الصفحة بشكل دورة */
 export function applyTheme() {
-  document.documentElement.style.cssText = [site ? cssOf(site) : '', fontsCss(fonts)].filter(Boolean).join(';');
+  document.documentElement.style.cssText = [site ? cssOf(site) : own, fontsCss(fonts)].filter(Boolean).join(';');
   document.documentElement.toggleAttribute('data-one-home', !!fonts?.one_home);
   const c = page === site?.course_id ? '' : courseCss(page);
   document.body.style.cssText = c;
-  document.querySelectorAll('.sidebar, .topbar').forEach(e => { e.style.cssText = c ? (site ? cssOf(site) : baseCss()) : ''; e.toggleAttribute('data-th', !!c); });
+  document.querySelectorAll('.sidebar, .topbar').forEach(e => { e.style.cssText = c ? (site ? cssOf(site) : own || baseCss()) : ''; e.toggleAttribute('data-th', !!c); });
 }
 /** الصفحة الحالية تخص هذه الدورة */
 export function setPageCourse(id) { pageSet = true; if (page === (id || null)) return; page = id || null; applyTheme(); }

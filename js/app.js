@@ -2,6 +2,7 @@ import { sb, configured, session, run, arabicError, invalidate, rolesOf, isAdmin
 import { icon } from './icons.js';
 import { esc, $, toast, loader, modal } from './ui.js';
 import { nameOf, positionOf, setGreet } from './staff.js';
+import { rich } from './rich.js';
 import { avatarHtml, iconPicker } from './imagepick.js';
 import { ensureSaved, resumePending } from './savequeue.js';
 import { initUndo } from './undo.js';
@@ -87,7 +88,7 @@ const logoHtml = () => !LOGO ? icon('book') : LOGO.startsWith('data:image/') ? `
 export const nameImage = v => v === '' ? '' : v || 'icons/name.png';
 const barName = () => { const u = nameImage(NAME_IMG); return u ? `<img src="${esc(u)}" alt="دفء التلاوة">` : 'دفء التلاوة'; };
 export function applyNameImage(v) { NAME_IMG = v; const e = $('#bar-name'); if (e) e.innerHTML = barName(); }
-const brandHtml = () => `<div class="brand"><div class="brand-logo">${logoHtml()}</div><div><div class="brand-name">دفء التلاوة</div><div class="brand-sub"${TAGLINE ? '' : ' hidden'}>${esc(TAGLINE)}</div></div></div>`;
+const brandHtml = () => `<div class="brand"><div class="brand-logo">${logoHtml()}</div><div><div class="brand-name">دفء التلاوة</div><div class="brand-sub"${TAGLINE ? '' : ' hidden'}>${rich(TAGLINE)}</div></div></div>`;
 function setFavicon() {
   const link = document.querySelector('link[rel=icon]'); if (!link) return;
   if (!LOGO) { link.href = 'favicon.svg'; link.type = 'image/svg+xml'; return; }
@@ -98,7 +99,7 @@ function setFavicon() {
 /** تحديث الأيقونة والعبارة في كل مكان (بعد تغييرهما من صفحة الإدارة) */
 export function applyBranding(logo, tagline) {
   if (logo !== undefined) LOGO = logo || null;
-  if (tagline !== undefined) { TAGLINE = tagline || ''; document.querySelectorAll('.brand-sub').forEach(e => { e.textContent = TAGLINE; e.hidden = !TAGLINE; }); }
+  if (tagline !== undefined) { TAGLINE = tagline || ''; document.querySelectorAll('.brand-sub').forEach(e => { e.innerHTML = rich(TAGLINE); e.hidden = !TAGLINE; }); }
   document.querySelectorAll('.brand-logo').forEach(e => { e.innerHTML = logoHtml(); });
   setFavicon();
 }
