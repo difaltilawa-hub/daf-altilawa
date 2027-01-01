@@ -16,6 +16,7 @@ import { openAddToCourse } from './teachers.js';
 import { loadGroups, openGroupForm, loadMembers, membersHtml } from './supervision.js';
 import { activePeriodCounts } from '../withdrawn.js';
 import { fillMissing } from '../missing.js';
+import { foldAttr, foldBody } from '../fold.js';
 import { mountDue } from '../duetests.js';
 import { mountExcellence, loadStaffExcellence } from '../excellence.js';
 import { distributeBtn, openDistribute } from '../distribute.js';
@@ -23,15 +24,15 @@ import { loadCombined, combinedHtml, bindCombined } from './combined.js';
 import { loadCourseIcons, courseIconHtml, bindCourseIcons } from '../courseicons.js';
 import { periodCount, periodOrder, studentsText } from '../bycourse.js';
 
-/** معلمات الدورة ومجموعات مشرفاتها داخل صفحة الدورة (تحديث 037) */
+/** معلمات الدورة ومجموعات مشرفاتها داخل صفحة الدورة (تحديث 037)، كل منهما قائمة منسدلة (تحديث 104) */
 function mountStaff(box, course) {
   const row = (av, name, small, href, label, off, extra = '') => `<div class="bc-row" ${off ? 'style="opacity:.6"' : ''}>${av}<div><b>${esc(name)}</b><small>${esc(small)}</small>${extra}</div>${canOpen(href.split('/')[1]) ? `<a class="btn sm ghost" href="${href}">${label}</a>` : ''}</div>`;
-  const cardHtml = (ic, title, add, rows, none, sec) => `<div class="card-head"><h3>${icon(ic)} ${title}</h3>${canEdit(sec) ? `<button class="btn sm" data-add>${icon('plus')} ${add}</button>` : ''}</div>${rows.length ? rows.join('') : `<div class="bc-none">${none}</div>`}`;
-  box.innerHTML = '<div class="card" id="c-teachers"><div class="loader"></div></div><div class="card" id="c-groups"><div class="loader"></div></div>';
+  const cardHtml = (ic, title, add, rows, none, sec, more = '') => foldBody(`${icon(ic)} ${title} (${rows.length})`, '', `${canEdit(sec) ? `<div class="bc-bar"><button class="btn sm" data-add>${icon('plus')} ${add}</button></div>` : ''}${rows.length ? rows.join('') : `<div class="bc-none">${none}</div>`}${more}`);
+  box.innerHTML = [['c-teachers', 'user', 'المعلمات'], ['c-groups', 'flower', 'مجموعات المشرفات']].map(([k, ic, t]) => `<details class="card bc" id="${k}" ${foldAttr(course.id, k)}>${foldBody(`${icon(ic)} ${t}`, '', '<div class="loader"></div>')}</details>`).join('');
   // فشل أحد القسمين لا يوقف صفحة الدورة
   const part = (sel, load) => { const c = box.querySelector(sel);
     bindCourseIcons(c, () => c.icons, () => draw());
-    const draw = async () => { try { await load(c, draw); } catch (err) { c.innerHTML = `<div class="alert err" style="margin:0">${esc(err.message)}</div>`; } };
+    const draw = async () => { try { await load(c, draw); } catch (err) { c.innerHTML = `<summary><div class="alert err" style="margin:0">${esc(err.message)}</div></summary>`; } };
     draw(); };
   bindCombined(box.querySelector('#c-teachers'));
   part('#c-teachers', async (c, draw) => {
@@ -39,14 +40,14 @@ function mountStaff(box, course) {
     c.icons = icons;
     await activePeriodCounts(all.flatMap(t => t.teacher_periods), course.id);
     const list = all.map(t => ({ ...t, ps: t.teacher_periods.filter(p => p.course_id === course.id).sort(periodOrder) })).filter(t => t.ps.length || t.course_id === course.id).sort((a, b) => arCompare(a.full_name, b.full_name));
-    c.innerHTML = cardHtml('user', 'المعلمات', 'إضافة معلمة أو فترة', list.map(t => row(courseIconHtml(icons, { kind: 'teacher', ref: t.id, course, name: t.full_name, avatar: t.avatar }, 34), t.full_name, t.ps.map(p => `${p.name} (${periodCount(p)})`).join('، ') || 'لا توجد فترات بعد', `#/teacher/${t.id}?course=${course.id}`, 'صفحتها', !t.is_active)), 'ما أضفتِ معلمات لهذه الدورة بعد', 'teachers') + (list.some(t => t.ps.length) || combined.list.length ? combinedHtml(combined, course.id) : '');
+    c.innerHTML = cardHtml('user', 'المعلمات', 'إضافة معلمة أو فترة', list.map(t => row(courseIconHtml(icons, { kind: 'teacher', ref: t.id, course, name: t.full_name, avatar: t.avatar }, 34), t.full_name, t.ps.map(p => `${p.name} (${periodCount(p)})`).join('، ') || 'لا توجد فترات بعد', `#/teacher/${t.id}?course=${course.id}`, 'صفحتها', !t.is_active)), 'ما أضفتِ معلمات لهذه الدورة بعد', 'teachers', list.some(t => t.ps.length) || combined.list.length ? combinedHtml(combined, course.id) : '');
     c.querySelector('[data-add]')?.addEventListener('click', () => openAddToCourse(course, draw).catch(toastError));
   });
   part('#c-groups', async (c, draw) => {
     const [groups, icons, members] = await Promise.all([loadGroups(), loadCourseIcons({ course_id: course.id }), loadMembers()]), abs = g => g.kind === 'absence';
     c.icons = icons;
     const list = groups.filter(g => g.course_id === course.id).sort((a, b) => abs(a) - abs(b));
-    c.innerHTML = cardHtml('flower', 'مجموعات المشرفات', 'إضافة مجموعة', list.map(g => row(avatarHtml(g.icon || (abs(g) ? '🗂️' : '🌸'), g.name, 34), g.name, (abs(g) ? 'يتجمّع تلقائيًا' : studentsText(g.students_count)) + (g.is_active ? '' : ' · مؤرشفة'), `#/sgroup/${g.id}`, abs(g) ? 'فتح الحصر' : 'فتح المتابعة', !g.is_active, membersHtml(g, members, icons, course) + `<div data-miss="${g.id}" style="margin-top:.3rem"></div>`)), 'ما أضفتِ مجموعات لهذه الدورة بعد', 'groups') + (distributeBtn(list, course.id) ? `<div style="margin-top:.8rem">${distributeBtn(list, course.id)}</div>` : '');
+    c.innerHTML = cardHtml('flower', 'مجموعات المشرفات', 'إضافة مجموعة', list.map(g => row(avatarHtml(g.icon || (abs(g) ? '🗂️' : '🌸'), g.name, 34), g.name, (abs(g) ? 'يتجمّع تلقائيًا' : studentsText(g.students_count)) + (g.is_active ? '' : ' · مؤرشفة'), `#/sgroup/${g.id}`, abs(g) ? 'فتح الحصر' : 'فتح المتابعة', !g.is_active, membersHtml(g, members, icons, course) + `<div data-miss="${g.id}" style="margin-top:.3rem"></div>`)), 'ما أضفتِ مجموعات لهذه الدورة بعد', 'groups', distributeBtn(list, course.id) ? `<div style="margin-top:.8rem">${distributeBtn(list, course.id)}</div>` : '');
     c.querySelector('[data-distribute]')?.addEventListener('click', () => openDistribute(course, list, members, draw).catch(toastError));
     fillMissing(c);
     c.querySelector('[data-add]')?.addEventListener('click', () => openGroupForm(null, groups, draw, course.id).catch(toastError));
@@ -128,6 +129,7 @@ export async function render(el, { id }) {
   function drawTable() {
     const list = filtered();
     el.querySelector('#stats').innerHTML = statsHtml();
+    el.querySelector('#all-n').textContent = `(${enr.length})`;
     el.querySelector('#count').textContent = `المعروض: ${list.length} من ${enr.length}`;
     el.querySelector('#rows').innerHTML = list.length ? list.map(rowHtml).join('')
       : `<tr><td colspan="7">${emptyState(enr.length ? 'لا توجد نتائج مطابقة' : 'لا توجد طالبات مسجلات في هذه الدورة بعد', 'users')}</td></tr>`;
@@ -142,8 +144,7 @@ export async function render(el, { id }) {
   async function drawAbsent() {
     const list = await rpc('course_absent', { p_course: id }).catch(() => []), box = el.querySelector('#absent'); if (!box) return;
     const part = (key, title, hint) => { const l = list.filter(r => isAbsentStatus(r.missed) === key).sort((a, b) => a.missed - b.missed || arCompare(a.full_name, b.full_name));
-      return l.length ? `<details class="card" data-absent="${key}"><summary style="cursor:pointer"><b>${title} (${l.length})</b> <small class="muted">${hint}</small></summary>
-        <div style="display:flex;flex-wrap:wrap;gap:.4rem .6rem;margin-top:.8rem">${l.map(r => `<a class="badge ${key === 'lapsed' ? 'err' : 'warn'}" href="#/student/${r.student_id}">${esc(r.full_name)}</a>`).join('')}</div></details>` : ''; };
+      return l.length ? `<details class="card bc" data-absent="${key}" ${foldAttr(id, key)}>${foldBody(`${title} (${l.length})`, hint, `<div style="display:flex;flex-wrap:wrap;gap:.4rem .6rem">${l.map(r => `<a class="badge ${key === 'lapsed' ? 'err' : 'warn'}" href="#/student/${r.student_id}">${esc(r.full_name)}</a>`).join('')}</div>`)}</details>` : ''; };
     box.innerHTML = part('paused', '⏸️ المتوقفات عن هذه الدورة', 'كانت معنا وما سجلت من دورة إلى 3 دورات') + part('lapsed', '🔕 المنقطعات', 'ما سجلت 4 دورات أو أكثر');
     absentN = list.filter(r => isAbsentStatus(r.missed) === 'paused').length; el.querySelector('#stats').innerHTML = statsHtml();
   }
@@ -170,11 +171,7 @@ export async function render(el, { id }) {
     ${course.notes ? `<div class="alert">${esc(course.notes)}</div>` : ''}
     <div class="stats" id="stats"></div>
     <div class="bc-two no-print" id="staff"></div>
-    <div id="due" class="no-print"></div>
-    <div id="exc" class="no-print"></div>
-    <div id="absent" class="no-print"></div>
-    <div class="card">
-      <div class="card-head"><h3>${icon('users')} طالبات الدورة</h3></div>
+    <details class="card bc" id="c-students" ${foldAttr(id, 'c-students')}>${foldBody(`${icon('users')} طالبات الدورة <span id="all-n"></span>`, '', `
       <div class="filters">
         <div class="grow"><label>بحث</label><input type="search" id="q" placeholder="الاسم أو الرقم التعريفي"></div>
         <div><label>المستوى الحالي</label><select id="f-level">${options(lvUsed(), '', { empty: 'الكل' })}</select></div>
@@ -185,8 +182,10 @@ export async function render(el, { id }) {
       <div class="table-wrap"><table>
         <thead><tr><th class="num">#</th><th>الطالبة</th><th>المستوى الحالي</th><th>المشاركة</th><th>العلامات</th><th>ملاحظات هذه الدورة</th>${isAdmin() ? '<th></th>' : ''}</tr></thead>
         <tbody id="rows"></tbody>
-      </table></div>
-    </div>`;
+      </table></div>`)}</details>
+    <div id="due" class="no-print"></div>
+    <div id="exc" class="no-print"></div>
+    <div id="absent" class="no-print"></div>`;
   drawTable();
   mountStaff(el.querySelector('#staff'), course);
   mountDue(el.querySelector('#due'), course); // المستحقات للاختبار (تحديث 058)

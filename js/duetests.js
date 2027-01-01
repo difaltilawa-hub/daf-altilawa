@@ -11,6 +11,7 @@ import { juzLabel } from './constants.js';
 import { courseSequence } from './lapsed.js';
 import { isWithdrawn } from './withdrawn.js';
 import { plainName } from './normalize.js';
+import { foldAttr, foldBody } from './fold.js';
 
 // التنسيق هنا لا في style.css حتى لا يعتمد التحديث على رقم نسخة الملف في index.html
 if (!document.getElementById('jw-css')) document.head.insertAdjacentHTML('beforeend', '<style id="jw-css">.jw{background:#eeeaec!important;color:#6f6369!important;border:1px dashed #b9adb3!important;cursor:pointer;box-shadow:none}.jw:focus-visible{outline:3px solid var(--rose-400);outline-offset:1px}</style>');
@@ -104,10 +105,10 @@ export async function mountDue(box, course) {
   if (!box || !canOpen('juz')) return;
   try {
     const [{ due, later, teachers }, names] = await Promise.all([loadDue(course), courseNames()]), groups = byTeacher(due, teachers), title = g => g.id ? `طالبات المعلمة ${g.name}` : 'بدون معلمة في هذه الدورة';
-    box.innerHTML = `<div class="card" id="due-card"><div class="card-head"><h3>📝 المستحقات للاختبار (${due.length})</h3>${due.length ? '<button class="btn sm ghost" data-copy>📋 نسخ القائمة</button>' : ''}</div>
+    box.innerHTML = `<details class="card bc" id="due-card" ${foldAttr(course.id, 'due')}>${foldBody(`📝 المستحقات للاختبار (${due.length})`, '', `${due.length ? '<div class="bc-bar"><button class="btn sm ghost" data-copy>📋 نسخ القائمة</button></div>' : ''}
       ${due.length ? `<div class="muted" style="font-size:.85rem">أنهين الجزء في دورة سابقة، واختبارهن في هذه الدورة. اضغطي على الجزء لفتح الموافقات. ومن عندها أكثر من جزء يظهر الذي عليه الدور فقط.</div>
         ${groups.map(g => `<section data-due-teacher="${g.id}" style="margin-top:1rem"><h4 style="margin:0;color:var(--rose-700)">👩‍🏫 ${esc(title(g))} <span class="badge grey">${g.items.length}</span></h4>${g.items.map(x => rowHtml(x, course, names)).join('')}</section>`).join('')}` : '<div class="bc-none">ما في طالبة عليها اختبار في هذه الدورة</div>'}
-      ${later.length ? `<details data-later style="margin-top:.9rem"><summary style="cursor:pointer">${LATER} (${later.length})</summary>${later.map(x => rowHtml(x, course, names)).join('')}</details>` : ''}</div>`;
+      ${later.length ? `<details data-later style="margin-top:.9rem"><summary style="cursor:pointer">${LATER} (${later.length})</summary>${later.map(x => rowHtml(x, course, names)).join('')}</details>` : ''}`)}</details>`;
     box.querySelector('[data-copy]')?.addEventListener('click', async () => {
       const text = [`المستحقات للاختبار — ${course.name}`, ...groups.flatMap(g => ['', `${title(g)}:`, ...g.items.map((x, i) => `${i + 1}. ${x.s.full_name}: ${x.juz.map(j => juzLabel(j.n)).join('، ')}`)])].join('\n');
       try { await navigator.clipboard.writeText(text); toast('تم النسخ ✅'); } catch { toast('تعذّر النسخ', 'warn'); }

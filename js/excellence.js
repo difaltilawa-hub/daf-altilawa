@@ -5,6 +5,7 @@ import { esc, arCompare, confirmDialog, fmtDateTime, modal, toast, toastError } 
 import { plainName } from './normalize.js';
 import { countText } from './bycourse.js';
 import { themeAttr } from './theme.js';
+import { foldAttr, foldBody } from './fold.js';
 
 // التنسيق هنا لا في style.css حتى لا يعتمد التحديث على رقم نسخة الملف في index.html
 if (!document.getElementById('exc-css')) document.head.insertAdjacentHTML('beforeend', `<style id="exc-css">
@@ -50,10 +51,10 @@ export const starSummary = (P, staff) => { const l = P.enr.map(e => ({ e, x: sta
 export const starList = (l, cName) => `<span data-star="${l.length}"><b>🌟 ${times(l.length)}</b><br><small class="muted">${l.map(x => `${esc(cName(x.course_id))} ${esc(x.emoji)}`).join('، ')}</small></span>`;
 
 // ------------------------------------------------ صفحة الدورة: المتميزات ورسالتهن (للإدارة)
-const kept = new WeakMap(); // المفتوح وما كُتب ولم يُحفظ يبقى عند إعادة الرسم
+const kept = new WeakMap(); // ما كُتب ولم يُحفظ يبقى عند إعادة الرسم
 export async function mountExcellence(box, course, onChange = () => {}) {
   if (!box || !isAdmin()) return;
-  const S = kept.get(box) || { open: false, text: null }; kept.set(box, S);
+  const S = kept.get(box) || { text: null }; kept.set(box, S);
   let d; try { d = await rpc('course_excellence', { p_course: course.id }); }
   catch (e) { box.innerHTML = missing(e) ? '' : `<div class="alert err">${esc(e.message)}</div>`; return; }
   const by = (a, b) => arCompare(a.name, b.name), all = d.students.sort(by), auto = s => s.bad === 0 && s.gaps === 0, is = s => s.manual ?? auto(s);
@@ -62,8 +63,7 @@ export async function mountExcellence(box, course, onChange = () => {}) {
   const near = d.ended || list.length ? all.filter(s => !is(s) && s.manual == null && s.bad === 0 && s.gaps > 0) : [];
   const rest = all.filter(s => !is(s)), sent = d.message?.sent_at, saved = d.message?.body ?? DEFAULT_BODY, text = S.text ?? saved, seen = list.filter(s => s.seen).length;
   const chip = (s, act, label, t = '') => `<span class="exc-chip" data-s="${s.id}">${esc(plainName(s.name))}${t}<button type="button" data-act="${act}" aria-label="${label} ${esc(plainName(s.name))}" title="${label}">${label === 'إزالة' ? '✕' : act === 'on' ? '＋' : '↩'}</button></span>`;
-  box.innerHTML = `<details class="card" data-exc ${S.open ? 'open' : ''}><summary style="cursor:pointer"><b>${esc(d.emoji)} متميزات الدورة (${list.length})</b> <small class="muted">${sent ? `أُرسلت الرسالة ${fmtDateTime(sent)} · قرأتها ${seen} من ${list.length}` : 'ورسالة المتميزات'}</small></summary>
-    <div style="margin-top:.9rem">
+  box.innerHTML = `<details class="card bc" data-exc ${foldAttr(course.id, 'exc')}>${foldBody(`${esc(d.emoji)} متميزات الدورة (${list.length})`, sent ? `أُرسلت الرسالة ${fmtDateTime(sent)} · قرأتها ${seen} من ${list.length}` : 'ورسالة المتميزات', `
     <div class="alert">${d.ended ? `${sent ? '' : 'الدورة منتهية، فعبارة «طالبة متميزة» ظاهرة في صفحة كل وحدة منهن بدون إرسال. الرسالة ما توصل إلا إذا أرسلتيها.'}` || '«طالبة متميزة» والرسالة ظاهرتان في صفحة كل وحدة منهن.' : sent ? '«طالبة متميزة» والرسالة ظاهرتان في صفحة كل وحدة منهن.' : 'الدورة ما انتهت بعد. عبارة «طالبة متميزة» تظهر لهن لحالها بعد انتهائها، أو أول ما ترسلين الرسالة.'}</div>
     ${list.length ? `<div class="exc-chips" data-list>${list.map(s => chip(s, s.manual === true && !auto(s) ? 'clear' : 'off', 'إزالة', s.manual === true && !auto(s) ? ' <small class="muted">أضفتيها</small>' : '')).join('')}</div>` : '<div class="muted" style="margin:.6rem 0">ما فيه متميزات إلى الآن. تظهر الأسماء لما تكتمل كل خانات الدورة في متابعة المشرفات.</div>'}
     ${rest.length ? `<div class="exc-add"><select data-pick aria-label="إضافة متميزة"><option value="">إضافة متميزة بيدك…</option>${rest.map(s => `<option value="${s.id}">${esc(plainName(s.name))}</option>`).join('')}</select><button type="button" class="btn sm secondary" data-add>إضافة</button></div>` : ''}
@@ -72,9 +72,8 @@ export async function mountExcellence(box, course, onChange = () => {}) {
     <div class="field"><label for="exc-text">💌 رسالة المتميزات في هذه الدورة</label><textarea id="exc-text" maxlength="2000" rows="6">${esc(text)}</textarea>
       <small class="muted">{الاسم} اسم الطالبة، {الدورة} اسم الدورة، {الرمز} رمز التميز ${esc(d.emoji)}</small></div>
     <div class="actions" style="margin-top:.7rem">${sent ? '<button type="button" class="btn" data-save>حفظ التعديل</button>' : `<button type="button" class="btn" data-send ${list.length ? '' : 'disabled'}>إرسال للمتميزات (${list.length})</button><button type="button" class="btn secondary" data-save>حفظ بدون إرسال</button>`}
-      <button type="button" class="btn ghost" data-preview>👁️ معاينة</button>${sent ? '<button type="button" class="btn ghost" data-stop>إيقاف الرسالة</button>' : ''}</div></div></details>`;
+      <button type="button" class="btn ghost" data-preview>👁️ معاينة</button>${sent ? '<button type="button" class="btn ghost" data-stop>إيقاف الرسالة</button>' : ''}</div>`)}</details>`;
   const root = box.firstElementChild, ta = root.querySelector('#exc-text'), again = () => { onChange(); return mountExcellence(box, course, onChange); };
-  root.addEventListener('toggle', e => { if (e.target === root) S.open = root.open; });
   ta.addEventListener('input', () => { S.text = ta.value; });
   const manual = (id, v) => v == null ? run(sb.from('excellence_manual').delete().eq('course_id', course.id).eq('student_id', id)) : run(sb.from('excellence_manual').upsert({ course_id: course.id, student_id: id, excellent: v, updated_at: new Date().toISOString() }, { onConflict: 'course_id,student_id' }));
   const save = async (sent_at, msg) => { const body = ta.value.trim(); if (!body) return toast('اكتبي الرسالة أولًا', 'warn');
