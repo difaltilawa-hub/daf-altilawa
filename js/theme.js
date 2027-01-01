@@ -58,6 +58,8 @@ export function siteVars(l) {
   return { ...v, ...(l.head && { hc: l.head }), ...(l.sub && { sc: l.sub }), ...(l.text && { text: l.text }) };
 }
 export const siteCss = l => css(siteVars(l));
+/** العناوين العريضة (تحديث 120): مثل الخطوط، لكل الموقع ولو كانت ألوان دورة هي الظاهرة */
+export const boldCss = l => css({ ...(l?.headBold === true && { hb: '.045em' }), ...(l?.subBold === true && { sb: '.045em' }) });
 /** نفس اللون أغمق بدرجة */
 export const darker = h => { const c = lch(h); return lchHex(Math.max(.12, c.L - .09), c.C, c.H); };
 
@@ -120,7 +122,7 @@ export const themeAttr = id => { const c = courseCss(id); return c ? ` data-th s
 
 /** بعد رسم الهيكل أو تغيّر الشكل. القائمة الجانبية تبقى بشكل الموقع ولو كانت الصفحة بشكل دورة */
 export function applyTheme() {
-  document.documentElement.style.cssText = [site ? cssOf(site) : own, fontsCss(fonts)].filter(Boolean).join(';');
+  document.documentElement.style.cssText = [site ? cssOf(site) : own, fontsCss(fonts), boldCss(fonts?.look)].filter(Boolean).join(';');
   document.documentElement.toggleAttribute('data-one-home', !!fonts?.one_home);
   const c = page === site?.course_id ? '' : courseCss(page);
   document.body.style.cssText = c;

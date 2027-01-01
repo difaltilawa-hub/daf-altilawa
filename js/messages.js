@@ -1,4 +1,5 @@
 // الرسائل (تحديث 024 + 026): رسالة واحدة لأكثر من جهة، ردود طاقم العمل، تفاعلات الطالبات
+import { rich, plain, mountRich } from './rich.js';
 import { sb, run, rpc, session, isAdmin, isTeacher, isSupervisor } from './db.js';
 import { esc, modal, formModal, toast, toastError, confirmDialog, fmtDateTime } from './ui.js';
 import { shrinkImage } from './imagepick.js';
@@ -31,8 +32,8 @@ export function reactionsHtml(r) {
   return e.length ? `<span class="msg-reacts">${e.map(([k, n]) => `<span class="msg-react">${esc(k)} ${n}</span>`).join('')}</span>` : '';
 }
 function contentHtml(m, { fileLink = false } = {}) {
-  return `${m.title ? `<div class="msg-title">${esc(m.title)}</div>` : ''}
-    ${m.body ? `<div class="msg-body">${bodyHtml(m.body)}</div>` : ''}
+  return `${m.title ? `<div class="msg-title">${rich(m.title)}</div>` : ''}
+    ${m.body ? `<div class="msg-body">${rich(m.body)}</div>` : ''}
     ${m.image ? `<img class="msg-img" src="${esc(m.image)}" alt="صورة مرفقة">` : ''}
     ${m.file_name ? (fileLink && m.file_data ? `<a class="btn sm secondary msg-file" href="${esc(m.file_data)}" download="${esc(m.file_name)}">📎 ${esc(m.file_name)}</a>`
       : `<button type="button" class="btn sm secondary msg-file" data-msgfile="${m.id}">📎 ${esc(m.file_name)}</button>`) : ''}`;
@@ -65,7 +66,7 @@ export async function composeModal({ msg = null, onSaved } = {}) {
         <div class="help">الطالبات يشفن الرسالة من «🎓 دخول الطالبات» برقمها ورمز الدخول (أو آخر 4 أرقام من جوالها). رسائل «كل الطالبات» تظهر أيضًا في الصفحة الرئيسية العامة.</div></div>
       <div class="field"><label>طريقة الرد على الرسالة (لكل من وصلته)</label><select name="reply_mode">${REPLY_MODES.map(([k, l]) => `<option value="${k}" ${(m0.reply_mode || 'both') === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
         <div class="help">التفاعل والردود يظهرن لكل من وصلته الرسالة.</div></div>
-      <div class="field"><label>العنوان (اختياري)</label><input name="title" maxlength="200" value="${esc(m0.title)}"></div>
+      <div class="field"><label>العنوان (اختياري)</label><input name="title" maxlength="400" value="${esc(m0.title)}"></div>
       <div class="field"><label>نص الرسالة</label><textarea name="body" rows="5" maxlength="10000">${esc(m0.body)}</textarea></div>
       <div class="form-grid">
         <div class="field"><label>صورة (اختياري)</label><input type="file" id="m-img" accept="image/*"><div class="help" id="img-st">${img ? 'توجد صورة — <a href="#" id="img-rm">إزالة</a>' : ''}</div></div>
@@ -73,6 +74,7 @@ export async function composeModal({ msg = null, onSaved } = {}) {
       </div>`,
     onOpen: form => {
       form.addEventListener('change', e => { const s = e.target.closest('[data-tref]'); if (s) { const cb = s.closest('.msg-trow')?.querySelector('[data-t]'); if (cb) cb.checked = true; } });
+      mountRich(form.elements.title); mountRich(form.elements.body);
       form.addEventListener('click', e => {
         if (e.target.id === 'img-rm') { e.preventDefault(); img = null; form.querySelector('#img-st').textContent = 'أُزيلت الصورة'; }
         if (e.target.id === 'file-rm') { e.preventDefault(); file = null; form.querySelector('#file-st').textContent = 'أُزيل الملف'; }
@@ -121,7 +123,7 @@ export async function mountMessages(box, { title = '✉️ الرسائل' } = {
   const itemHtml = m => {
     const unread = m.to_me && !m.is_read, open = state.open.has(m.id), canEditMsg = m.mine || isAdmin();
     return `<details class="msg-item ${unread ? 'unread' : ''}" data-id="${m.id}" ${open ? 'open' : ''}>
-      <summary><span class="msg-sum">${unread ? '🔴 ' : ''}<b>${esc(m.title || (m.body || '').slice(0, 70) || (m.image ? 'صورة' : 'ملف'))}</b></span>
+      <summary><span class="msg-sum">${unread ? '🔴 ' : ''}<b>${esc(plain(m.title) || plain(m.body).slice(0, 70) || (m.image ? 'صورة' : 'ملف'))}</b></span>
         <span class="msg-meta"><span class="muted">${m.mine ? 'أرسلتِها' : 'من: ' + esc(m.sender_name || '')} · ${fmtDateTime(m.created_at)}</span>
         ${m.replies ? `<span class="badge">💬 ${m.replies}</span>` : ''}${reactionsHtml(m.reactions)}</span></summary>
       <div class="msg-to">إلى: ${(m.targets || []).map(t => `<span class="badge grey">${esc(t.label)}</span>`).join(' ')}</div>

@@ -1,5 +1,6 @@
 // زر «تراجع» (تحديث 067): يرجع آخر ما فعلته صاحبة الحساب كما كان، خطوة خطوة، خلال ٢٤ ساعة.
 // السجل والتراجع نفسه في قاعدة البيانات (067_undo.sql). قبل تنفيذ الملف لا يظهر الزر.
+import { plain } from './rich.js';
 import { sb, session, run, invalidate } from './db.js';
 import { esc, modal, toast, toastError, fmtDateTime } from './ui.js';
 import { ensureSaved } from './savequeue.js';
@@ -28,7 +29,7 @@ const RELOAD = new Set(['app_settings', 'course_themes', 'site_fonts', 'profiles
 const count = (n, [one, many]) => n === 1 ? one : n === 2 ? `${many} (2)` : `${many} (${n})`;
 export function itemText({ t, op, n, names = [] }) {
   const what = SETTINGS[t] || count(n, N[t] || ['بيانات', 'بيانات']);
-  return `${OP[op]} ${what}${names.length ? `: ${names.slice(0, 3).join('، ')}${n > names.length && names.length >= 3 ? ' وغيرهن' : ''}` : ''}`;
+  return `${OP[op]} ${what}${names.length ? `: ${names.slice(0, 3).map(plain).join('، ')}${n > names.length && names.length >= 3 ? ' وغيرهن' : ''}` : ''}`;
 }
 const actionHtml = a => a.items.length ? `<ul class="un-items">${a.items.slice(0, 6).map(i => `<li>${esc(itemText(i))}</li>`).join('')}${a.items.length > 6 ? '<li>وتغييرات أخرى معها</li>' : ''}</ul>` : '<p>تغيير بلا أثر باقٍ</p>';
 

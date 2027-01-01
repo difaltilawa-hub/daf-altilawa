@@ -1,6 +1,6 @@
 // صفحة المجموعة في الفعالية (تحديث 110): تُفتح بالرابط الخاص بلا دخول، وليس فيها أي رابط لباقي الموقع أو المجموعات.
 // الإعجاب بدون حساب: الجهاز يُعرف برمز عشوائي محفوظ فيه.
-import { rich } from './rich.js';
+import { rich, plain } from './rich.js';
 import { rpc } from './db.js';
 import { esc, toast, toastError, confirmDialog, formModal, loader } from './ui.js';
 import { setPageCourse } from './theme.js';
@@ -27,7 +27,7 @@ export async function renderEvent(root, token, brand) {
   const gone = () => { el.innerHTML = '<div class="card" style="text-align:center"><h2>الرابط غير صحيح أو انتهت الفعالية</h2><p class="muted">اطلبي الرابط من مشرفتك.</p></div>'; };
   try { await load(); } catch (e) { el.innerHTML = `<div class="card" style="text-align:center"><p>${esc(noSql(e) ? 'هذه الصفحة لم تُجهّز بعد.' : e.message)}</p><button class="btn" onclick="location.reload()">إعادة المحاولة</button></div>`; return; }
   if (!d) return gone();
-  setPageCourse(d.course_id); document.title = d.title;
+  setPageCourse(d.course_id); document.title = plain(d.title);
 
   const likeBtn = x => d.view !== 'likes' ? '' : d.stage === 'vote'
     ? `<button type="button" class="ev-like" data-like="${x.id}" aria-pressed="${!!x.liked}" aria-label="إعجاب بصورة ${esc(x.name)}، ${likesText(x.likes)}">${HEART}<span>${x.likes}</span></button>` : `<span class="ev-like" title="${likesText(x.likes)}">${HEART}<span>${x.likes}</span></span>`;
@@ -63,7 +63,7 @@ export async function renderEvent(root, token, brand) {
     const line = st === 'vote' ? (vote ? 'اضغطي على القلب في كل صورة تعجبك. تقدرين تختارين أكثر من صورة.' : '') : st === 'ended' ? (vote ? 'انتهى التصويت. شكرًا لمشاركتكن 🌸' : 'انتهت الفعالية. شكرًا لمشاركتكن 🌸')
       : d.adding ? (d.view === 'none' ? 'أرسلي صورتك من هنا.' : `أرسلي صورتك من هنا. تظهر الصور للجميع ${vote ? 'عند بدء التصويت' : 'بعد انتهاء الإرسال'}.`) : st === 'collect' ? `انتهى وقت إرسال الصور.${vote ? ' انتظري بدء التصويت 🌸' : ''}` : 'نجهّز الفعالية، وتبدأ قريبًا 🌸';
     const mine = d.adding || d.mine.length ? `<div class="card" id="ev-add"><div class="card-head"><h2>صوري</h2>${d.adding && d.mine.length < 3 ? '<button type="button" class="btn" id="ev-send">📷 إضافة صورة</button>' : ''}</div>${d.mine.length ? d.mine.map(x => `<div class="ev-mine">${picImg(x.id, x.name)}<div><b>${esc(x.name)}</b><br><span class="badge ${STATUS[x.status][1]}">${STATUS[x.status][0]}</span></div>${d.adding ? `<button type="button" class="btn sm ghost" data-unsend="${x.id}">حذف</button>` : ''}</div>`).join('') : '<p class="muted" style="margin:0">ما أرسلتِ صورة بعد.</p>'}</div>` : '';
-    el.innerHTML = `<div class="card ev-head"><h1${lookAttr(d.look, 'title')}>${esc(d.title)}</h1><span class="ev-g">${esc(d.name)}</span>${d.about ? `<p class="ev-about"${lookAttr(d.look, 'about')}>${rich(d.about)}</p>` : ''}${line ? `<p class="muted" id="ev-line"${lookAttr({ about: { font: d.look?.about?.font } }, 'about')}>${line}</p>` : ''}${d.until ? `<div style="margin-top:1rem">${untilHtml(d, st === 'vote' ? (vote ? 'ينتهي التصويت بعد' : 'تنتهي الفعالية بعد') : 'ينتهي إرسال الصور بعد')}</div>` : ''}</div>
+    el.innerHTML = `<div class="card ev-head"><h1${lookAttr(d.look, 'title')}>${rich(d.title)}</h1><span class="ev-g">${esc(d.name)}</span>${d.about ? `<p class="ev-about"${lookAttr(d.look, 'about')}>${rich(d.about)}</p>` : ''}${line ? `<p class="muted" id="ev-line"${lookAttr({ about: { font: d.look?.about?.font } }, 'about')}>${line}</p>` : ''}${d.until ? `<div style="margin-top:1rem">${untilHtml(d, st === 'vote' ? (vote ? 'ينتهي التصويت بعد' : 'تنتهي الفعالية بعد') : 'ينتهي إرسال الصور بعد')}</div>` : ''}</div>
       ${st === 'ended' && vote && one ? `<div class="card ev-head" id="ev-win"><h2 style="margin:0">🏆 الأعلى تصويتًا: ${esc(one.name)}</h2>${one.likes ? `<div class="muted">${likesText(one.likes)}</div>` : ''}</div>` : ''}
       ${d.entries.length ? '' : mine}
       ${d.entries.length ? '<div class="ev-wall" id="ev-wall"></div>' : ['vote', 'ended'].includes(st) && d.view !== 'none' ? '<div class="card" style="text-align:center">لا توجد صور بعد</div>' : ''}

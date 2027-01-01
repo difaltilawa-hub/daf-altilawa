@@ -1,6 +1,6 @@
 // الفعاليات للإدارة والمشرفات (تحديث 110): #/events قائمة، و#/events/<id> فعالية واحدة بكل صفحات مجموعاتها.
 // الإدارة ترى كل المجموعات وتدير الفعالية. المشرفة ترى صفحة مجموعتها: تنسخ الرابط وتقبل الصور وتضيفها.
-import { mountRich } from '../rich.js';
+import { rich, plain, mountRich } from '../rich.js';
 import { rpc, isAdmin } from '../db.js';
 import { setPageCourse } from '../theme.js';
 import { esc, options, formModal, modal, toast, toastError, confirmDialog, emptyState, loader } from '../ui.js';
@@ -14,7 +14,7 @@ import { stageText, pageUrl, ranked, MEDAL, HEART, picLoader, picImg, readPic, v
 const badge = e => { const [t, c] = stageText(e); return `<span class="badge ${c}">${t}</span>`; };
 const ok = p => p.entries.filter(x => x.status === 'ok'), waiting = p => p.entries.filter(x => x.status === 'waiting'), sum = (l, f) => l.reduce((n, x) => n + f(x), 0);
 const eventRow = (e, course) => { const w = sum(e.pages || [], p => waiting(p).length);
-  return `<div class="bc-row"><span style="font-size:1.5rem" aria-hidden="true">📷</span><div><b>${esc(e.title)}</b> ${badge(e)}<small>${course ? `${esc(e.course)} · ` : ''}الصور: ${sum(e.pages || [], p => ok(p).length)}${w ? ` · بانتظار القبول: ${w}` : ''}</small></div><a class="btn sm ghost" href="#/events/${e.id}">فتح</a></div>`; };
+  return `<div class="bc-row"><span style="font-size:1.5rem" aria-hidden="true">📷</span><div><b>${rich(e.title)}</b> ${badge(e)}<small>${course ? `${esc(e.course)} · ` : ''}الصور: ${sum(e.pages || [], p => ok(p).length)}${w ? ` · بانتظار القبول: ${w}` : ''}</small></div><a class="btn sm ghost" href="#/events/${e.id}">فتح</a></div>`; };
 
 /** زر «الفعاليات» أعلى صفحة الدورة (تحديث 111): يعرض عددها، ويفتح نافذة فيها فعاليات الدورة وإضافة فعالية */
 export function mountEvents(btn, course) {
@@ -36,15 +36,15 @@ function eventForm(e, courseId, done) {
   const time = (k, label, help) => `<div class="field" data-f="${k}"><label for="ef-${k}">${label}</label><input type="datetime-local" id="ef-${k}" name="${k}" value="${toMakkah(e?.[k])}"><div class="help">${help}</div></div>`;
   const sw = (k, label, help, on) => `<div class="field" data-f="${k}"><label class="check"><input type="checkbox" name="${k}" ${on ? 'checked' : ''}> ${label}</label><div class="help">${help}</div></div>`;
   formModal({ title: e ? 'إعدادات الفعالية' : 'إضافة فعالية تصوير', submitText: e ? 'حفظ' : 'إنشاء الفعالية', fields: `
-    <div class="field"><label for="ef-t">اسم الفعالية</label><input id="ef-t" name="title" required maxlength="120" value="${esc(e?.title || '')}" placeholder="مثال: مسابقة أجمل صورة">${lookField('title', e?.look)}</div>
-    <div class="field"><label for="ef-a">نص للطالبات (اختياري)</label><textarea id="ef-a" name="about" rows="3" maxlength="1000" placeholder="فكرة الفعالية وشروطها">${esc(e?.about || '')}</textarea>${lookField('about', e?.look)}</div>
+    <div class="field"><label for="ef-t">اسم الفعالية</label><input id="ef-t" name="title" required maxlength="300" value="${esc(e?.title || '')}" placeholder="مثال: مسابقة أجمل صورة">${lookField('title', e?.look)}</div>
+    <div class="field"><label for="ef-a">نص للطالبات (اختياري)</label><textarea id="ef-a" name="about" rows="3" maxlength="2000" placeholder="فكرة الفعالية وشروطها">${esc(e?.about || '')}</textarea>${lookField('about', e?.look)}</div>
     ${sw('can_add', 'الطالبات يضفن صورهن من الرابط', 'بدونه تضيف الصور الإدارة والمشرفة فقط.', e ? e.can_add : true)}
     ${sw('approve', 'لا تظهر صورة الطالبة إلا بعد القبول', 'تقبلها مشرفتها أو الإدارة.', e ? e.approve : true)}
     <div class="field"><label for="ef-v">ماذا ترى الطالبات؟</label><select id="ef-v" name="view">${options([{ id: 'likes', name: 'الصور مع التصويت' }, { id: 'show', name: 'الصور بدون تصويت' }, { id: 'none', name: 'لا يرين صور بعضهن' }], e?.view || 'likes')}</select></div>
     <div class="field"><label for="ef-w">الصفحات</label><select id="ef-w" name="whole">${options([{ id: '', name: 'صفحة ورابط لكل مجموعة' }, { id: '1', name: 'صفحة واحدة لكل طالبات الدورة' }], e?.whole ? '1' : '')}</select></div>
     ${time('collect_until', 'آخر موعد لإرسال الصور (اختياري)', 'بتوقيت مكة. يظهر للطالبات عداد، ويقفل الإرسال وحده.')}
     ${time('ends_at', 'موعد انتهاء التصويت (اختياري)', 'بتوقيت مكة. يظهر للطالبات عداد، وينتهي التصويت وحده. بدون موعد تنهينه بالزر.')}`,
-  onOpen: f => { mountRich(f.about); mountLook(f); const sync = () => { f.querySelector('[data-f=approve]').hidden = f.querySelector('[data-f=collect_until]').hidden = !f.can_add.checked; f.querySelector('[data-f=ends_at] label').textContent = `موعد انتهاء ${f.view.value === 'likes' ? 'التصويت' : 'الفعالية'} (اختياري)`; }; f.addEventListener('change', sync); sync(); },
+  onOpen: f => { mountRich(f.title); mountRich(f.about); mountLook(f); const sync = () => { f.querySelector('[data-f=approve]').hidden = f.querySelector('[data-f=collect_until]').hidden = !f.can_add.checked; f.querySelector('[data-f=ends_at] label').textContent = `موعد انتهاء ${f.view.value === 'likes' ? 'التصويت' : 'الفعالية'} (اختياري)`; }; f.addEventListener('change', sync); sync(); },
   onSubmit: async f => {
     const c = f.can_add ? fromMakkah(f.collect_until) : null, v = fromMakkah(f.ends_at);
     if (c && v && c >= v) { toast('موعد انتهاء التصويت لازم يكون بعد آخر موعد لإرسال الصور', 'warn'); return false; }
@@ -93,7 +93,7 @@ export async function render(el, { id }) {
   }
   function draw() {
     const stat = (t, n, h, c) => `<div class="stat ${c}"><div class="label">${t}</div><div class="value">${n}</div>${h ? `<div class="hint">${h}</div>` : ''}</div>`;
-    el.innerHTML = `<div class="page-head"><div><h1>${esc(e.title)}</h1><div class="sub">${adm ? `<a href="#/course/${e.course_id}">${esc(e.course)}</a>` : esc(e.course)}</div></div>${adm ? `<div class="actions"><button type="button" class="btn secondary" data-edit>${icon('settings')} إعدادات الفعالية</button><button type="button" class="btn danger" data-del>حذف الفعالية</button></div>` : ''}</div>
+    el.innerHTML = `<div class="page-head"><div><h1>${rich(e.title)}</h1><div class="sub">${adm ? `<a href="#/course/${e.course_id}">${esc(e.course)}</a>` : esc(e.course)}</div></div>${adm ? `<div class="actions"><button type="button" class="btn secondary" data-edit>${icon('settings')} إعدادات الفعالية</button><button type="button" class="btn danger" data-del>حذف الفعالية</button></div>` : ''}</div>
       <div class="stats">${stat('الصور المقبولة', sum(e.pages, p => ok(p).length), '', 'accent')}${stat('بانتظار القبول', sum(e.pages, p => waiting(p).length), '', 'warn')}${votes() ? stat('الإعجابات', sum(e.pages, p => sum(ok(p), x => x.likes)), '', 'ok') + stat('المشاركات في التصويت', sum(e.pages, p => p.voters), 'محسوبة بعدد الأجهزة', '') : ''}</div>
       ${stageHtml()}${e.pages.map(pageHtml).join('') || '<div class="alert warn">لا توجد مجموعات مشرفات في هذه الدورة بعد. أضيفيها من صفحة الدورة ثم ارجعي هنا، فتظهر صفحاتها.</div>'}`;
     el.querySelectorAll('[data-evp]').forEach(d => d.addEventListener('toggle', () => d.open ? closed.delete(d.dataset.evp) : closed.add(d.dataset.evp)));
@@ -132,7 +132,7 @@ export async function render(el, { id }) {
     if (s.name) { const x = find(s.name); return formModal({ title: 'تعديل الاسم والوصف', fields: `<div class="field"><label for="en-n">اسم صاحبة الصورة</label><input id="en-n" name="name" required maxlength="80" value="${esc(x.name)}"></div><div class="field"><label for="en-t">وصف قصير (اختياري)</label><input id="en-t" name="note" maxlength="300" value="${esc(x.note || '')}"></div>`, onSubmit: async f => { await rpc('event_entry_save', { p_entry: x.id, p_name: f.name, p_note: f.note }); toast('تم الحفظ'); await again(); } }); }
     if (s.rm) { const x = find(s.rm); if (!(await confirmDialog(`حذف صورة «${x.name}» نهائيًا${x.likes ? ` مع ${likesText(x.likes)}` : ''}؟ لا يمكن التراجع.`, { danger: true, confirmText: 'حذف' }))) return; await act(() => rpc('event_entry_delete', { p_entry: x.id }), 'تم الحذف'); v?.close(); return; }
     if ('edit' in s) return eventForm(e, e.course_id, () => again().catch(toastError));
-    if ('del' in s) { if (!(await confirmDialog(`حذف الفعالية «${e.title}» بكل صورها وأصواتها نهائيًا؟ نزّلي الصور التي تحتاجينها أولًا.`, { danger: true, confirmText: 'حذف الفعالية', requireText: 'حذف' }))) return; try { await rpc('event_delete', { p_id: e.id }); toast('حُذفت الفعالية'); location.hash = '#/course/' + e.course_id; } catch (err) { toastError(err); } return; }
+    if ('del' in s) { if (!(await confirmDialog(`حذف الفعالية «${plain(e.title)}» بكل صورها وأصواتها نهائيًا؟ نزّلي الصور التي تحتاجينها أولًا.`, { danger: true, confirmText: 'حذف الفعالية', requireText: 'حذف' }))) return; try { await rpc('event_delete', { p_id: e.id }); toast('حُذفت الفعالية'); location.hash = '#/course/' + e.course_id; } catch (err) { toastError(err); } return; }
     if (s.stage) { const w = sum(e.pages, p => waiting(p).length); let q = null;
       if (s.stage === 'vote' && e.stage !== 'ended') q = `${w ? `باقي ${w} بانتظار القبول، ولن تظهر حتى تُقبل. ` : ''}${votes() ? 'تظهر الصور المقبولة للطالبات ويبدأ التصويت، ويُقفل إرسال الصور.' : 'تظهر الصور المقبولة للطالبات، ويُقفل إرسال الصور.'}`;
       if (s.stage === 'ended') q = votes() ? 'يُقفل التصويت وتظهر النتيجة للطالبات.' : 'تنتهي الفعالية عند الطالبات.';

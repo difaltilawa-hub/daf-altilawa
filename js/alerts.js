@@ -3,6 +3,7 @@
 // والحذف يخصها وحدها ولا يغيّر البيانات، وتقدر ترجّعه من «المحذوفة». إذا حدث شيء جديد للطالبة نفسها يرجع تنبيهها.
 //   الإدارة: كل الأنواع. المشرفة: مجموعاتها والرسائل. المعلمة: الرسائل.
 // عنصر = { type, href, title, sub, parts: [{ key, text }] }. يختفي إذا حُذفت كل أجزائه، ويعرض ما لم يُحذف منها.
+import { plain } from './rich.js';
 import { makkahTime } from './uploads.js';
 import { sb, run, rpc, fetchAll, getCourses, isAdmin, isSupervisor, isTeacher, canEdit, session } from './db.js';
 import { esc, modal, toast, toastError, fmtDate, loader, arCompare } from './ui.js';
@@ -37,7 +38,7 @@ const uploads = async () => (await rpc('my_uploads_waiting').catch(e => { if (['
   parts: [{ key: `upl|${u.id}|${new Date(u.sent_at).getTime()}`, text: `${u.kind === 'card' ? 'تعويض' : 'نسخ'}: الأسبوع ${u.w} اللقاء ${u.d}، أرسلته ${makkahTime(u.sent_at)}` }] }));
 
 /** صور أرسلتها الطالبات في فعالية ولم تُقبل بعد (تحديث 110). المفتاح فيه رقم آخر صورة: صورة جديدة ترجع التنبيه */
-const eventPics = async () => (await rpc('my_events_waiting').catch(e => { if (['PGRST202', '42883'].includes(e.raw?.code)) return []; throw e; })).map(x => ({ type: 'evt', href: `#/events/${x.event}`, title: x.title, sub: x.group, parts: [{ key: `evt|${x.page}|${x.last}`, text: `بانتظار قبولك: ${x.n}` }] }));
+const eventPics = async () => (await rpc('my_events_waiting').catch(e => { if (['PGRST202', '42883'].includes(e.raw?.code)) return []; throw e; })).map(x => ({ type: 'evt', href: `#/events/${x.event}`, title: plain(x.title), sub: x.group, parts: [{ key: `evt|${x.page}|${x.last}`, text: `بانتظار قبولك: ${x.n}` }] }));
 
 /** اختبارات سجّلتها المعلمات ولم تعتمد الإدارة نتيجتها. تُفحص الدورات التي فيها علامات بلا نتيجة فقط */
 async function exams() {
