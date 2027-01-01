@@ -4,6 +4,7 @@ import { sb } from './db.js';
 import { esc, fmtDate, modal, toast, toastError, loader, confirmDialog } from './ui.js';
 import { icon } from './icons.js';
 import { themeAttr } from './theme.js';
+import { bookingWaits, bookingPage, whenText } from './booking.js';
 import { meetText, sentHtml, wordsHtml, picsHtml, viewPic, readPics, MAX_PICS, noSql } from './uploads.js';
 
 const I = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
@@ -60,15 +61,16 @@ const askTeacher = '<p>اسألي معلمتك عن الكلمات المطلو�
 const section = t => `<div class="section-title">${t}</div>`;
 
 /** هيكل صفحة الطالبة. d من student_messages، وarea من student_area، وmessages(box) ترسم الرسائل */
-export function renderArea(root, token, d, area, { tab, guides, unread, go, messages, account, push }) {
+export function renderArea(root, token, d, area, { tab, guides, booking, unread, go, messages, account, push }) {
   const seenKey = 'dt_seen_al_' + (d.id || d.name), seen = new Set(JSON.parse(localStorage.getItem(seenKey) || '[]'));
   if (tab === 'guides' && !guides?.any) tab = 'home';
   const lv = guides?.change, alerts = alertsOf(area, unread), more = !!guides?.items.length;
   if (lv) alerts.unshift({ k: 'lv|' + lv.id, ic: '📶', t: `${lv.first ? 'تم تحديد مستواكِ:' : 'تم تغيير مستواكِ إلى'} ${esc(lv.name)}`, s: more ? 'راجعي طريقة الإنجاز' : '', tab: more ? 'guides' : 'profile' });
+  for (const o of bookingWaits(booking)) alerts.unshift({ must: true, ic: o.kind === 'fix' ? '🔄' : '🎖', t: o.kind === 'fix' ? esc(booking.ask) : 'حجز المتميزات مفتوح لك', s: o.kind === 'fix' ? `المعلمة ${o.period?.teacher || ''} · ${whenText(o.period || {})}` : 'اختاري الفترة اللي تناسبك', tab: 'msgs' }); // تحديث 103
   const fresh = alerts.filter(a => a.must || !seen.has(a.k)), owes = alerts.some(a => a.must && a.go);
   const logo = root.closest('.public-wrap')?.querySelector('.public-top .brand-logo')?.innerHTML || icon('book');
   const top = topOf(root); if (top) { top._links ??= top.innerHTML; top.innerHTML = `<button type="button" class="sa-bell" id="sa-bell" aria-label="${fresh.length ? `التنبيهات: ${fresh.length}` : 'التنبيهات'}">${BELL}${fresh.length ? `<i>${fresh.length}</i>` : ''}</button>`; }
-  root.innerHTML = `<div class="sa"><nav class="sa-nav" aria-label="القائمة">${NAV.filter(n => n[0] !== 'guides' || guides?.any).map(([k, t, p]) => `<a href="#" data-sttab="${k}" class="${k === tab ? 'active' : ''}" ${k === tab ? 'aria-current="page"' : ''}>${I(p)}<span>${t}</span>${k === 'msgs' && unread && tab !== 'msgs' ? `<span class="nav-count st-count">${unread}</span>` : k === 'track' && owes ? '<span class="sa-dot" title="عليك شيء هنا"></span>' : ''}</a>`).join('')}</nav><div class="sidebar-backdrop" id="sa-shade" hidden></div>
+  root.innerHTML = `<div class="sa"><nav class="sa-nav" aria-label="القائمة">${NAV.filter(n => n[0] !== 'guides' || guides?.any).map(([k, t, p]) => `<a href="#" data-sttab="${k}" class="${k === tab ? 'active' : ''}" ${k === tab ? 'aria-current="page"' : ''}>${I(p)}<span>${t}</span>${k === 'msgs' && unread && tab !== 'msgs' ? `<span class="nav-count st-count">${unread}</span>` : (k === 'track' && owes) || (k === 'msgs' && !unread && bookingWaits(booking).length) ? '<span class="sa-dot" title="عليك شيء هنا"></span>' : ''}</a>`).join('')}</nav><div class="sidebar-backdrop" id="sa-shade" hidden></div>
     <div class="sa-main"><div class="st-tabs"></div><div id="st-body"></div></div></div>`;
   const body = root.querySelector('#st-body');
   const nav = root.querySelector('.sa-nav'), shade = root.querySelector('#sa-shade'), menu = on => { nav.classList.toggle('open', on); shade.hidden = !on; };
@@ -89,7 +91,11 @@ export function renderArea(root, token, d, area, { tab, guides, unread, go, mess
   };
   body.addEventListener('click', e => { const b = e.target.closest('[data-up]'); if (b) { const [kind, w, dd] = b.dataset.up.split('|'); open({ kind, w: +w, d: +dd }); } const t = e.target.closest('[data-tab]'); if (t) go(t.dataset.tab); });
 
-  if (tab === 'msgs') return messages(body);
+  if (tab === 'msgs') {
+    if (!booking) return messages(body);
+    body.innerHTML = '<div id="sa-book"></div><div id="sa-msgs"></div>'; // سؤال الحجز للدورة القادمة فوق الرسائل (تحديث 103)
+    bookingPage(body.querySelector('#sa-book'), token, booking, () => go('msgs')); return messages(body.querySelector('#sa-msgs'));
+  }
   if (tab === 'profile') return import('./pages/profile.js').then(m => m.renderStudentProfile(body, token)).catch(toastError);
   if (tab === 'track') return track(body, token, area, logo);
 

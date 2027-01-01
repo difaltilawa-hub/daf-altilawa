@@ -161,6 +161,7 @@ const SECTION_PAGES = { students: ['students'], courses: ['courses', 'course', '
   teachers: ['teachers', 'teacher'], teacher_evals: ['teachers', 'teacher', 'import-teacher'], groups: ['supervision', 'sgroup'], old_reports: ['import-reports'] };
 /** هل تفتح هذه الصفحة بصلاحيات حسابها؟ */
 export function canOpen(page, id = null) {
+  if (page === 'booking') return !!(session.booking?.page || (session.booking?.setup && isAdmin())); // تختارها صاحبة الإعدادات (تحديث 103)
   if (seesAll() || ['', 'account'].includes(page)) return true;
   if (['messages', 'makeups'].includes(page)) return isSupervisor() || isTeacher();
   if (isSupervisor() && ['supervision', 'sgroup', 'missing', 'teachers', 'teacher'].includes(page)) return true;
