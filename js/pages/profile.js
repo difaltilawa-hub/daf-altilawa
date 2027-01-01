@@ -1,6 +1,7 @@
 // الملف الشخصي للطالبة — نفس الصفحة للإدارة وللطالبة (تحديث 028)
 // تبويب «الملف الشخصي»: ما تراه الطالبة نفسه (+ أزرار التعديل للإدارة)
 // تبويب «🔒 خاص بالإدارة»: الملاحظات، ملاحظات المعلمة، العلامات المخصصة، «منقطعة» — لا يظهر للطالبة أبدًا
+import { loadMoves, segments } from '../transfer.js';
 import { noteOf } from '../copytext.js';
 import { themeAttr } from '../theme.js';
 import { sb, run, getLevels, getTags, getNoteTypes, getCourses, getFieldOptions, getSettingsFor, tagsForCourse, canEdit, canOpen, isAdmin } from '../db.js';
@@ -97,7 +98,7 @@ export async function render(el, { id, query = {} }) {
 }
 
 async function staffCourseData(id, cid) {
-  const [fopts, sets, ps, twe, rch, lc, grp, views, tn, rep] = await Promise.all([
+  const [fopts, sets, ps, twe, rch, lc, grp, views, tn, rep, mv] = await Promise.all([
     getFieldOptions().catch(() => []), getSettingsFor(cid),
     run(sb.from('period_students').select('id, period_id, teacher_periods(name, time_text, teacher_id, teachers(full_name))').eq('student_id', id).eq('course_id', cid)).catch(() => []),
     run(sb.from('teacher_week_evals').select('*').eq('student_id', id).eq('course_id', cid).order('week_no')).catch(() => []),
@@ -107,10 +108,11 @@ async function staffCourseData(id, cid) {
     loadViews().catch(() => null),
     loadNotes({ student_id: id, course_id: cid, kind: 'student' }),
     run(sb.rpc('student_report_staff', { p_student: id, p_course: cid })).catch(e => { if (['PGRST202', '42883'].includes(e.raw?.code)) return {}; throw e; }), // {} قبل تنفيذ ملف 073
+    loadMoves(cid).catch(() => []),
   ]);
   return {
     hidden: hiddenNames(views?.get(cid)), groups: [...new Set(grp.filter(x => x.sup_groups.kind !== 'absence').map(x => x.sup_groups.name))], group_icons: Object.fromEntries(grp.filter(x => x.sup_groups.icon).map(x => [x.sup_groups.name, x.sup_groups.icon])),
-    options: fopts, f1: sets.teacher_field1_name, f2: sets.teacher_field2_name,
+    moves: mv.filter(x => x.sid === id), options: fopts, f1: sets.teacher_field1_name, f2: sets.teacher_field2_name,
     periods: ps.map(x => ({ id: x.id, period: x.teacher_periods?.name, time_text: x.teacher_periods?.time_text, teacher: x.teacher_periods?.teachers?.full_name, teacher_id: x.teacher_periods?.teacher_id, period_id: x.period_id })),
     week_evals: twe, reached: rch[0] ? { reached: rch[0].reached, updated_at: rch[0].updated_at, teacher: rch[0].teachers?.full_name } : null,
     level_changes: lc, teacher_notes: tn && tn.map(asNote), reports: rep.reports, week_notes: rep.week_notes,
@@ -289,20 +291,34 @@ function tilawaHtml(C, V, opts, cid) {
   const title = `<div class="section-title">${icon('user')} التلاوة</div>`;
   if (!ps.length) return !V || (V.teacher !== 'none' && !V.hide_empty) ? `${title}<div class="muted">${V ? 'لم تُوزَّعي على معلمة في هذه الدورة.' : 'لم تُوزَّع على معلمة في هذه الدورة.'}</div>` : '';
   const notes = new Map((C.week_notes || []).map(n => [`${n.period_student_id}|${n.week_no}`, n]));
-  return title + ps.map(x => {
+  // من انتقلت أثناء الدورة: تقييماتها مع كل معلمة في خانة وحدها (تحديث 108)
+  const parts = ps.flatMap(x => { const l = segments((C.moves || []).filter(y => y.ps === x.id), x); return l.map(s => ({ ...x, ...s, id: x.id, period_id: s.move ? s.pid : x.period_id, teacher_id: s.move ? s.tid : x.teacher_id })); });
+  return title + parts.map(x => {
     const evs = new Map((C.week_evals || []).filter(w => w.period_student_id === x.id).map(w => [w.week_no, w]));
-    const weeks = !full ? [] : [...new Set([...[...evs.values()].filter(w => ['m1_opt1_id', 'm1_opt2_id', 'm2_opt1_id', 'm2_opt2_id'].some(k => w[k])).map(w => w.week_no), ...[...notes.values()].filter(n => n.period_student_id === x.id).map(n => n.week_no)])].sort((p, q) => p - q);
-    const cell = (w, m) => { const v = evs.get(w) || {}, n = notes.get(`${x.id}|${w}`)?.[m + '_note'], chips = [1, 2].map(i => opts.find(o => o.id === v[`${m}_opt${i}_id`])).filter(Boolean).map(optionChip);
+    const weeks = !full ? [] : [...new Set([...[...evs.values()].filter(w => ['m1_opt1_id', 'm1_opt2_id', 'm2_opt1_id', 'm2_opt2_id'].some(k => w[k] && x.has(w.week_no, k.slice(0, 2)))).map(w => w.week_no), ...[...notes.values()].filter(n => n.period_student_id === x.id && ['m1', 'm2'].some(m => n[m + '_note'] && x.has(n.week_no, m))).map(n => n.week_no)])].sort((p, q) => p - q);
+    const cell = (w, m) => { if (!x.has(w, m)) return ''; const v = evs.get(w) || {}, n = notes.get(`${x.id}|${w}`)?.[m + '_note'], chips = [1, 2].map(i => opts.find(o => o.id === v[`${m}_opt${i}_id`])).filter(Boolean).map(optionChip);
       if (!V && v[m + '_copy']) chips.push('<span class="badge warn" title="على الطالبة نسخ">✍️ نسخ</span>');
       return (chips.join(' ') || (n ? '' : '—')) + (n ? `<div class="pfd-note">${esc(n)}</div>` : ''); };
     const link = !V && x.teacher_id && canOpen('teacher', x.teacher_id) ? `<div style="margin-top:.6rem"><a href="#/teacher/${x.teacher_id}?course=${cid}&period=${x.period_id}">فتح صفحة المعلمة</a></div>` : '';
     const body = weeks.length ? `<div class="table-wrap"><table data-evals><thead><tr><th>الأسبوع</th><th>اللقاء الأول</th><th>اللقاء الثاني</th></tr></thead><tbody>${weeks.map(w => `<tr><td class="num">${w}</td><td>${cell(w, 'm1')}</td><td>${cell(w, 'm2')}</td></tr>`).join('')}</tbody></table></div>` : '';
+    if (x.move && !body && V) return '';
+    const last = !V && x.move?.reached ? `<div style="margin-top:.6rem">🏁 آخر مقرر معها: <b>${esc(x.move.reached)}</b></div>` : '';
     const who = [`مع المعلمة ${x.teacher || '—'}`, x.period, x.time_text].filter(Boolean).join(' · ');
-    return drop('📖', full ? 'ملاحظات التلاوة' : 'المعلمة', who + (full && !body ? ' · لا توجد تقييمات بعد' : ''), (body || link) && body + link, 'tilawa');
+    return drop('📖', full ? 'ملاحظات التلاوة' : 'المعلمة', who + (full && !body ? ' · لا توجد تقييمات بعد' : ''), (body || link || last) && body + last + link, 'tilawa');
   }).join('');
 }
 
 // ------------------------------------------------ 🔒 خاص بالإدارة
+/** الاختبارات التي لم تجتزها، بالدورة والجزء (تحديث 109). للمديرة والمشرفة العامة فقط: لا تظهر للطالبة ولا للمعلمة ولا للمشرفة */
+function notPassedHtml({ enr, juzT }) {
+  const order = new Map(enr.map((e, i) => [e.course_id, i])), name = cid => enr.find(e => e.course_id === cid)?.course_name || 'دورة سابقة';
+  const list = juzT.filter(t => t.result === 'failed').sort((a, b) => (order.get(a.course_id) ?? 999) - (order.get(b.course_id) ?? 999) || a.juz_no - b.juz_no);
+  const later = n => juzT.find(t => t.juz_no === n && t.result === 'passed');
+  return `<div class="card" data-notpassed><h2>📝 اختبارات ما اجتازتها</h2>
+    ${!list.length ? '<div class="muted">ما عندها اختبار ما اجتازته.</div>' : `<div class="stats" style="margin-bottom:.8rem"><div class="stat"><div class="label">مرات عدم الاجتياز</div><div class="value">${list.length}</div><div class="hint">في كل الدورات</div></div></div>
+    <div class="table-wrap"><table><thead><tr><th>الدورة</th><th>الجزء</th><th>بعدها</th></tr></thead><tbody>
+      ${list.map(t => { const p = later(t.juz_no); return `<tr><td>${esc(name(t.course_id))}</td><td>${esc(juzLabel(t.juz_no))}</td><td>${p ? `<span class="badge ok">اجتازته في ${esc(name(p.course_id))}</span>` : '<span class="badge warn">ما اجتازته إلى الآن</span>'}</td></tr>`; }).join('')}</tbody></table></div>`}</div>`;
+}
 async function privateTab(body, P, { state }) {
   const { st, enr } = P; const id = st.id;
   enr.sort(byNewest);
@@ -327,6 +343,7 @@ async function privateTab(body, P, { state }) {
     </dl></div>
     ${an?.length ? `<div class="card" data-admin-notes><h2>🔒 ملاحظات المعلمات للإدارة فقط</h2>
       ${notesHtml(enr.flatMap(e => an.filter(n => n.course_id === e.course_id).map(n => ({ ...asNote(n), course: e.course_name }))))}</div>` : ''}
+    ${isAdmin() ? notPassedHtml(P) : ''}
     <div class="card"><h2>حسب الدورة <small class="muted">(الأحدث أولًا)</small></h2>
       ${enr.length ? enr.map(e => `<details class="course-item pv-course" data-course="${e.course_id}"><summary><b>${esc(e.course_name)}</b></summary><div class="course-body" data-pv="${e.course_id}"></div></details>`).join('') : emptyState('لم تُسجَّل في أي دورة بعد', 'calendar')}
     </div>`;

@@ -15,6 +15,7 @@ import { optionChip } from './teacher.js';
 import { sentHtml, wordsHtml, picsHtml, viewPic, askRedo, noSql } from '../uploads.js';
 import { editWords } from './makeups.js';
 import { refreshBell } from '../alerts.js';
+import { loadMoves, movesByPs, segments } from '../transfer.js';
 
 const ALL = 'all', MEET = ['اللقاء الأول', 'اللقاء الثاني'], KEY = 'copies_f';
 const NEED_SQL = 'لتسجيل «أنجزت» نفّذي ملف التحديث <b>075_copy_followup.sql</b> في Supabase.';
@@ -49,14 +50,16 @@ async function load(courses) {
   // ما رفعته الطالبات والنسخ بجانب 📝 (تحديث 098). null قبل تنفيذ الملف
   const up = await rpc('my_copy_list').then(l => new Map(l.map(x => [`${x.eval}|${x.m}`, x]))).catch(e => { if (noSql(e) || e.raw?.code === '42P01') return null; throw e; });
   let counts = true; const dones = cols => fetchAll(() => sb.from('copy_done').select(cols).order('eval_id').order('meeting'));
-  const [ps, enr, done] = await Promise.all([
+  const [moved, ps, enr, done] = await Promise.all([loadMoves().catch(() => []).then(movesByPs),
     inChunks(evs.map(e => e.period_student_id), ids => sb.from('period_students').select('id, teacher_periods(id, name, time_text, teacher_id, teachers(full_name))').in('id', ids).order('id')),
     inChunks(evs.map(e => e.student_id), ids => sb.from('v_enrollments').select('student_id, course_id, full_name, student_no, participation_status, withdrawn_on, current_level_id, current_level_name').in('student_id', ids).order('student_id').order('course_id')),
     dones('eval_id, meeting, done_at, lahn').catch(e => { if (e.raw?.code !== '42703') throw e; counts = false; return dones('eval_id, meeting, done_at'); }).catch(e => { if (['42P01', 'PGRST205'].includes(e.raw?.code)) return null; throw e; }),
   ]);
   const pOf = new Map(ps.map(p => [p.id, p.teacher_periods])), eOf = new Map(enr.map(e => [`${e.student_id}|${e.course_id}`, e])), dOf = new Map((done || []).map(d => [`${d.eval_id}|${d.meeting}`, d])), cOf = new Map(courses.map(c => [c.id, c]));
   const items = evs.flatMap(v => [1, 2].filter(m => v[`m${m}_copy`]).map(m => {
-    const p = pOf.get(v.period_student_id) || {}, d = dOf.get(`${v.id}|${m}`), e = eOf.get(`${v.student_id}|${v.course_id}`) || {};
+    let p = pOf.get(v.period_student_id) || {}; const was = moved.has(v.period_student_id) && segments(moved.get(v.period_student_id), {}).find(s => s.has(v.week_no, m)); // قبل نقلها: المعلمة التي طلبت النسخ
+    if (was?.move) p = { id: was.pid, name: was.period, time_text: was.time, teacher_id: was.tid, teachers: { full_name: was.teacher } };
+    const d = dOf.get(`${v.id}|${m}`), e = eOf.get(`${v.student_id}|${v.course_id}`) || {};
     return { key: `${v.id}|${m}`, eval_id: v.id, meeting: m, week: v.week_no, sid: v.student_id, course: cOf.get(v.course_id) || { id: v.course_id, name: '—' }, e, name: plainName(e.full_name || '—'), teacher_id: p.teacher_id, teacher: p.teachers?.full_name || '—', period_id: p.id,
       period: p.name ? p.name + (p.time_text ? ` (${p.time_text})` : '') : '', opts: [v[`m${m}_opt1_id`], v[`m${m}_opt2_id`]].filter(Boolean), note: (v[`m${m}_note`] || '').trim(), done: d?.done_at || null, lahn: d?.lahn || null, up: up?.get(`${v.id}|${m}`) || null };
   })).sort((a, b) => (b.course.course_no || 0) - (a.course.course_no || 0) || a.week - b.week || a.meeting - b.meeting);

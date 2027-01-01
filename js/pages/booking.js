@@ -8,6 +8,7 @@ import { setPageCourse } from '../theme.js';
 import { countText, studentsText, periodOrder } from '../bycourse.js';
 import { matchPeriod, listText, whenText, askCancel } from '../booking.js';
 import { openUpload } from '../bookinglists.js';
+import { openTransfer } from '../transfer.js';
 
 const CSS = `<style>
 .bk-bar{display:flex;gap:.6rem;flex-wrap:wrap;align-items:center;margin-bottom:1rem}.bk-p{margin-bottom:.9rem}.bk-h{display:flex;gap:.8rem;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;margin-bottom:.7rem}.bk-h h2{margin:0;font-size:1.1rem}.bk-h small{color:var(--muted);display:block}
@@ -40,7 +41,7 @@ export async function render(el, { query = {} } = {}) {
   const adm = isAdmin(), me = session.booking || {}, courses = await getCourses(), list = courses.filter(c => c.status !== 'finished').sort((a, b) => a.course_no - b.course_no);
   const st = { c: (list.find(c => c.id === query.course) || list.find(c => c.status === 'upcoming') || list.at(-1))?.id, tab: 'fix', t: '' };
   let B, off = new Set(), hand = new Map(), busy = false;
-  const head = `${CSS}<div class="page-head"><div><h1>📌 الحجز المسبق</h1><div class="sub">${adm ? `تثبيت حجز الطالبات عند معلماتهن${me.top ? '، ثم حجز المتميزات' : ''}` : 'ردود طالباتك على تثبيت الحجز، وقائمة كل معلمة'}</div></div>${me.owner ? '<button type="button" class="btn secondary" data-settings>⚙️ الإعدادات</button>' : ''}</div>`;
+  const head = `${CSS}<div class="page-head"><div><h1>📌 الحجز المسبق</h1><div class="sub">${adm ? `تثبيت حجز الطالبات عند معلماتهن${me.top ? '، ثم حجز المتميزات' : ''}` : 'ردود طالباتك على تثبيت الحجز، وقائمة كل معلمة'}</div></div><div class="actions">${me.page && list.length ? '<button type="button" class="btn" data-transfer>🔄 نقل طالبة</button>' : ''}${me.owner ? '<button type="button" class="btn secondary" data-settings>⚙️ الإعدادات</button>' : ''}</div></div>`;
   const old103 = `${head}<div class="alert warn">${adm ? 'نفّذي ملف التحديث <b>103_booking.sql</b> في Supabase أولًا، ثم حدّثي الصفحة.' : 'هذه الصفحة لم تُجهّز بعد.'}</div>`;
   const settings = () => openSettings(async () => { session.booking = await rpc('my_booking_access'); await render(el, { query }); });
   if (!me.page) { // لم تُحفظ الإعدادات بعد: لا يظهر شيء قبل اختيار من يراه
@@ -133,7 +134,8 @@ export async function render(el, { query = {} } = {}) {
     else if (t.matches('[data-to]')) { const id = t.closest('[data-old]').dataset.old; hand.set(id, t.value); draw(); el.querySelector(`[data-old="${id}"] [data-to]`)?.focus({ preventScroll: true }); } };
   el.onclick = async e => { const b = e.target.closest('button'); if (!b || !el.contains(b)) return;
     try {
-      if (b.matches('[data-settings]')) await settings();
+      if (b.matches('[data-transfer]')) await openTransfer({ courses: list, onSaved: refresh });
+      else if (b.matches('[data-settings]')) await settings();
       else if (b.dataset.tab) { st.tab = b.dataset.tab; off = new Set(); draw(); await refresh(); }
       else if (b.dataset.up) openUpload({ course: st.c, all: B.periods, periods: B.periods.filter(p => p.tid === b.dataset.up), onSaved: refresh });
       else if (b.dataset.yes) { const o = B.offers.find(x => x.id === b.dataset.yes); if (o.kind === 'top') return choose(o); b.disabled = true; await answer(o, true, null, `تم تثبيت ${plainName(o.name)}`); }

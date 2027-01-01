@@ -8,8 +8,9 @@ import { sb, run, rpc, fetchAll, getCourses, isAdmin, isSupervisor, isTeacher, c
 import { esc, modal, toast, toastError, fmtDate, loader, arCompare } from './ui.js';
 import { loadMissing, resetMissing, seesMissing, weekText, cardText } from './missing.js';
 import { juzLabel } from './constants.js';
+import { moveAlerts } from './transfer.js';
 
-const TYPES = { msg: '✉️ رسائل جديدة', exam: '📝 اختبارات بانتظار موافقتك', note: '🔒 ملاحظات المعلمات للإدارة', upl: '📷 تعويضات ونسخ بانتظار المراجعة', card: '🔁 بطاقات لم تُعوَّض', miss: '⏳ بيانات ناقصة' };
+const TYPES = { msg: '✉️ رسائل جديدة', exam: '📝 اختبارات بانتظار موافقتك', note: '🔒 ملاحظات المعلمات للإدارة', move: '🔄 نقل طالبات', upl: '📷 تعويضات ونسخ بانتظار المراجعة', card: '🔁 بطاقات لم تُعوَّض', miss: '⏳ بيانات ناقصة' };
 const BELL = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9.5a6 6 0 0 1 12 0c0 5.5 2 7 2 7H4s2-1.5 2-7"/><path d="M10 20a2.2 2.2 0 0 0 4 0"/></svg>';
 const KEEP = 5 * 60000; // العدد على الجرس يُحسب من جديد كل خمس دقائق أثناء التنقل، وفتح الجرس يحسبه فورًا
 const hasBell = () => isAdmin() || isSupervisor() || isTeacher() || canEdit('juz');
@@ -77,7 +78,7 @@ async function collect(fresh) {
   const part = (on, f) => on ? f().catch(e => { console.warn('alerts', e); failed = true; return []; }) : [];
   const [gone, ...lists] = await Promise.all([
     fetchAll(() => sb.from('alert_dismissals').select('key').order('key')).then(r => new Set(r.map(x => x.key))).catch(e => { if (['42P01', 'PGRST205'].includes(e.raw?.code)) return null; throw e; }),
-    part(isAdmin() || isSupervisor() || isTeacher(), messages), part(isAdmin() || isSupervisor() || isTeacher(), uploads), part(canEdit('juz'), exams), part(isAdmin(), notes), part(seesMissing(), () => followUp(fresh))]);
+    part(isAdmin() || isSupervisor() || isTeacher(), messages), part(isAdmin() || isSupervisor() || isTeacher(), uploads), part(isAdmin() || isSupervisor() || isTeacher(), moveAlerts), part(canEdit('juz'), exams), part(isAdmin(), notes), part(seesMissing(), () => followUp(fresh))]);
   if (session.user?.id !== user) return;
   if (gone) for (const [k, x] of recent) if (!x.done || x.done >= start) x.off ? gone.add(k) : gone.delete(k); else recent.delete(k);
   S = { user, at: start, items: lists.flat(), gone, failed }; badge();
@@ -101,6 +102,7 @@ const SOLVES = ['juz', 'messages', 'student', 'course', 'sgroup', 'missing', 'im
 export function bellRoute(page) { if (SOLVES.includes(last)) stale = true; last = page; refreshBell().catch(e => console.warn('alerts', e)); }
 // تعويض أو رمز سجّلته المشرفة الآن: يتحدث العدد بعد أن تتوقف عن الضغط بثوانٍ
 let timer = null;
+window.addEventListener('dt-moved', () => refreshBell(true).catch(() => {}));
 document.addEventListener('missing-changed', () => { if (quiet) return; stale = true; clearTimeout(timer); timer = setTimeout(() => { if (session.profile) refreshBell().catch(() => {}); }, 4000); });
 
 // ------------------------------------------------ الحذف والإرجاع
@@ -135,7 +137,7 @@ export function openBell() {
   box.addEventListener('click', async e => {
     const b = e.target.closest('[data-i], [data-del], [data-all], [data-back]'); if (!b) return;
     const keys = l => l.flatMap(it => it.parts.map(p => p.key));
-    if (b.dataset.i) { const it = shown[+b.dataset.i]; if (it.read && S.gone) change(keys([it]), true); return m.close(); }
+    if (b.dataset.i) { const it = shown[+b.dataset.i]; if (it.read && S.gone) change(keys([it]), true); m.close(); if (it.open) { e.preventDefault(); it.open(); } return; }
     const all = b.dataset.all && shown.filter(it => it.type === b.dataset.all);
     const p = b.dataset.back ? change(keys([hidden[+b.dataset.back]]), false) : change(keys(all || [shown[+b.dataset.del]]), true);
     draw(); await p; draw();

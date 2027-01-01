@@ -228,8 +228,8 @@ export async function renderStudentPage(root) {
   if (!token) return studentLogin(root);
   const turn = root._turn = (root._turn || 0) + 1, old = root.querySelector('.sa #st-body'); // القائمة تبقى أثناء الانتقال
   (old || root).innerHTML = '<div class="loader"></div>';
-  let d, area, guides, booking;
-  try { const [{ loadArea, loadGuides }, { loadBooking }] = await Promise.all([import('./studentarea.js'), import('./booking.js')]), a = loadArea(token), g = loadGuides(token), bk = loadBooking(token); a.catch(() => {}); const r = await sb.rpc('student_messages', { p_token: token }); if (r.error) throw r.error; d = r.data; if (d.has_password) { area = await a; guides = await g; booking = await bk; } }
+  let d, area, guides, booking, moved;
+  try { const [{ loadArea, loadGuides }, { loadBooking }] = await Promise.all([import('./studentarea.js'), import('./booking.js')]), a = loadArea(token), g = loadGuides(token), bk = loadBooking(token), mv = sb.rpc('student_moves', { p_token: token }).then(r => r.data, () => null); a.catch(() => {}); const r = await sb.rpc('student_messages', { p_token: token }); if (r.error) throw r.error; d = r.data; if (d.has_password) { area = await a; guides = await g; booking = await bk; moved = await mv; } }
   catch (e) {
     // انقطاع الإنترنت لا يُخرج الطالبة من حسابها (تحديث 080)
     if (e.code !== 'P0001') { root.innerHTML = '<div class="alert err">تعذّر الاتصال. تأكدي من الإنترنت ثم أعيدي المحاولة.</div><button class="btn secondary" id="st-again">إعادة المحاولة</button>'; root.querySelector('#st-again').onclick = () => renderStudentPage(root); return; }
@@ -244,7 +244,7 @@ export async function renderStudentPage(root) {
   if (asked) { sessionStorage.setItem(TAB_KEY, asked); history.replaceState(null, '', '#/student-area'); }
   const was = sessionStorage.getItem(TAB_KEY), tab = TABS.includes(was) ? was : 'home';
   const go = t => { sessionStorage.setItem(TAB_KEY, t); renderStudentPage(root).then(() => scrollTo(0, 0)); };
-  return renderArea(root, token, d, area, { tab, guides, booking, unread: newCount, go, messages: body => studentMessages(root, body, token, d, seen, seenKey), push: () => bindStudentPush(root, token), account: body => studentAccount(root, body, token, d) });
+  return renderArea(root, token, d, area, { tab, guides, booking, moved, unread: newCount, go, messages: body => studentMessages(root, body, token, d, seen, seenKey), push: () => bindStudentPush(root, token), account: body => studentAccount(root, body, token, d) });
 }
 // «حسابي» (تحديث 099): رقم الجوال، كلمة السر، الإشعارات، تسجيل الخروج
 const phoneOf = v => v.trim().replace(/[٠-٩۰-۹]/g, c => c.charCodeAt(0) & 15);

@@ -20,6 +20,7 @@ import { avatarHtml, iconPicker } from '../imagepick.js';
 import { loadCourseIcons, courseIconHtml, bindCourseIcons } from '../courseicons.js';
 import { groupByCourse, coursesHtml, bindCourses, periodCount, periodOrder, studentsText, periodsText } from '../bycourse.js';
 import { isWithdrawn, withdrawnHtml, activePeriodCounts } from '../withdrawn.js';
+import { loadMoves, movesByPs, lastPlaceHtml, beforeMove, formerHtml, saveLast } from '../transfer.js';
 import { amountsOf, amountField, amountChip, readAmount } from '../amounts.js';
 
 /** مستويات علامة النسخ: من الإعدادات، وإن لم تُحدَّد فالمستوى الذي في اسمه «الثاني» */
@@ -91,7 +92,7 @@ export async function render(el, { id, query }) {
   const ro = !canEdit('teachers');
   const canEval = canEdit('teacher_evals') || own; // المعلمة تقيّم طالباتها فقط، ولا تدير الفترات
   const canLevel = canEdit('courses') || own, canJuz = canEdit('juz') || own, canExam = own || canEdit('juz') || canEdit('teacher_evals'), linked = isStaff() || own; // linked: يفتح اسم الطالبة ملفها
-  let periods = [], rows = [], enr = [], courseAssign = [], blocks = new Map(), evals = new Map(), edits = [], juzP = [], dueJuz = new Map(), lockJuz = new Map(), exams = null, tnotes = null, reached = new Map(), prevR = new Map();
+  let periods = [], rows = [], enr = [], courseAssign = [], blocks = new Map(), evals = new Map(), edits = [], juzP = [], dueJuz = new Map(), lockJuz = new Map(), exams = null, tnotes = null, reached = new Map(), prevR = new Map(), moves = [], mvOf = new Map();
   // أسابيع الدورة: لكل أسبوع لقاءان. الأسبوع الافتراضي = الأسبوع الحالي حسب تاريخ بداية الدورة
   const WEEKS = Math.max(1, course.weeks_count || 5);
   const weekNow = () => { if (!course.start_date) return 1; const d = Math.floor((Date.now() - new Date(course.start_date + 'T00:00:00').getTime()) / 864e5); return Math.min(WEEKS, Math.max(1, Math.floor(d / 7) + 1)); };
@@ -101,6 +102,7 @@ export async function render(el, { id, query }) {
   const setEval = row => { const k = `${row.period_student_id}|${row.week_no}`; evals.set(k, { ...(evals.get(k) || {}), ...row }); };
   const setReached = (sid, v) => v ? reached.set(sid, v) : reached.delete(sid);
   // اللقاء مقفل إذا جاء بعد بطاقة غير منجزة لم تُعوَّض (mi = 1 أو 2)
+  const withOther = (r, mi) => beforeMove(mvOf.get(r.id), id, state.week, mi); // لقاء كان مع معلمتها السابقة (تحديث 108)
   const lockedMeeting = (r, mi) => { const b = blocks.get(r.student_id); return !!b && (state.week > b.week_no || (state.week === b.week_no && mi > b.day_no)); };
 
   async function load() {
@@ -109,6 +111,7 @@ export async function render(el, { id, query }) {
       fetchAll(() => sb.from('v_enrollments').select('student_id, course_id, full_name, student_no, participation_status, enrolled_on, withdrawn_on, current_level_id, current_level_name').eq('course_id', course.id)),
     ]);
     enr = enr.map(e => ({ ...e, full_name: plainName(e.full_name) })); // أسماء الطالبات عند المعلمات بدون إيموجي
+    moves = await loadMoves(course.id); mvOf = movesByPs(moves);
     const pids = periods.map(p => p.id);
     const since = Date.now(), waiting = pendingOps('teacher_week_evals');
     rows = pids.length ? await fetchAll(() => sb.from('period_students').select('*').in('period_id', pids).order('id')) : [];
@@ -217,6 +220,7 @@ export async function render(el, { id, query }) {
   }
 
   function drawPeriods() {
+    el.querySelector('#moved').innerHTML = formerHtml(moves, id);
     el.querySelector('#periods').innerHTML = periods.length ? `<div class="tabs" style="margin-bottom:0">${periods.map(p => {
       const n = rows.filter(r => r.period_id === p.id && !isOut(r)).length;
       return `<button data-period="${p.id}" class="${state.period === p.id ? 'active' : ''}">${esc(p.name)}${p.time_text ? ` <small>(${esc(p.time_text)})</small>` : ''} <span class="badge grey">${n}</span></button>`;
@@ -250,10 +254,10 @@ export async function render(el, { id, query }) {
           <tr>${M.map(() => `<th style="border-inline-start:2px solid var(--rose-200)">${esc(f1)}</th><th>${esc(f2)}</th><th>ملاحظات</th>`).join('')}</tr></thead>
         <tbody>${list.length ? list.map((r, i) => { const e = enrOf(r.student_id); return `<tr data-row="${r.id}">
           <td class="num muted">${i + 1}</td>
-          <td style="min-width:115px">${!linked ? `<b class="nm">${esc(e.full_name)}</b>` : `<a href="#/student/${r.student_id}">${esc(e.full_name)}</a>`}${prevReachedHtml(prevR.get(r.student_id))}${dupNote(r)}${reached.has(r.student_id) ? `<div class="tp-juz" title="أين وصلت في نهاية الدورة">🏁 ${esc(reached.get(r.student_id))}</div>` : ''}${canExam && exams && dueJuz.has(r.student_id) ? `<div class="tp-juz" data-due title="مستحقة للاختبار">📝 ${dueJuz.get(r.student_id).map(n => `<span class="badge info">${esc(juzShort(n))}</span>`).join('')}</div>` : ''}${(d => d.length ? `<div class="tp-juz" title="الأجزاء المنجزة">📖 ${juzChips(d)}</div>` : '')(juzP.filter(j => j.student_id === r.student_id && j.completed).map(j => j.juz_no))}${(b => b && (lockedMeeting(r, 1) || lockedMeeting(r, 2)) ? `<div class="badge err tp-block" title="${esc(b.group_name)}">🚫 لا تدخل التصحيح — لم تنجز بطاقة الأسبوع ${b.week_no} اللقاء ${b.day_no} (${esc(b.emoji)} ${esc(b.label)}) حتى تعوّض</div>` : '')(blocks.get(r.student_id))}${tnotes ? noteButton(tnotes, r.student_id) : ''}</td>
+          <td style="min-width:115px">${!linked ? `<b class="nm">${esc(e.full_name)}</b>` : `<a href="#/student/${r.student_id}">${esc(e.full_name)}</a>`}${lastPlaceHtml(mvOf.get(r.id))}${prevReachedHtml(prevR.get(r.student_id))}${dupNote(r)}${reached.has(r.student_id) ? `<div class="tp-juz" title="أين وصلت في نهاية الدورة">🏁 ${esc(reached.get(r.student_id))}</div>` : ''}${canExam && exams && dueJuz.has(r.student_id) ? `<div class="tp-juz" data-due title="مستحقة للاختبار">📝 ${dueJuz.get(r.student_id).map(n => `<span class="badge info">${esc(juzShort(n))}</span>`).join('')}</div>` : ''}${(d => d.length ? `<div class="tp-juz" title="الأجزاء المنجزة">📖 ${juzChips(d)}</div>` : '')(juzP.filter(j => j.student_id === r.student_id && j.completed).map(j => j.juz_no))}${(b => b && (lockedMeeting(r, 1) || lockedMeeting(r, 2)) ? `<div class="badge err tp-block" title="${esc(b.group_name)}">🚫 لا تدخل التصحيح — لم تنجز بطاقة الأسبوع ${b.week_no} اللقاء ${b.day_no} (${esc(b.emoji)} ${esc(b.label)}) حتى تعوّض</div>` : '')(blocks.get(r.student_id))}${tnotes ? noteButton(tnotes, r.student_id) : ''}</td>
           ${all ? `<td>${esc(periods.find(x => x.id === r.period_id)?.name)}</td>` : ''}
           <td>${!canLevel ? esc(e.current_level_name || '—') : `<select class="inline-input" data-level>${options(levelsForCourse(levels, course, [e.current_level_id]), e.current_level_id, { empty: e.current_level_id ? null : '—' })}</select>`}</td>
-          ${M.map(([m], mi) => { const lk = !canEval || lockedMeeting(r, mi + 1), v = ev(r); return `<td style="border-inline-start:2px solid var(--rose-100)" ${lockedMeeting(r, mi + 1) ? 'class="tp-locked" title="مقفل حتى تعوّض البطاقة"' : ''}>${colorSelect(opts1, v[m + '_opt1_id'], `data-f="${m}_opt1_id"`, lk)}${copyLv.has(e.current_level_id) || v[m + '_copy'] ? copyBtn(m, !!v[m + '_copy'], lk) : ''}${amountField(m, v[m + '_amount'], amounts, { disabled: lk, open: openOther.has(`${r.id}|${state.week}|${m}`) })}</td>
+          ${M.map(([m], mi) => { const other = withOther(r, mi + 1), lk = !canEval || lockedMeeting(r, mi + 1) || (own && !!other), v = ev(r); return `<td style="border-inline-start:2px solid var(--rose-100)" ${lockedMeeting(r, mi + 1) ? 'class="tp-locked" title="مقفل حتى تعوّض البطاقة"' : ''}>${other ? `<small class="muted" data-other style="display:block">مع أ. ${esc(other)}</small>` : ''}${colorSelect(opts1, v[m + '_opt1_id'], `data-f="${m}_opt1_id"`, lk)}${copyLv.has(e.current_level_id) || v[m + '_copy'] ? copyBtn(m, !!v[m + '_copy'], lk) : ''}${amountField(m, v[m + '_amount'], amounts, { disabled: lk, open: openOther.has(`${r.id}|${state.week}|${m}`) })}</td>
             <td ${lockedMeeting(r, mi + 1) ? 'class="tp-locked"' : ''}>${colorSelect(opts2, v[m + '_opt2_id'], `data-f="${m}_opt2_id"`, lk)}</td>
             <td ${lockedMeeting(r, mi + 1) ? 'class="tp-locked"' : ''}>${copyText ? noteBox(m, v, lk) : `<textarea class="inline-input" data-f="${m}_note" rows="1" style="min-height:34px" maxlength="2000" ${lk ? 'disabled' : ''}>${esc(v[m + '_note'])}</textarea>`}</td>`; }).join('')}
           ${lastWeek() ? `<td class="jx-col">${examCell(r)}</td>` : ''}${ro ? '' : `<td><button class="btn sm danger icon" data-remove title="إزالة من الفترة">${icon('x')}</button></td>`}</tr>`; }).join('')
@@ -266,7 +270,7 @@ export async function render(el, { id, query }) {
     box.querySelector('#edit-p')?.addEventListener('click', () => periodForm(p));
     box.querySelector('#del-p')?.addEventListener('click', async () => {
       const n = rows.filter(r => r.period_id === p.id).length;
-      if (!(await confirmDialog(`حذف «${p.name}»${n ? ` وإزالة ${n} طالبة منها مع خاناتهن وملاحظاتهن في هذه الفترة` : ''}؟ لا يؤثر ذلك على سجل الطالبات في الدورة.`, { danger: true, confirmText: 'حذف الفترة', requireText: n ? 'حذف' : null }))) return;
+      if (!(await confirmDialog(`حذف «${p.name}»${n ? ` وإزالة ${n} طالبة منها مع خاناتهن وملاحظاتهن في هذه الفترة` : ''}${rows.some(r => r.period_id === p.id && mvOf.has(r.id)) ? '، ومنهن من انتقلت إليها أثناء الدورة وستُحذف تقييماتها مع معلمتها السابقة أيضًا' : ''}؟ لا يؤثر ذلك على سجل الطالبات في الدورة.`, { danger: true, confirmText: 'حذف الفترة', requireText: n ? 'حذف' : null }))) return;
       try { await run(sb.from('teacher_periods').delete().eq('id', p.id)); toast('تم حذف الفترة'); state.period = ''; await refresh(); } catch (err) { toastError(err); }
     });
   }
@@ -281,6 +285,7 @@ export async function render(el, { id, query }) {
         ${canJuz ? '<button class="btn" id="juz-done">📖 إنجاز جزء</button>' : ''}${canEval ? `<button class="btn secondary" id="reached">🏁 أين وصلت الطالبات</button>` : ''}
         <button class="btn ghost" id="exp">${icon('download')} تصدير</button><button class="btn ghost" onclick="window.print()">${icon('printer')} طباعة</button></div></div>
     <div class="print-title"><h2>${esc(teacher.full_name)} — ${esc(course.name)}</h2></div>
+    <div id="moved"></div>
     <div class="card">
       <div id="periods"></div>
       <div class="filters no-print" style="margin-top:1rem">
@@ -344,6 +349,14 @@ export async function render(el, { id, query }) {
   });
   el.querySelector('#course').addEventListener('change', e => { const to = e.target.value; e.target.value = course.id; location.hash = `#/teacher/${id}?course=${to}`; });
   el.querySelector('#periods').addEventListener('click', e => { const b = e.target.closest('[data-period]'); if (!b) return; state.period = b.dataset.period; drawPeriods(); drawTable(); });
+  // آخر مقرر لمن انتقلت من عند هذه المعلمة (تحديث 108)
+  const movedBox = el.querySelector('#moved');
+  movedBox.addEventListener('click', async e => { const b = e.target.closest('[data-last-save]'); if (!b) return;
+    const x = moves.find(y => y.id === b.dataset.lastSave), i = b.parentElement.querySelector('[data-last]'); if (!i.value.trim() && !x.reached) return toast('اكتبي آخر مقرر أولًا', 'warn'); b.disabled = true;
+    const typedNow = new Map([...movedBox.querySelectorAll('[data-last]')].map(y => [y.dataset.last, y.value]));
+    try { await saveLast(x.id, i.value); x.reached = i.value.trim() || null; toast('تم الحفظ'); movedBox.innerHTML = formerHtml(moves, id); movedBox.querySelectorAll('[data-last]').forEach(y => { y.value = typedNow.get(y.dataset.last) ?? y.value; }); }
+    catch (err) { toastError(err); b.disabled = false; } });
+  movedBox.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('[data-last]')) { e.preventDefault(); e.target.parentElement.querySelector('[data-last-save]').click(); } });
   el.querySelector('#q').addEventListener('input', debounce(e => { state.q = e.target.value; drawTable(); }));
   el.querySelector('#o1').addEventListener('change', e => { state.o1 = e.target.value; drawTable(); });
   el.querySelector('#o2').addEventListener('change', e => { state.o2 = e.target.value; drawTable(); });
@@ -449,7 +462,7 @@ export async function render(el, { id, query }) {
     if (cb) return saveCopy(cb);
     if (!e.target.closest('[data-remove]')) return;
     const r = rows.find(x => x.id === e.target.closest('tr').dataset.row);
-    if (!(await confirmDialog(`إزالة «${enrOf(r.student_id).full_name}» من هذه الفترة؟ ستُحذف خاناتها وملاحظاتها في هذه الفترة فقط.`, { danger: true, confirmText: 'إزالة' }))) return;
+    if (!(await confirmDialog(`إزالة «${enrOf(r.student_id).full_name}» من هذه الفترة؟ ${mvOf.has(r.id) ? 'هذه الطالبة انتقلت أثناء الدورة، فستُحذف تقييماتها مع معلمتها السابقة أيضًا. لتغيير فترتها استخدمي «نقل طالبة» من صفحة الحجز المسبق.' : 'ستُحذف خاناتها وملاحظاتها في هذه الفترة فقط.'}`, { danger: true, confirmText: 'إزالة' }))) return;
     try { await run(sb.from('period_students').delete().eq('id', r.id)); toast('تمت الإزالة'); await refresh(); } catch (err) { toastError(err); }
   });
 

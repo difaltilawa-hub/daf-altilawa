@@ -4,6 +4,7 @@ import { sb } from './db.js';
 import { esc, fmtDate, modal, toast, toastError, loader, confirmDialog } from './ui.js';
 import { icon } from './icons.js';
 import { themeAttr } from './theme.js';
+import { studentMoveAlerts } from './transfer.js';
 import { bookingWaits, bookingPage, whenText } from './booking.js';
 import { meetText, sentHtml, wordsHtml, picsHtml, viewPic, readPics, MAX_PICS, noSql } from './uploads.js';
 
@@ -61,11 +62,12 @@ const askTeacher = '<p>اسألي معلمتك عن الكلمات المطلو�
 const section = t => `<div class="section-title">${t}</div>`;
 
 /** هيكل صفحة الطالبة. d من student_messages، وarea من student_area، وmessages(box) ترسم الرسائل */
-export function renderArea(root, token, d, area, { tab, guides, booking, unread, go, messages, account, push }) {
+export function renderArea(root, token, d, area, { tab, guides, booking, moved, unread, go, messages, account, push }) {
   const seenKey = 'dt_seen_al_' + (d.id || d.name), seen = new Set(JSON.parse(localStorage.getItem(seenKey) || '[]'));
   if (tab === 'guides' && !guides?.any) tab = 'home';
   const lv = guides?.change, alerts = alertsOf(area, unread), more = !!guides?.items.length;
   if (lv) alerts.unshift({ k: 'lv|' + lv.id, ic: '📶', t: `${lv.first ? 'تم تحديد مستواكِ:' : 'تم تغيير مستواكِ إلى'} ${esc(lv.name)}`, s: more ? 'راجعي طريقة الإنجاز' : '', tab: more ? 'guides' : 'profile' });
+  alerts.unshift(...studentMoveAlerts(moved)); // نقلها إلى فترة أو معلمة ثانية (تحديث 108)
   for (const o of bookingWaits(booking)) alerts.unshift({ must: true, ic: o.kind === 'fix' ? '🔄' : '🎖', t: o.kind === 'fix' ? esc(booking.ask) : 'حجز المتميزات مفتوح لك', s: o.kind === 'fix' ? `المعلمة ${o.period?.teacher || ''} · ${whenText(o.period || {})}` : 'اختاري الفترة اللي تناسبك', tab: 'msgs' }); // تحديث 103
   const fresh = alerts.filter(a => a.must || !seen.has(a.k)), owes = alerts.some(a => a.must && a.go);
   const logo = root.closest('.public-wrap')?.querySelector('.public-top .brand-logo')?.innerHTML || icon('book');
