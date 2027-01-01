@@ -69,3 +69,15 @@ export function iconPicker({ title = 'اختيار أيقونة', current = null
   m.el.querySelector('#ip-clear').addEventListener('click', () => done(null));
   return m;
 }
+
+/** قص الفراغ حول الرسم (شفاف أو بلون الزاوية) حتى تظهر صورة الاسم بحجمها في الشريط الضيق (تحديث 116) */
+export function trimImage(url) {
+  return new Promise((ok, no) => { const img = new Image(); img.onerror = () => no(new Error('تعذّر فتح الصورة')); img.onload = () => {
+    const c = document.createElement('canvas'), w = c.width = img.width, h = c.height = img.height, g = c.getContext('2d'); g.drawImage(img, 0, 0);
+    const d = g.getImageData(0, 0, w, h).data, bg = d.slice(0, 4); let x0 = w, y0 = h, x1 = -1, y1 = -1;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = (y * w + x) * 4;
+      if (d[i + 3] < 12 || (bg[3] > 250 && Math.abs(d[i] - bg[0]) + Math.abs(d[i + 1] - bg[1]) + Math.abs(d[i + 2] - bg[2]) < 30)) continue;
+      x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+    if (x1 < 0) return no(new Error('الصورة فارغة'));
+    const o = document.createElement('canvas'); o.width = x1 - x0 + 1; o.height = y1 - y0 + 1; o.getContext('2d').drawImage(c, -x0, -y0); ok(o.toDataURL('image/png')); }; img.src = url; });
+}

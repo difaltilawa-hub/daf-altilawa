@@ -27,7 +27,6 @@ export const TEST_RESULTS = {
   passed: { label: 'اجتازت', cls: 'ok' },
   failed: { label: 'لم تجتز', cls: 'err' },
 };
-export const ROLES = { admin: 'مديرة', general_supervisor: 'مشرفة عامة (كل الصلاحيات)', editor: 'مُدخلة بيانات', viewer: 'اطلاع فقط', supervisor: 'مشرفة (مجموعاتها + اطلاع على المعلمات)', teacher: 'معلمة (صفحتها وتقييم طالباتها فقط)' };
 /** أسماء الصلاحيات المختصرة (تحديث 045) */
 export const ROLE_SHORT = { admin: 'مديرة', general_supervisor: 'مشرفة عامة', supervisor: 'مشرفة', teacher: 'معلمة', editor: 'إدخال بيانات', viewer: 'اطلاع فقط' };
 /** أقسام إدخال البيانات: المفتاح، الأيقونة، الاسم، ماذا تدخل فيه. المفاتيح نفسها في 045_multi_roles.sql */

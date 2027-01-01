@@ -1,8 +1,9 @@
 // صفحة «حسابي»: الصورة، الاسم، الجوال، النبذة، الإيميل، كلمة المرور — لكل مستخدمة
-import { sb, session, rolesOf } from '../db.js';
+import { sb, session } from '../db.js';
 import { esc, toast, toastError } from '../ui.js';
-import { ROLE_SHORT } from '../constants.js';
-import { avatarHtml, iconPicker } from '../imagepick.js';
+import { positionOf, showMe, editAvatar } from '../staff.js';
+import { avatarHtml } from '../imagepick.js';
+import { sideButtonsPane } from '../sidebuttons.js';
 
 const authErr = e => {
   const m = e?.message || String(e);
@@ -18,11 +19,11 @@ const authErr = e => {
 export async function render(el) {
   const p = session.profile, u = session.user;
   el.innerHTML = `
-    <div class="page-head"><div><h1>⚙️ حسابي</h1><div class="sub">بياناتك الشخصية وإعدادات الدخول — ${esc(rolesOf(p).map(r => ROLE_SHORT[r]).join(' + '))}</div></div></div>
+    <div class="page-head"><div><h1>⚙️ حسابي</h1><div class="sub">بياناتك الشخصية وإعدادات الدخول — ${esc(positionOf(p))}</div></div></div>
     <div class="grid-2 acc-grid">
       <div class="card">
         <div class="card-head"><h3>بياناتي</h3></div>
-        <div class="acc-avatar"><button type="button" class="av-btn" id="acc-av" title="تغيير الصورة">${avatarHtml(p.avatar, p.full_name || p.email, 84)}</button>
+        <div class="acc-avatar"><button type="button" class="av-btn" id="acc-av" title="تغيير الصورة">${avatarHtml(p.avatar, p.full_name, 84)}</button>
           <div><button type="button" class="btn sm secondary" id="acc-av2">🖼️ تغيير الصورة أو الأيقونة</button><div class="muted" style="font-size:.82rem;margin-top:.3rem">صورة أو إيموجي يظهر بجانب اسمك.</div></div></div>
         <form id="acc-form">
           <div class="field"><label>الاسم</label><input name="full_name" maxlength="120" value="${esc(p.full_name || '')}" placeholder="اسمك كما يظهر في الموقع"></div>
@@ -50,14 +51,10 @@ export async function render(el) {
           </form>
         </div>
       </div>
-    </div>`;
+    </div><div id="acc-btns"></div>`;
+  sideButtonsPane(el.querySelector('#acc-btns'));
 
-  const setAv = () => iconPicker({ title: 'صورة حسابي', current: p.avatar, name: p.full_name || p.email, onSave: async v => {
-    const { error } = await sb.rpc('set_my_avatar', { p_avatar: v }); if (error) throw error;
-    p.avatar = v; el.querySelector('#acc-av').innerHTML = avatarHtml(v, p.full_name || p.email, 84);
-    const side = document.querySelector('#my-avatar'); if (side) side.innerHTML = avatarHtml(v, p.full_name || p.email, 34);
-    toast('تم حفظ الصورة');
-  } });
+  const setAv = () => editAvatar(() => { el.querySelector('#acc-av').innerHTML = avatarHtml(p.avatar, p.full_name, 84); });
   el.querySelector('#acc-av').onclick = setAv; el.querySelector('#acc-av2').onclick = setAv;
 
   el.querySelector('#acc-form').addEventListener('submit', async e => {
@@ -66,7 +63,7 @@ export async function render(el) {
       const v = { p_full_name: f.get('full_name').trim(), p_phone: f.get('phone').trim(), p_bio: f.get('bio').trim() };
       const { error } = await sb.rpc('update_my_profile', v); if (error) throw error;
       Object.assign(p, { full_name: v.p_full_name || null, phone: v.p_phone || null, bio: v.p_bio || null });
-      const nm = document.querySelector('.user-chip [data-name]'); if (nm) nm.textContent = p.full_name || p.email;
+      showMe();
       toast('تم حفظ بياناتك');
     } catch (err) { toastError(err); }
     b.disabled = false;

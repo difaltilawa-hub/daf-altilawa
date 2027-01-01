@@ -7,8 +7,11 @@
 //  لا يحتاج أي تحديث قادم إلى خطوة إضافية. صفحة التدريب لا تستعمله (ليس فيها window.__dt).
 // =====================================================================
 import { toast } from './ui.js';
+import { session } from './db.js';
 import { pendingCount, typing, ensureSaved } from './savequeue.js';
 
+/** الرسالة والشريط للطاقم فقط. الطالبة والزائرة يتحدث الموقع عندهما بهدوء، ومن كتبت شيئًا تتحدث صفحتها عند انتقالها (تحديث 117) */
+const staff = () => !!session.profile;
 const dt = window.__dt, EVERY = 60000, AFTER_CLICK = 180000, AFTER_READ = 5000, BACK = 'dt_back';
 let ready = false, going = false, checking = null, lastCheck = Date.now(), writes = 0;
 let typed = false, clicked = false, lastMove = Date.now(), bar = null, readyAt = 0, later = false;
@@ -32,7 +35,7 @@ function check() {
 
 function reload() {
   if (going) return; going = true;
-  try { sessionStorage.setItem(BACK, JSON.stringify({ h: location.hash, y: Math.round(scrollY) })); } catch { /* بدون تخزين */ }
+  try { sessionStorage.setItem(BACK, JSON.stringify({ h: location.hash, y: Math.round(scrollY), s: staff() })); } catch { /* بدون تخزين */ }
   location.reload();
 }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -59,7 +62,7 @@ function safeNow() {
   return idle > AFTER_READ;
 }
 function showBar() {
-  if (bar || later) return;
+  if (bar || later || !staff()) return;
   bar = document.createElement('div'); bar.className = 'up-bar no-print'; bar.setAttribute('role', 'status');
   bar.innerHTML = '<span>🌸 وصل تحديث جديد للموقع. احفظي ما بيدك ثم اضغطي</span><button type="button" class="btn sm" data-go>تحديث</button><button type="button" class="x" aria-label="لاحقًا">×</button>';
   bar.querySelector('.x').onclick = () => { later = true; bar.remove(); bar = null; };
@@ -77,7 +80,7 @@ function tick() {
 function goBack() {
   let b = null; try { b = JSON.parse(sessionStorage.getItem(BACK)); sessionStorage.removeItem(BACK); } catch { /* بدون تخزين */ }
   if (!b) return;
-  toast('تم تحديث الموقع 🌸', 'info');
+  if (b.s) toast('تم تحديث الموقع 🌸', 'info');
   if (!b.y || b.h !== location.hash) return;
   let stop = false; const end = () => { stop = true; }, evs = ['pointerdown', 'wheel', 'touchstart', 'keydown', 'hashchange'];
   evs.forEach(e => window.addEventListener(e, end, { once: true, passive: true }));

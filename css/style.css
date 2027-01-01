@@ -790,14 +790,20 @@ body:has(.tp-save) .toasts { bottom: 5.6rem; }
    ألوان الدورة: --t-*. خطوط الموقع: --hf عناوين رئيسية، --sf فرعية، --mf أسماء، --nf جداول وأرقام، --hs حجم العناوين.
    لا قيمة لها إلا مع شكل دورة أو خطوط مختارة، فبدونها يبقى الموقع كما هو. القيم من js/theme.js */
 [data-th] { color: var(--text); } .th-pv { font-family: var(--font); }
-h1, .brand-name { font-family: var(--hf, inherit); }
+h1 { font-family: var(--hf, inherit); }
+.brand-name { font-family: var(--bf, var(--hf, inherit)); }
 h2, h3, h4, .section-title, .btn { font-family: var(--sf, inherit); }
 /* class="nm" لأي اسم ليس له كلاس من هذه */
 .pc-name, .sg-name, .bc-t b, .bc-top b, .bc-row b, .cp-name, .nm, .sidebar [data-name], a[href^="#/student/"]:not(.btn, [data-ptab]), a[href^="#/teacher/"] > b { font-family: var(--mf, inherit); }
 /* خيار «الصفحة الرئيسية كلها بخط واحد» */
 [data-one-home] .one-font { --sf: var(--hf); --nf: var(--hf); --mf: var(--hf); font-family: var(--hf, inherit); }
 h1 { font-size: calc(1.5rem * var(--hs, 1)); } h2 { font-size: calc(1.2rem * var(--hs, 1)); } h3 { font-size: calc(1.05rem * var(--hs, 1)); }
-.brand-name { font-size: calc(1.25rem * var(--hs, 1)); } .pc-name { font-size: calc(1rem * var(--hs, 1)); } .bc-t b { font-size: calc(1.08rem * var(--hs, 1)); }
+.brand-name { font-size: calc(1.25rem * var(--hs, 1)); } .topbar .brand-name { font-size: min(calc(1.15rem * var(--hs, 1)), 5.6vw); white-space: nowrap; }
+/* الشريط العلوي (تحديث 116): صورة الاسم، والجولات (إيموجي فقط) والتحديث في القائمة الجانبية */
+#bar-name img { display: block; height: 42px; max-width: 46vw; object-fit: contain; }
+.side-btns { display: flex; flex-wrap: wrap; gap: .4rem; padding: 0 .9rem .6rem; } .side-btns:empty { display: none; }
+.side-btns > * { flex: 1 0 40px; max-width: 64px; height: 40px; display: inline-flex; align-items: center; justify-content: center; padding: 0; border: 1px solid var(--grey-pink-light); border-radius: 12px; background: var(--rose-50); color: var(--rose-700); font: inherit; font-size: 1.2rem; line-height: 1; text-decoration: none; cursor: pointer; } .side-btns > *:hover { border-color: var(--rose-400); } .side-btns [data-reload] { font-size: 1.7rem; font-weight: 700; } .side-btns [data-busy] { opacity: .5; }
+.sb-row { display: flex; align-items: center; gap: .7rem; padding: .6rem 0; border-top: 1px solid var(--grey-pink-light); cursor: pointer; } .sb-row input { width: 20px; height: 20px; flex: none; } .sb-ic { flex: none; width: 36px; text-align: center; font-size: 1.3rem; color: var(--rose-700); } .sb-row small, .sb-group small { display: block; color: var(--muted, #8a7680); font-size: .82rem; } .sb-group { padding: 0 0 .8rem; } .sb-group:empty { display: none; } .pc-name { font-size: calc(1rem * var(--hs, 1)); } .bc-t b { font-size: calc(1.08rem * var(--hs, 1)); }
 h1 small, h2 small, h3 small, .bc-t b .badge, table, .badge, .stat .value, .stat .label, .sg-idx, .juz-box, .sg-chip, input, select, textarea { font-family: var(--nf, inherit); }
 
 .th-up { position: relative; display: flex; align-items: center; justify-content: center; min-height: 44px; margin: 0; border: 1.5px dashed var(--rose-400); border-radius: 12px; background: var(--rose-50); color: var(--rose-700); font-weight: 700; cursor: pointer; }

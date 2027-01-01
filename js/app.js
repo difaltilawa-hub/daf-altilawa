@@ -1,7 +1,7 @@
 import { sb, configured, session, run, arabicError, invalidate, rolesOf, isAdmin, isSupervisor, isTeacher, isStaff, seesAll, canEdit, canOpen, isMyTeacherPage } from './db.js';
 import { icon } from './icons.js';
 import { esc, $, toast, loader, modal } from './ui.js';
-import { ROLES, ROLE_SHORT } from './constants.js';
+import { nameOf, positionOf } from './staff.js';
 import { avatarHtml, iconPicker } from './imagepick.js';
 import { ensureSaved, resumePending } from './savequeue.js';
 import { initUndo } from './undo.js';
@@ -10,7 +10,8 @@ import { loadThemes, applyTheme, pageStart, pageEnd, leavePages } from './theme.
 import { sectionTabs, sectionNav } from './sections.js';
 import { tokenOf } from './events.js';
 import { bellHtml, bellRoute, openBell } from './alerts.js';
-import { installBtnHtml, reloadBtnHtml, bindInstall, installStrip, openStudentHome } from './install.js';
+import { sideButtonsHtml, bindSideButtons } from './sidebuttons.js';
+import { installBtnHtml, bindInstall, installStrip, openStudentHome } from './install.js';
 
 const routes = {
   '': () => import('./pages/dashboard.js'),
@@ -78,11 +79,14 @@ function navItems() {
     null, ...(seesAll() ? [NAV.at(-1)] : []), ['account', 'settings', 'حسابي']];
 }
 const navHtml = () => navItems().filter(n => !['booking', 'events'].includes(n?.[0]) || canOpen(n[0])).map(n => !n ? '<div class="nav-sep"></div>' : typeof n === 'string' ? `<div class="nav-title">${n}</div>` : `<a href="#/${n[0]}" data-page="${n[0]}">${icon(n[1])}<span>${n[2]}</span></a>`).join('');
-const roleText = p => { const r = rolesOf(p); return r.length > 1 ? r.map(x => ROLE_SHORT[x]).join(' + ') : ROLES[r[0]]; };
 
 // أيقونة الموقع والعبارة تحت الاسم (تُحدَّدان من «الإعدادات ← الصفحة الرئيسية»). بدون عبارة لا يظهر السطر (تحديث 062)
-let LOGO = null, TAGLINE = '', brandingLoaded = false;
+let LOGO = null, TAGLINE = '', NAME_IMG, brandingLoaded = false;
 const logoHtml = () => !LOGO ? icon('book') : LOGO.startsWith('data:image/') ? `<img src="${LOGO}" alt="">` : `<span class="emo-logo">${esc(LOGO)}</span>`;
+/** وسط شريط الجوال (تحديث 116): رسمة الاسم، أو صورة رُفعت بدلها، أو الكلمة إذا كانت القيمة '' */
+export const nameImage = v => v === '' ? '' : v || 'icons/name.png';
+const barName = () => { const u = nameImage(NAME_IMG); return u ? `<img src="${esc(u)}" alt="دفء التلاوة">` : 'دفء التلاوة'; };
+export function applyNameImage(v) { NAME_IMG = v; const e = $('#bar-name'); if (e) e.innerHTML = barName(); }
 const brandHtml = () => `<div class="brand"><div class="brand-logo">${logoHtml()}</div><div><div class="brand-name">دفء التلاوة</div><div class="brand-sub"${TAGLINE ? '' : ' hidden'}>${esc(TAGLINE)}</div></div></div>`;
 function setFavicon() {
   const link = document.querySelector('link[rel=icon]'); if (!link) return;
@@ -99,7 +103,7 @@ export function applyBranding(logo, tagline) {
   setFavicon();
 }
 async function loadBranding() {
-  try { const { data } = await sb.rpc('get_site_branding'); LOGO = data?.logo || null; TAGLINE = data?.tagline || ''; } catch { LOGO = null; TAGLINE = ''; }
+  try { const { data } = await sb.rpc('get_site_branding'); LOGO = data?.logo || null; TAGLINE = data?.tagline || ''; NAME_IMG = data?.name_image; } catch { LOGO = null; TAGLINE = ''; }
   setFavicon();
 }
 
@@ -225,16 +229,16 @@ function renderPasswordReset() {
 function renderShell() {
   const p = session.profile;
   $('#app').innerHTML = `<div class="layout">
-    <aside class="sidebar" id="sidebar">${brandHtml()}${bellHtml('row')}
+    <aside class="sidebar" id="sidebar">${brandHtml()}${sideButtonsHtml()}${bellHtml('row')}
       <nav class="nav" id="nav">${navHtml()}</nav>
       <div class="sidebar-foot">
-        <div class="user-chip"><button class="av-btn" id="my-avatar" title="حسابي">${avatarHtml(p.avatar, p.full_name || p.email, 34)}</button>
-          <div><a href="#/account" data-name style="display:block;font-weight:600;color:inherit;text-decoration:none" title="حسابي">${esc(p.full_name || p.email)}</a><small>${esc(roleText(p))}</small></div></div>
+        <div class="user-chip"><button class="av-btn" id="my-avatar" title="حسابي">${avatarHtml(p.avatar, p.full_name, 34)}</button>
+          <div><a href="#/account" data-name style="display:block;font-weight:600;color:inherit;text-decoration:none" title="حسابي">${esc(nameOf(p))}</a><small>${esc(positionOf(p))}</small></div></div>
         ${installBtnHtml()}<button class="btn ghost sm" id="logout">${icon('logout')} تسجيل الخروج</button>
       </div>
     </aside>
     <div class="main">
-      <div class="topbar"><button class="btn ghost icon" id="menu-btn" aria-label="القائمة">${icon('menu')}</button><b style="color:var(--rose-800)">دفء التلاوة</b><span style="display:flex;gap:.3rem">${reloadBtnHtml()}${bellHtml('top')}</span></div>
+      <div class="topbar"><button class="btn ghost icon" id="menu-btn" aria-label="القائمة">${icon('menu')}</button><b class="brand-name" id="bar-name">${barName()}</b><span style="display:flex;gap:.3rem">${bellHtml('top')}</span></div>
       <div id="sec-tabs"></div><main class="content" id="view"></main>
     </div>
   </div>`;
@@ -243,7 +247,7 @@ function renderShell() {
   $('#my-avatar').onclick = () => { location.hash = '#/account'; toggleSidebar(false); };
   $('#menu-btn').onclick = () => toggleSidebar(true);
   document.querySelectorAll('[data-bell]').forEach(b => { b.onclick = () => { toggleSidebar(false); openBell(); }; }); // جرس التنبيهات (تحديث 066)
-  $('#nav').addEventListener('click', () => toggleSidebar(false));
+  $('#nav').addEventListener('click', () => toggleSidebar(false)); bindSideButtons(() => toggleSidebar(false));
   applyTheme();
 }
 function toggleSidebar(open) {
@@ -319,6 +323,8 @@ async function boot() {
     return;
   }
   if (!session.profile || !session.profile.is_active) { const u = session.user; session.profile = null; session.user = u; return renderPending(); }
+  // معلمة لم تكتب اسمها: اسمها في سجل المعلمات بدل إيميلها (تحديث 114)
+  const P = session.profile; if (!P.full_name && P.teacher_id) P.full_name = (await sb.from('teachers').select('full_name').eq('id', P.teacher_id).maybeSingle().then(r => r, () => ({}))).data?.full_name || null;
   invalidate();
   if (/^#\/?login/.test(location.hash)) history.replaceState(null, '', '#/');
   renderShell();

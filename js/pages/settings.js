@@ -5,6 +5,9 @@ import { simpleList, levelsList } from './simple-list.js';
 import { studentViewPane } from './student-view.js';
 import { guidesPane } from './guides-setup.js';
 import { countersPane } from './counters-setup.js';
+import { sideButtonsPane } from '../sidebuttons.js';
+import { avatarHtml } from '../imagepick.js';
+import { positionOf, editName, editAvatar } from '../staff.js';
 import { VALUE_TYPES, REQ_KINDS, ROLE_SHORT, SECTIONS, TAG_COLORS } from '../constants.js';
 
 const TABS = [['tags', 'الخانات والعلامات'], ['levels', 'المستويات'], ['notes', 'أنواع الملاحظات'], ['reqs', 'أنواع الاستحقاقات'], ['course', 'إعدادات الدورة'], ['account', 'الحساب والصلاحيات']];
@@ -13,7 +16,7 @@ export const SETTINGS_TABS = TABS;
 const GROUPS = [
   { title: 'الطالبات والدورات', items: [['course', '📚', 'إعدادات الدورة', 'viewer'], ['levels', '📶', 'المستويات', 'viewer'], ['reqs', '📅', 'أنواع الاستحقاقات'], ['notes', '📝', 'أنواع الملاحظات'], ['tags', '🏷️', 'الخانات والعلامات'], ['studentView', '👁️', 'ما تراه الطالبة'], ['guides', '🎬', 'الشروحات']] },
   { title: 'المشرفات والمعلمات', admin: true, items: [['courseSetup', '🗂️', 'دورات جديدة'], ['training', '🎓', 'تجربة المعلمات']] },
-  { title: 'الموقع والحسابات', items: [['fonts', '🔤', 'خطوط الموقع', true], ['home', '🎨', 'الصفحة الرئيسية والشعار', true], ['counters', '⏱️', 'العداد'], ['reactions', '💬', 'الرسائل وتفاعلات الطالبات'], ['account', '👥', 'الحساب والصلاحيات']] },
+  { title: 'الموقع والحسابات', items: [['fonts', '🔤', 'خطوط الموقع', true], ['home', '🎨', 'الصفحة الرئيسية والشعار', true], ['buttons', '🔘', 'أزرار القائمة'], ['counters', '⏱️', 'العداد'], ['reactions', '💬', 'الرسائل وتفاعلات الطالبات'], ['account', '👥', 'الحساب والصلاحيات']] },
 ];
 const ADMIN_KEYS = ['home', 'courseSetup', 'fonts', 'training'];
 const SETUP_KEYS = { course: 'course', levels: 'teacherFields', symbols: 'symbols', challenge: 'challenge', report: 'report', teacherFields: 'teacherFields' }; // قوائم داخل «دورات جديدة» (تحديث 034)
@@ -35,7 +38,7 @@ export async function render(el, { query }) {
     history.replaceState(null, '', '#/settings?tab=' + tab); draw();
   });
   const pane = () => el.querySelector('#pane');
-  const draw = async () => { pane().innerHTML = '<div class="loader"></div>'; try { if (ADMIN_KEYS.includes(tab)) { const m = await import('./admin-setup.js'); await m.adminPane(pane(), tab, query); } else await ({ tags, levels, notes, reqs, course, account, reactions, studentView: studentViewPane, guides: guidesPane, counters: countersPane })[tab](pane()); } catch (e) { pane().innerHTML = `<div class="alert err">${esc(e.message)}</div>`; } };
+  const draw = async () => { pane().innerHTML = '<div class="loader"></div>'; try { if (ADMIN_KEYS.includes(tab)) { const m = await import('./admin-setup.js'); await m.adminPane(pane(), tab, query); } else await ({ tags, levels, notes, reqs, course, account, reactions, studentView: studentViewPane, guides: guidesPane, counters: countersPane, buttons: sideButtonsPane })[tab](pane()); } catch (e) { pane().innerHTML = `<div class="alert err">${esc(e.message)}</div>`; } };
 
   // ------------------------------------------------ إيموجيات تفاعل الطالبات مع الرسائل (تحديث 026)
   async function reactions(p0) {
@@ -162,10 +165,12 @@ export async function render(el, { query }) {
     const me = session.profile;
     const users = admin ? await run(sb.from('profiles').select('*').order('created_at')) : [];
     const tlist = admin ? await run(sb.from('teachers').select('id, full_name').order('full_name')).catch(() => []) : [];
-    p.innerHTML = `<div class="grid-2"><div class="card"><h2>حسابي</h2><dl class="kv"><dt>البريد</dt><dd dir="ltr" style="text-align:end">${esc(me.email)}</dd><dt>الصلاحية</dt><dd>${rolesOf(me).map(r => ROLE_SHORT[r]).join(' + ')}</dd></dl>
+    p.innerHTML = `<div class="grid-2"><div class="card"><h2>حسابي</h2><div class="acc-avatar">${avatarHtml(me.avatar, me.full_name, 72)}<button type="button" class="btn sm secondary" id="my-pic">🖼️ تغيير صورتي</button></div>
+      <dl class="kv"><dt>الاسم</dt><dd>${esc(me.full_name || '—')} <button type="button" class="btn ghost sm" id="my-name">${icon('edit')} ${me.full_name ? 'تغيير اسمي' : 'اكتبي اسمك'}</button></dd><dt>المنصب</dt><dd>${esc(positionOf(me))}</dd></dl>
+      <a class="btn secondary sm" href="#/account">جوالي وإيميل الدخول</a>
       <form id="pw" style="margin-top:1rem"><div class="field"><label>كلمة مرور جديدة</label><input type="password" name="pw" minlength="8" required dir="ltr" autocomplete="new-password"></div>
       <div class="field"><label>تأكيد كلمة المرور</label><input type="password" name="pw2" minlength="8" required dir="ltr" autocomplete="new-password"></div><button class="btn">تغيير كلمة المرور</button></form></div>
-      <div class="card"><h2>الصلاحيات</h2><dl class="kv ur-help"><dt>👑 مديرة / مشرفة عامة</dt><dd>كل الصلاحيات: الإعدادات، المستخدمات، الدمج والحذف</dd>${Object.keys(ROLE_INFO).map(k => `<dt>${roleName(k)}</dt><dd>${ROLE_INFO[k][1]}</dd>`).join('')}</dl></div></div>
+      <div class="card"><h2>الصلاحيات</h2><dl class="kv ur-help">${Object.keys(ROLE_INFO).map(k => `<dt>${roleName(k)}</dt><dd>${ROLE_INFO[k][1]}</dd>`).join('')}</dl></div></div>
       ${admin ? `<div class="card"><h2>المستخدمات</h2><div class="alert">تقدرين تعطين الشخص الواحد أكثر من صلاحية من زر «تعديل الصلاحيات». المستخدمة الجديدة تُنشئ حسابها من صفحة الدخول، ثم تحددين صلاحيتها وتفعّلينها هنا.</div>
         ${users[0]?.roles ? '' : '<div class="alert warn">أكثر من صلاحية للشخص الواحد تحتاج تنفيذ ملف التحديث <b>045_multi_roles.sql</b> في Supabase.</div>'}
         <div class="table-wrap"><table class="ur-table"><thead><tr><th>المستخدمة</th><th>الصلاحيات</th><th>الحساب</th><th></th></tr></thead><tbody id="users">
@@ -176,6 +181,7 @@ export async function render(el, { query }) {
             ${te ? `<small class="ur-sec">${u.teacher_id ? `صفحتها: ${esc(tlist.find(t => t.id === u.teacher_id)?.full_name || '—')}` : '⚠️ لم تُربط بسجل معلمة بعد'}</small>` : ''}</td>
           <td>${self ? '<span class="muted">حسابك</span>' : `<label class="check"><input type="checkbox" data-active ${u.is_active ? 'checked' : ''}> مفعّل</label>`}</td>
           <td>${self ? '' : `<button class="btn sm secondary" data-perms ${u.roles ? '' : 'disabled'}>${icon('edit')} تعديل الصلاحيات</button>`}</td></tr>`; }).join('')}</tbody></table></div></div>` : ''}`;
+    p.querySelector('#my-name').onclick = () => editName(draw); p.querySelector('#my-pic').onclick = () => editAvatar(draw);
     p.querySelector('#pw').addEventListener('submit', async e => {
       e.preventDefault(); const f = e.target; if (!f.reportValidity()) return;
       if (f.pw.value !== f.pw2.value) return toast('كلمتا المرور غير متطابقتين', 'warn');

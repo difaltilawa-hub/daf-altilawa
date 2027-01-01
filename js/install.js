@@ -47,12 +47,9 @@ export async function installApp() {
 
 /** زر في القائمة الجانبية (الإدارة والمشرفات والمعلمات)، من الجوال فقط */
 export const installBtnHtml = () => (isApp() || !isPhone() ? '' : '<button class="btn ghost sm" data-install style="margin-bottom:.45rem">📱 أضيفي التطبيق لجوالك</button>') + pushBtnHtml();
-/** زر تحديث الصفحة داخل التطبيق، لأن التطبيق ليس فيه زر تحديث المتصفح */
-export const reloadBtnHtml = () => isApp() ? '<button class="btn ghost icon" data-reload aria-label="تحديث الصفحة" title="تحديث الصفحة">↻</button>' : '';
 
 export function bindInstall(root = document) {
   root.querySelectorAll('[data-install]').forEach(b => { b.onclick = installApp; });
-  root.querySelectorAll('[data-reload]').forEach(b => { b.onclick = async () => { if (await ensureSaved()) location.reload(); }; });
   if (root !== document) bindPush(root);
 }
 

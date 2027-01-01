@@ -2,10 +2,10 @@
 import { sb, run, getSettings, invalidate, isAdmin } from '../db.js';
 import { esc, toast, toastError, confirmDialog, modal } from '../ui.js';
 import { icon } from '../icons.js';
-import { avatarHtml, iconPicker, shrinkImage } from '../imagepick.js';
+import { avatarHtml, iconPicker, shrinkImage, trimImage } from '../imagepick.js';
 import { HOME_SECTIONS, PUBLIC_SECTIONS, announcementsHtml } from './dashboard.js';
 import { TOTAL_NUMS, COURSE_NUMS } from '../home.js';
-import { applyBranding } from '../app.js';
+import { applyBranding, applyNameImage, nameImage } from '../app.js';
 import { courseSetupPane } from './course-setup.js';
 
 // الصفحة القديمة #/settings تفتح الآن صفحة «الإعدادات» الموحّدة
@@ -33,7 +33,7 @@ export async function adminPane(el, tabKey, query = {}) {
   async function home(p) {
     invalidate('settings');
     const sets = await getSettings();
-    let logo = sets.site_branding?.logo || null, tagline = sets.site_branding?.tagline || '';
+    let logo = sets.site_branding?.logo || null, tagline = sets.site_branding?.tagline || '', nameImg = sets.site_branding?.name_image;
     let L = Object.assign(Object.fromEntries(HOME_SECTIONS.map(([k]) => [k, true])), sets.home_layout || {});
     let PUB = Object.assign(Object.fromEntries(PUBLIC_SECTIONS.map(([k]) => [k, true])), L.public || {});
     let NV = { ...(sets.home_public_numbers || {}) };
@@ -51,7 +51,13 @@ export async function adminPane(el, tabKey, query = {}) {
           <div style="display:flex;gap:1rem;align-items:center">${avatarHtml(logo || '📖', '', 72)}<div class="muted" style="font-size:.9rem">تظهر في أعلى القائمة الجانبية، وفي صفحة الدخول، وفي تبويب المتصفح. يمكن اختيار إيموجي أو رفع صورة (يفضَّل مربعة).</div></div>
           <form id="tag-form" style="margin-top:1.1rem"><div class="field" style="margin-bottom:.5rem"><label for="tag-in">العبارة تحت اسم «دفء التلاوة»</label><input id="tag-in" maxlength="80" value="${esc(tagline)}" placeholder="اكتبي عبارتكم القصيرة هنا"></div>
             <div class="muted" style="font-size:.85rem;margin-bottom:.6rem">تظهر تحت الاسم في كل الموقع: القائمة الجانبية وصفحة الدخول وصفحة الزوار والطالبات. إذا تركتيها فاضية ما يظهر شي تحت الاسم.</div>
-            <button class="btn sm" type="submit">${icon('check')} حفظ العبارة</button></form></div>
+            <button class="btn sm" type="submit">${icon('check')} حفظ العبارة</button></form>
+          <div style="margin-top:1.1rem"><b>«دفء التلاوة» أعلى الجوال</b>
+            ${nameImage(nameImg) ? `<div style="margin:.5rem 0;padding:.6rem;text-align:center;background:#fff;border:1px solid var(--rose-200);border-radius:12px"><img id="nimg" src="${esc(nameImage(nameImg))}" alt="" style="height:42px;max-width:100%;object-fit:contain"></div>` : ''}
+            <div class="muted" style="font-size:.85rem;margin:.3rem 0 .6rem">رسمة الاسم، أو صورة ترفعينها (يفضَّل PNG بخلفية شفافة)، أو الكلمة بالخط المختار من «خطوط الموقع».</div>
+            <label class="btn sm secondary" style="cursor:pointer">رفع صورة<input type="file" id="nimg-file" accept="image/*" hidden></label>
+            ${nameImg !== '' ? '<button type="button" class="btn sm ghost" data-nimg="">استخدام الكلمة</button>' : ''}
+            ${nameImg != null ? '<button type="button" class="btn sm ghost" data-nimg="art">استخدام رسمة الاسم</button>' : ''}</div></div>
         <div class="card"><h2>الأرقام الظاهرة للعامة والطالبات</h2>
           <div class="muted" style="font-size:.85rem;margin-bottom:.5rem">الإدارة والمعلمات والمشرفات يشوفون كل الأرقام دايمًا. الرقم المخفي يطلع لكم عليه 🔒.</div>
           <div class="table-wrap"><table><thead><tr><th>الرقم</th><th>يظهر للعامة والطالبات</th></tr></thead><tbody>
@@ -99,6 +105,10 @@ export async function adminPane(el, tabKey, query = {}) {
     };
     d.addEventListener('change', async e => {
       const t = e.target;
+      if (t.id === 'nimg-file') {
+        if (t.files[0]) try { const v = await trimImage(await shrinkImage(t.files[0], 512)); await saveBranding({ name_image: v }); nameImg = v; applyNameImage(v); toast('تم حفظ الصورة'); paint(); } catch (err) { toastError(err); }
+        return;
+      }
       if (t.dataset.hnum) { try { NV = { ...NV, [t.dataset.hnum]: t.checked }; await saveSetting('home_public_numbers', NV, 'الأرقام الظاهرة للعامة والطالبات في الصفحة الرئيسية'); invalidate('settings'); toast('تم الحفظ'); } catch (err) { toastError(err); } return; }
       if (!t.dataset.sec && !t.dataset.pub) return;
       try { if (t.dataset.pub) PUB = { ...PUB, [t.dataset.pub]: t.checked }; else L = { ...L, [t.dataset.sec]: t.checked }; L = { ...L, public: PUB }; await saveSetting('home_layout', L, 'الأقسام الظاهرة في الصفحة الرئيسية'); invalidate('settings'); toast('تم الحفظ'); } catch (err) { toastError(err); }
@@ -115,6 +125,7 @@ export async function adminPane(el, tabKey, query = {}) {
         if (b.id === 'logo-edit') return iconPicker({ title: 'أيقونة الموقع', current: logo, max: 256, onSave: async v => {
           await saveBranding({ logo: v }); logo = v; applyBranding(v); toast('تم حفظ أيقونة الموقع'); paint();
         } });
+        if ('nimg' in b.dataset) { const v = b.dataset.nimg ? null : ''; await saveBranding({ name_image: v }); nameImg = v; applyNameImage(v); toast('تم الحفظ'); return paint(); }
         if (b.id === 'ann-add') return annForm(null);
         const r = b.closest('[data-ann]'); if (!r) return; const a = anns.find(x => x.id === r.dataset.ann);
         if (b.hasAttribute('data-aedit')) return annForm(a);

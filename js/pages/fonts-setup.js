@@ -5,7 +5,8 @@ import { icon } from '../icons.js';
 import { READY_FONTS, addFont, useFont, fontStack, fontsCss, loadThemes } from '../theme.js';
 
 const MAX_FONT = 3 * 1024 * 1024;
-export const USES = [['head_font', 'العناوين الرئيسية', 'اسم الموقع وعنوان كل صفحة'], ['sub_font', 'العناوين الفرعية', 'عناوين الأقسام والبطاقات والأزرار'],
+const BRAND = ['brand_font', 'كلمة «دفء التلاوة»', 'اسم الموقع أعلى الصفحة وفي القائمة'];
+export const USES = [['head_font', 'العناوين الرئيسية', 'عنوان كل صفحة'], ['sub_font', 'العناوين الفرعية', 'عناوين الأقسام والبطاقات والأزرار'],
   ['name_font', 'الأسماء', 'الطالبات والمعلمات، وأسماء الدورات على بطاقاتها'], ['body_font', 'باقي النصوص', 'الكتابة العادية والجداول والأرقام']];
 
 /** هل في الخط حروف عربية؟ يُرسم نص عربي بالخط وبدونه ويُقارن */
@@ -29,17 +30,19 @@ const VIEWS = {
 
 export async function fontsPane(el) {
   const root = document.createElement('div'); el.innerHTML = ''; el.append(root);
-  let fonts, S, dirty = false, view = 'home', fresh = null, error = '';
+  let uses = USES, fonts, S, dirty = false, view = 'home', fresh = null, error = '';
   const load = async () => {
     const [type, list] = await Promise.all([run(sb.from('site_type').select('*').single()), run(sb.from('site_fonts').select('id, name').order('created_at'))]);
-    fonts = list; return type;
+    fonts = list; if ('brand_font' in type) uses = [BRAND, ...USES]; return type; // العمود من ملف 116
   };
   try { S = await load(); } catch { root.innerHTML = '<div class="alert warn">نفّذي ملف <b>081_site_fonts.sql</b> في Supabase أولًا، ثم حدّثي الصفحة.</div>'; return; }
 
+  // اسم الموقع بدون اختيار يتبع العناوين الرئيسية، فالخط الأصلي له قيمة صريحة
+  const valOf = (k, id) => k === 'brand_font' && !id ? 'plain' : id;
   const card = (id, name, note, own) => `<div class="ft-card ${fresh && fresh === id ? 'new' : ''}" data-font="${id || ''}"><div class="ft-top"><b>${esc(name)}</b><small class="muted">${note}</small>
       ${own ? `<button type="button" class="btn sm danger" data-del title="حذف الخط من الموقع" aria-label="حذف الخط ${esc(name)}">${icon('trash')}</button>` : ''}</div>
     <div class="ft-sample" style="font-family:${esc(fontStack(id))}">دفء التلاوة، أسماء الطالبات 123</div>
-    <div class="ft-uses"><span>هذا الخط لـ:</span>${USES.map(([k, l]) => `<button type="button" data-use="${k}" aria-pressed="${S[k] === id}">${S[k] === id ? '✓ ' : ''}${l}</button>`).join('')}</div></div>`;
+    <div class="ft-uses"><span>هذا الخط لـ:</span>${uses.map(([k, l]) => { const on = S[k] === valOf(k, id); return `<button type="button" data-use="${k}" aria-pressed="${on}">${on ? '✓ ' : ''}${l}</button>`; }).join('')}</div></div>`;
 
   function draw() {
     fonts.forEach(f => useFont(f.id)); READY_FONTS.forEach(f => useFont(f[0]));
@@ -49,7 +52,7 @@ export async function fontsPane(el) {
       <div class="ft-grid"><div>
         ${[...fonts].reverse().map(f => card(f.id, f.name, 'خط أضفتيه', true)).join('')}
         ${card(null, 'خط الموقع الأصلي', '')}${READY_FONTS.map(f => card(f[0], f[1], 'خط جاهز')).join('')}</div>
-      <div class="ft-side"><div class="card"><dl class="ft-sum">${USES.map(([k, l, hint]) => `<dt>${l}<small>${hint}</small></dt><dd style="font-family:${esc(fontStack(S[k]))}">${esc(nameOf(S[k]))}</dd>`).join('')}</dl>
+      <div class="ft-side"><div class="card"><dl class="ft-sum">${uses.map(([k, l, hint]) => { const same = k === 'brand_font' && !S[k]; return `<dt>${l}<small>${hint}</small></dt><dd style="font-family:${esc(fontStack(same ? S.head_font : S[k]))}">${same ? 'مثل العناوين الرئيسية' : esc(nameOf(S[k]))}</dd>`; }).join('')}</dl>${uses === USES ? '<div class="alert warn">خط كلمة «دفء التلاوة» يحتاج تنفيذ ملف <b>117_side_buttons.sql</b> في Supabase.</div>' : ''}
           <label for="ft-size">حجم العناوين <span id="ft-sizev">${S.size}%</span></label><input type="range" id="ft-size" min="85" max="150" step="5" value="${S.size}">
           <label class="check" style="margin-top:.8rem"><input type="checkbox" id="ft-home" ${S.one_home ? 'checked' : ''}> الصفحة الرئيسية كلها بخط واحد، هو خط العناوين الرئيسية</label>
           <div class="th-save"><button type="button" class="btn" id="ft-save" ${dirty ? '' : 'disabled'}>حفظ وتطبيق على الموقع</button></div>${dirty ? '<p class="muted" style="margin:.5rem 0 0">عندك تغيير ما انحفظ. الموقع ما يتغير إلا بعد الحفظ.</p>' : ''}</div>
@@ -92,17 +95,17 @@ export async function fontsPane(el) {
     const b = e.target.closest('button'); if (!b) return;
     const id = b.closest('[data-font]')?.dataset.font || null;
     if (b.dataset.view) { view = b.dataset.view; return draw(); }
-    // الضغط مرة ثانية على نفس الاختيار يرجّعه لخط الموقع الأصلي
-    if (b.dataset.use) { const k = b.dataset.use; S[k] = S[k] === id ? null : id; return change(); }
+    // الضغط مرة ثانية على نفس الاختيار يلغيه
+    if (b.dataset.use) { const k = b.dataset.use, v = valOf(k, id); S[k] = S[k] === v ? null : v; return change(); }
     try {
       if ('del' in b.dataset) {
-        const used = USES.filter(([k]) => S[k] === id).map(u => u[1]);
+        const used = uses.filter(([k]) => S[k] === id).map(u => u[1]);
         if (!(await confirmDialog(`حذف الخط «${nameOf(id)}» من الموقع؟${used.length ? ` مستخدم في: ${used.join('، ')}، وترجع لخط الموقع الأصلي.` : ''}`, { danger: true, confirmText: 'حذف' }))) return;
-        await run(sb.from('site_fonts').delete().eq('id', id)); for (const [k] of USES) if (S[k] === id) S[k] = null;
+        await run(sb.from('site_fonts').delete().eq('id', id)); for (const [k] of uses) if (S[k] === id) S[k] = null;
         fonts = fonts.filter(f => f.id !== id); await loadThemes(); toast('تم حذف الخط'); draw();
       } else if (b.id === 'ft-save') {
         b.disabled = true;
-        await run(sb.from('site_type').update({ ...Object.fromEntries(USES.map(([k]) => [k, S[k]])), size: S.size, one_home: S.one_home }).eq('id', true).select().single());
+        await run(sb.from('site_type').update({ ...Object.fromEntries(uses.map(([k]) => [k, S[k]])), size: S.size, one_home: S.one_home }).eq('id', true).select().single());
         await loadThemes(); dirty = false; fresh = null; draw(); toast('تم الحفظ، والموقع الآن بهذه الخطوط');
       }
     } catch (err) { b.disabled = false; toastError(err); }

@@ -79,12 +79,12 @@ export function useFont(f) {
 
 /** قيمة font-family لخط مختار، أو خط الموقع الأصلي */
 export const fontStack = f => f ? `"${familyOf(f)}", ${PLAIN}` : PLAIN;
-/** متغيرات خطوط الموقع: { head_font, sub_font, name_font, body_font, size }. بدون أي اختيار لا شيء، فيبقى الموقع كما هو */
+/** متغيرات خطوط الموقع: { brand_font, head_font, sub_font, name_font, body_font, size }. بدون أي اختيار لا شيء، فيبقى الموقع كما هو */
 export function fontsCss(f, always = false) {
-  const used = [f?.head_font, f?.sub_font, f?.name_font, f?.body_font]; used.forEach(useFont);
+  const used = [f?.head_font, f?.sub_font, f?.name_font, f?.body_font, f?.brand_font]; used.forEach(useFont);
   if (!always && !used.some(Boolean) && (f?.size || 100) === 100) return '';
-  const [hf, sf, mf, body] = used.map(fontStack);
-  return css({ font: body, hf, sf, mf, nf: body, hs: (f.size || 100) / 100 });
+  const [hf, sf, mf, body] = used.map(fontStack), bf = f?.brand_font ? fontStack(f.brand_font) : hf; // «دفء التلاوة»: بدون اختيار مثل العناوين الرئيسية (تحديث 116)
+  return css({ font: body, bf, hf, sf, mf, nf: body, hs: (f.size || 100) / 100 });
 }
 /** ألوان شكل الدورة: t = { main, side, bg } */
 export const themeCss = t => css(palette(t).vars);
