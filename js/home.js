@@ -4,6 +4,7 @@ import { esc, pct, fmtDate, courseBadge } from './ui.js';
 import { themeAttr } from './theme.js';
 import { isUnsetLevel } from './constants.js';
 import { countText } from './bycourse.js';
+import './countdown.js';
 
 export const TOTAL_NUMS = [['t_students', 'إجمالي الطالبات'], ['t_courses', 'إجمالي الدورات'], ['t_meetings', 'لقاءات التلاوة', 'حضرتها الطالبات في كل الدورات'],
   ['t_juz', 'الأجزاء المنجزة'], ['t_certs', 'الشهادات الصادرة'], ['t_exc', 'التميّز خلال دوراتنا'], ['t_levels', 'طالبات كل مستوى', 'حسب آخر مستوى وصلت له الطالبة']];
@@ -39,7 +40,7 @@ export function homeHtml(d, { staff = false, openCourse = false } = {}) {
     : k === 't_exc' ? box(k, l, src[k].n, excHint(src[k].students)) : box(k, l, src[k], h)).join('');
   const totals = nums(T, TOTAL_NUMS);
   const courses = d.courses || [];
-  return `${announcementsHtml(d.announcements)}
+  return `<home-counters></home-counters>${announcementsHtml(d.announcements)}
     ${totals ? `<div class="card home-totals"><h2>✨ دفء التلاوة بالأرقام</h2><div class="stats">${totals}</div></div>` : ''}
     ${courses.length ? `<div class="card"><div class="card-head"><h2>الدورات <small class="muted">(اضغطي على الدورة لعرض أرقامها)</small></h2></div>
       <div class="course-list pc-list home-courses">${courses.map(c => {

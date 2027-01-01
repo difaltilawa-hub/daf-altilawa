@@ -10,7 +10,7 @@ import { loadMissing, resetMissing, seesMissing, weekText, cardText } from './mi
 import { juzLabel } from './constants.js';
 import { moveAlerts } from './transfer.js';
 
-const TYPES = { msg: '✉️ رسائل جديدة', exam: '📝 اختبارات بانتظار موافقتك', note: '🔒 ملاحظات المعلمات للإدارة', move: '🔄 نقل طالبات', upl: '📷 تعويضات ونسخ بانتظار المراجعة', card: '🔁 بطاقات لم تُعوَّض', miss: '⏳ بيانات ناقصة' };
+const TYPES = { msg: '✉️ رسائل جديدة', exam: '📝 اختبارات بانتظار موافقتك', note: '🔒 ملاحظات المعلمات للإدارة', move: '🔄 نقل طالبات', upl: '📷 تعويضات ونسخ بانتظار المراجعة', evt: '🎉 صور فعالية بانتظار القبول', card: '🔁 بطاقات لم تُعوَّض', miss: '⏳ بيانات ناقصة' };
 const BELL = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9.5a6 6 0 0 1 12 0c0 5.5 2 7 2 7H4s2-1.5 2-7"/><path d="M10 20a2.2 2.2 0 0 0 4 0"/></svg>';
 const KEEP = 5 * 60000; // العدد على الجرس يُحسب من جديد كل خمس دقائق أثناء التنقل، وفتح الجرس يحسبه فورًا
 const hasBell = () => isAdmin() || isSupervisor() || isTeacher() || canEdit('juz');
@@ -35,6 +35,9 @@ const messages = async () => (await rpc('my_messages')).filter(m => m.to_me && !
 /** ما رفعته الطالبات ولم يُراجع (تحديث 098). المفتاح فيه وقت الإرسال: إعادة الرفع ترجع التنبيه */
 const uploads = async () => (await rpc('my_uploads_waiting').catch(e => { if (['PGRST202', '42883'].includes(e.raw?.code)) return []; throw e; })).map(u => ({ type: 'upl', href: u.kind === 'card' ? '#/makeups' : '#/copies', title: u.name, sub: u.course,
   parts: [{ key: `upl|${u.id}|${new Date(u.sent_at).getTime()}`, text: `${u.kind === 'card' ? 'تعويض' : 'نسخ'}: الأسبوع ${u.w} اللقاء ${u.d}، أرسلته ${makkahTime(u.sent_at)}` }] }));
+
+/** صور أرسلتها الطالبات في فعالية ولم تُقبل بعد (تحديث 110). المفتاح فيه رقم آخر صورة: صورة جديدة ترجع التنبيه */
+const eventPics = async () => (await rpc('my_events_waiting').catch(e => { if (['PGRST202', '42883'].includes(e.raw?.code)) return []; throw e; })).map(x => ({ type: 'evt', href: `#/events/${x.event}`, title: x.title, sub: x.group, parts: [{ key: `evt|${x.page}|${x.last}`, text: `بانتظار قبولك: ${x.n}` }] }));
 
 /** اختبارات سجّلتها المعلمات ولم تعتمد الإدارة نتيجتها. تُفحص الدورات التي فيها علامات بلا نتيجة فقط */
 async function exams() {
@@ -78,7 +81,7 @@ async function collect(fresh) {
   const part = (on, f) => on ? f().catch(e => { console.warn('alerts', e); failed = true; return []; }) : [];
   const [gone, ...lists] = await Promise.all([
     fetchAll(() => sb.from('alert_dismissals').select('key').order('key')).then(r => new Set(r.map(x => x.key))).catch(e => { if (['42P01', 'PGRST205'].includes(e.raw?.code)) return null; throw e; }),
-    part(isAdmin() || isSupervisor() || isTeacher(), messages), part(isAdmin() || isSupervisor() || isTeacher(), uploads), part(isAdmin() || isSupervisor() || isTeacher(), moveAlerts), part(canEdit('juz'), exams), part(isAdmin(), notes), part(seesMissing(), () => followUp(fresh))]);
+    part(isAdmin() || isSupervisor() || isTeacher(), messages), part(isAdmin() || isSupervisor() || isTeacher(), uploads), part(isAdmin() || isSupervisor() || isTeacher(), moveAlerts), part(isAdmin() || isSupervisor(), eventPics), part(canEdit('juz'), exams), part(isAdmin(), notes), part(seesMissing(), () => followUp(fresh))]);
   if (session.user?.id !== user) return;
   if (gone) for (const [k, x] of recent) if (!x.done || x.done >= start) x.off ? gone.add(k) : gone.delete(k); else recent.delete(k);
   S = { user, at: start, items: lists.flat(), gone, failed }; badge();
@@ -98,7 +101,7 @@ export function refreshBell(force = false) {
   return r.finally(() => { if (running === r) running = null; });
 }
 // ما يتغير في هذه الصفحات قد يحل تنبيهًا، فيُعاد الحساب عند الخروج منها
-const SOLVES = ['juz', 'messages', 'student', 'course', 'sgroup', 'missing', 'import-reports', 'teacher', 'makeups', 'copies']; let last = null;
+const SOLVES = ['juz', 'messages', 'student', 'course', 'sgroup', 'missing', 'import-reports', 'teacher', 'makeups', 'copies', 'events']; let last = null;
 export function bellRoute(page) { if (SOLVES.includes(last)) stale = true; last = page; refreshBell().catch(e => console.warn('alerts', e)); }
 // تعويض أو رمز سجّلته المشرفة الآن: يتحدث العدد بعد أن تتوقف عن الضغط بثوانٍ
 let timer = null;

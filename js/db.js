@@ -19,7 +19,7 @@ function currentAct() {
   gesture = false;
   return `act/${pageId}-${actNo}`;
 }
-const READS = /\/rpc\/(undo_list|undo_last|get_|home_|public_|site_|my_|card_|course_|dashboard|levels_on|message_|msg_|reaction_|student_|sup_my|sup_absence|sup_course|supervisors_|teacher_option)/;
+const READS = /\/rpc\/(event_page|event_pics|undo_list|undo_last|get_|home_|public_|site_|my_|card_|course_|dashboard|levels_on|message_|msg_|reaction_|student_|sup_my|sup_absence|sup_course|supervisors_|teacher_option)/;
 async function taggedFetch(url, init = {}) {
   if (['GET', 'HEAD'].includes((init.method || 'GET').toUpperCase()) || !String(url).includes('/rest/v1/') || READS.test(url)) return fetch(url, init);
   const headers = new Headers(init.headers), old = headers.get(TAG) || 'supabase-js', own = old.includes('act/');
@@ -162,6 +162,7 @@ const SECTION_PAGES = { students: ['students'], courses: ['courses', 'course', '
 /** هل تفتح هذه الصفحة بصلاحيات حسابها؟ */
 export function canOpen(page, id = null) {
   if (page === 'booking') return !!(session.booking?.page || (session.booking?.setup && isAdmin())); // تختارها صاحبة الإعدادات (تحديث 103)
+  if (page === 'events') return isAdmin() || (isSupervisor() && !!session.events); // الفعاليات (تحديث 110)
   if (seesAll() || ['', 'account'].includes(page)) return true;
   if (['messages', 'makeups'].includes(page)) return isSupervisor() || isTeacher();
   if (isSupervisor() && ['supervision', 'sgroup', 'missing', 'teachers', 'teacher'].includes(page)) return true;

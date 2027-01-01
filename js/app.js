@@ -8,6 +8,7 @@ import { initUndo } from './undo.js';
 import { updateReady, updateOr, recover } from './update.js';
 import { loadThemes, applyTheme, pageStart, pageEnd, leavePages } from './theme.js';
 import { sectionTabs, sectionNav } from './sections.js';
+import { tokenOf } from './events.js';
 import { bellHtml, bellRoute, openBell } from './alerts.js';
 import { installBtnHtml, reloadBtnHtml, bindInstall, installStrip, openStudentHome } from './install.js';
 
@@ -23,6 +24,7 @@ const routes = {
   copies: () => import('./pages/copies.js'),
   makeups: () => import('./pages/makeups.js'),
   booking: () => import('./pages/booking.js'),
+  events: () => import('./pages/events.js'),
   teachers: () => import('./pages/teachers.js'),
   teacher: () => import('./pages/teacher.js'),
   combined: () => import('./pages/combined.js'),
@@ -57,7 +59,7 @@ const NAV = [
   ['settings', 'settings', 'الإعدادات'],
 ];
 
-const SUP_NAV = [['', 'home', 'الصفحة الرئيسية'], ['messages', 'inbox', 'الرسائل'], ['supervision', 'flower', 'مجموعاتي'], ['missing', 'clock', 'بيانات ناقصة'], ['makeups', 'swap', 'التعويضات'], ['booking', 'seat', 'الحجز المسبق'], ['teachers', 'user', 'المعلمات (اطلاع)'], ['account', 'settings', 'حسابي']];
+const SUP_NAV = [['', 'home', 'الصفحة الرئيسية'], ['messages', 'inbox', 'الرسائل'], ['supervision', 'flower', 'مجموعاتي'], ['missing', 'clock', 'بيانات ناقصة'], ['makeups', 'swap', 'التعويضات'], ['booking', 'seat', 'الحجز المسبق'], ['events', 'heart', 'الفعاليات'], ['teachers', 'user', 'المعلمات (اطلاع)'], ['account', 'settings', 'حسابي']];
 const MY_PAGE = () => [session.profile?.teacher_id ? 'teacher/' + session.profile.teacher_id : '', 'user', 'صفحتي'];
 const ALL_GROUPS = 'supervision?all=1';
 /** عناصر القائمة حسب صلاحيات الحساب. النص وحده عنوان فوق مجموعة عناصر (تحديث 045) */
@@ -70,12 +72,12 @@ function navItems() {
   const staff = NAV.filter(n => n && n[0] && n[3] !== 'admin' && n[0] !== 'settings' && (n[3] && n[3] !== 'not-admin' ? canEdit(n[3]) : seesAll() || (n[0] === 'supervision' ? canEdit('groups') : n[0] === 'teachers' ? canEdit('teachers') || canEdit('teacher_evals') : canOpen(n[0]))) && isStaff())
     .map(n => sup && n[0] === 'supervision' ? [ALL_GROUPS, n[1], 'كل المجموعات'] : n);
   return [NAV[0], ...(sup || te ? [['messages', 'inbox', 'الرسائل']] : []),
-    ...(sup ? ['🌸 عملي كمشرفة', ...SUP_NAV.filter(n => ['supervision', 'missing', 'makeups', 'booking'].includes(n[0]) || (n[0] === 'teachers' && !staff.some(s => s[0] === 'teachers')))] : []),
+    ...(sup ? ['🌸 عملي كمشرفة', ...SUP_NAV.filter(n => ['supervision', 'missing', 'makeups', 'booking', 'events'].includes(n[0]) || (n[0] === 'teachers' && !staff.some(s => s[0] === 'teachers')))] : []),
     ...(te ? ['🌷 عملي كمعلمة', MY_PAGE(), ...(sup ? [] : [['makeups', 'swap', 'التعويضات']])] : []),
     ...(staff.length ? [rolesOf(session.profile).includes('editor') ? '✏️ إدخال البيانات' : '👁️ بيانات الموقع', ...staff] : []),
     null, ...(seesAll() ? [NAV.at(-1)] : []), ['account', 'settings', 'حسابي']];
 }
-const navHtml = () => navItems().filter(n => n?.[0] !== 'booking' || canOpen('booking')).map(n => !n ? '<div class="nav-sep"></div>' : typeof n === 'string' ? `<div class="nav-title">${n}</div>` : `<a href="#/${n[0]}" data-page="${n[0]}">${icon(n[1])}<span>${n[2]}</span></a>`).join('');
+const navHtml = () => navItems().filter(n => !['booking', 'events'].includes(n?.[0]) || canOpen(n[0])).map(n => !n ? '<div class="nav-sep"></div>' : typeof n === 'string' ? `<div class="nav-title">${n}</div>` : `<a href="#/${n[0]}" data-page="${n[0]}">${icon(n[1])}<span>${n[2]}</span></a>`).join('');
 const roleText = p => { const r = rolesOf(p); return r.length > 1 ? r.map(x => ROLE_SHORT[x]).join(' + ') : ROLES[r[0]]; };
 
 // أيقونة الموقع والعبارة تحت الاسم (تُحدَّدان من «الإعدادات ← الصفحة الرئيسية»). بدون عبارة لا يظهر السطر (تحديث 062)
@@ -279,7 +281,7 @@ async function route() {
     const p = a.dataset.page, own = isMyTeacherPage(id);
     if (page === 'supervision' && query.all && isSupervisor()) return a.classList.toggle('active', p === ALL_GROUPS);
     if (inSection) return a.classList.toggle('active', p === inSection);
-    a.classList.toggle('active', p === page || (p === 'students' && page === 'student') || (p === 'courses' && page === 'course') || (p === 'teachers' && ['teacher', 'combined', 'import-teacher'].includes(page) && !own) || (p.startsWith('teacher/') && page === 'teacher' && own) || (p === 'supervision' && ['sgroup', 'tours'].includes(page)) || (p === 'settings' && ['admin-setup', 'import-reports', 'report-settings'].includes(page)) || (p === 'courses' && page === 'import'));
+    a.classList.toggle('active', p === page || (p === 'students' && page === 'student') || (p === 'courses' && page === 'course') || (p === 'teachers' && ['teacher', 'combined', 'import-teacher'].includes(page) && !own) || (p.startsWith('teacher/') && page === 'teacher' && own) || (p === 'supervision' && ['sgroup', 'tours'].includes(page)) || (p === 'settings' && ['admin-setup', 'import-reports', 'report-settings'].includes(page)) || (p === 'courses' && (page === 'import' || (page === 'events' && isAdmin()))));
   });
   view.innerHTML = loader();
   const token = ++navToken; pageStart();
@@ -299,17 +301,19 @@ async function route() {
 export const rerender = route;
 
 // ------------------------------------------------------------ التشغيل
-let started = false;
+let started = false, shownEvent = false, eventFor = null;
 async function boot() {
   if (!configured) return renderNotConfigured();
   if (!brandingLoaded) { brandingLoaded = true; await Promise.all([loadBranding(), loadThemes().catch(() => {})]); }
+  // رابط مجموعة في فعالية: صفحة قائمة بذاتها، بدخول أو بدونه (تحديث 110)
+  const ev = tokenOf(location.hash); if (ev) { shownEvent = true; if (eventFor !== ev) { eventFor = ev; (await import('./eventpage.js')).renderEvent($('#app'), ev, brandHtml()); } return; }
   const { data } = await sb.auth.getSession();
   session.user = data.session?.user || null;
   if (!session.user) { session.profile = null; if (!started) openStudentHome(); started = true; return showAnon(); }
   started = true;
   try {
-    const [rows, bk] = await Promise.all([run(sb.from('profiles').select('*').eq('id', session.user.id)), sb.rpc('my_booking_access').then(r => r.error ? { setup: r.error.code === 'PGRST202' } : r.data, () => null)]);
-    session.profile = rows[0] || null; session.booking = bk; // من تظهر له صفحة الحجز المسبق (تحديث 103)
+    const [rows, bk, evs] = await Promise.all([run(sb.from('profiles').select('*').eq('id', session.user.id)), sb.rpc('my_booking_access').then(r => r.error ? { setup: r.error.code === 'PGRST202' } : r.data, () => null), sb.rpc('my_events_any').then(r => !!r.data, () => false)]);
+    session.profile = rows[0] || null; session.events = evs; session.booking = bk; // من تظهر له صفحة الحجز المسبق (تحديث 103)
   } catch (e) {
     $('#app').innerHTML = `<div class="auth-wrap"><div class="auth-card">${brandHtml()}<div class="alert err">${esc(e.message)}</div><button class="btn" onclick="location.reload()">إعادة المحاولة</button></div></div>`;
     return;
@@ -325,6 +329,7 @@ async function boot() {
 }
 
 window.addEventListener('hashchange', () => {
+  if (shownEvent || tokenOf(location.hash)) return location.reload(); // دخول صفحة فعالية أو خروج منها
   const show = () => sb && !session.user ? showAnon() : route();
   if (sb && session.user && onTeacherPage() && location.hash !== shownHash) return leaveTeacherPage();
   if (updateReady()) return updateOr(show); // وصل تحديث: الانتقال أنسب وقت له (تحديث 101)

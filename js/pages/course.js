@@ -17,6 +17,7 @@ import { loadGroups, openGroupForm, loadMembers, membersHtml } from './supervisi
 import { activePeriodCounts } from '../withdrawn.js';
 import { fillMissing } from '../missing.js';
 import { foldAttr, foldBody } from '../fold.js';
+import { mountEvents } from './events.js';
 import { mountDue } from '../duetests.js';
 import { mountExcellence, loadStaffExcellence } from '../excellence.js';
 import { distributeBtn, openDistribute } from '../distribute.js';
@@ -183,6 +184,7 @@ export async function render(el, { id }) {
         <thead><tr><th class="num">#</th><th>الطالبة</th><th>المستوى الحالي</th><th>المشاركة</th><th>العلامات</th><th>ملاحظات هذه الدورة</th>${isAdmin() ? '<th></th>' : ''}</tr></thead>
         <tbody id="rows"></tbody>
       </table></div>`)}</details>
+    ${isAdmin() ? '<div id="events" class="no-print"></div>' : ''}
     <div id="due" class="no-print"></div>
     <div id="exc" class="no-print"></div>
     <div id="absent" class="no-print"></div>`;
@@ -190,6 +192,7 @@ export async function render(el, { id }) {
   mountStaff(el.querySelector('#staff'), course);
   mountDue(el.querySelector('#due'), course); // المستحقات للاختبار (تحديث 058)
   drawAbsent();
+  if (isAdmin()) mountEvents(el.querySelector('#events'), course); // الفعاليات (تحديث 110)
   const showExc = () => { loadExc(); return mountExcellence(el.querySelector('#exc'), course, loadExc); };
   showExc(); // المتميزات ورسالتهن (تحديث 089)
 
