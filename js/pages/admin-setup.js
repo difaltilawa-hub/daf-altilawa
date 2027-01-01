@@ -1,11 +1,14 @@
 // إعدادات الإدارة (للمديرة والمشرفة العامة فقط): الصفحة الرئيسية والأيقونة، و«دورات جديدة» (course-setup.js)
-import { sb, run, getSettings, invalidate, isAdmin } from '../db.js';
+import { sb, run, getSettings, invalidate, isAdmin, session } from '../db.js';
 import { esc, toast, toastError, confirmDialog, modal } from '../ui.js';
 import { icon } from '../icons.js';
 import { avatarHtml, iconPicker, shrinkImage, trimImage } from '../imagepick.js';
 import { HOME_SECTIONS, PUBLIC_SECTIONS, announcementsHtml } from './dashboard.js';
 import { TOTAL_NUMS, COURSE_NUMS } from '../home.js';
 import { applyBranding, applyNameImage, nameImage } from '../app.js';
+import { greeting, positionOf, setGreet, GREET } from '../staff.js';
+import { READY_FONTS, EXTRA_FONTS, useFont, fontStack, loadThemes } from '../theme.js';
+import '../eventlook.js'; // شكل أزرار الخطوط
 import { courseSetupPane } from './course-setup.js';
 
 // الصفحة القديمة #/settings تفتح الآن صفحة «الإعدادات» الموحّدة
@@ -33,7 +36,7 @@ export async function adminPane(el, tabKey, query = {}) {
   async function home(p) {
     invalidate('settings');
     const sets = await getSettings();
-    let logo = sets.site_branding?.logo || null, tagline = sets.site_branding?.tagline || '', nameImg = sets.site_branding?.name_image;
+    let logo = sets.site_branding?.logo || null, tagline = sets.site_branding?.tagline || '', nameImg = sets.site_branding?.name_image, greet = sets.site_branding?.greeting || '';
     let L = Object.assign(Object.fromEntries(HOME_SECTIONS.map(([k]) => [k, true])), sets.home_layout || {});
     let PUB = Object.assign(Object.fromEntries(PUBLIC_SECTIONS.map(([k]) => [k, true])), L.public || {});
     let NV = { ...(sets.home_public_numbers || {}) };
@@ -44,6 +47,10 @@ export async function adminPane(el, tabKey, query = {}) {
       const [cur] = await run(sb.from('app_settings').select('value').eq('key', 'site_branding'));
       await saveSetting('site_branding', { ...(cur?.value || {}), ...patch }, 'أيقونة الموقع والعبارة تحت الاسم'); invalidate('settings');
     };
+    // خط عبارة الترحيب (تحديث 118): خطوط الإدارة ثم الجاهزة. فارغ = مثل العناوين الرئيسية
+    const [type, ownFonts] = await Promise.all([run(sb.from('site_type').select('*').single()).catch(() => ({})), run(sb.from('site_fonts').select('id, name').order('created_at')).catch(() => [])]);
+    const greetFonts = 'greet_font' in type ? [['', 'مثل العناوين'], ...ownFonts.map(f => [f.id, f.name]), ['plain', 'خط الموقع الأصلي'], ...READY_FONTS, ...EXTRA_FONTS] : null; let greetFont = type.greet_font || '';
+    const fontCss = id => id ? `font-family:${esc(fontStack(id))}` : '';
     const d = fresh(p);
     const paint = () => {
       d.innerHTML = `<div class="grid-2">
@@ -58,6 +65,12 @@ export async function adminPane(el, tabKey, query = {}) {
             <label class="btn sm secondary" style="cursor:pointer">رفع صورة<input type="file" id="nimg-file" accept="image/*" hidden></label>
             ${nameImg !== '' ? '<button type="button" class="btn sm ghost" data-nimg="">استخدام الكلمة</button>' : ''}
             ${nameImg != null ? '<button type="button" class="btn sm ghost" data-nimg="art">استخدام رسمة الاسم</button>' : ''}</div></div>
+        <form class="card" id="gr-form"><h2>عبارة الترحيب</h2>
+          <div class="field" style="margin-bottom:.5rem"><label for="gr-in">العبارة أعلى الصفحة الرئيسية</label><input id="gr-in" maxlength="60" value="${esc(greet || GREET)}"></div>
+          <div class="muted" style="font-size:.85rem;margin-bottom:.6rem">تظهر لكل الطاقم، واسم كل واحدة يضاف بعدها تلقائيًا. إذا تركتيها فاضية ترجع «${GREET}».</div>
+          <div class="one-font" id="gr-pv" style="padding:1rem;margin-bottom:.8rem;background:var(--rose-50);border:1px solid var(--rose-200);border-radius:12px;overflow-wrap:anywhere"><h1 class="greet" style="margin:0;${fontCss(greetFont) || 'font-family:var(--hf,inherit)'}">${esc(greeting(session.profile.full_name, greet))}</h1><div class="sub muted">${esc(positionOf(session.profile))}</div></div>
+          ${greetFonts ? `<div class="el" style="margin:0 0 .8rem"><div class="el-k">خط العبارة</div><div class="el-fonts">${greetFonts.map(([id, n]) => { useFont(id); return `<button type="button" data-gfont="${id}" aria-pressed="${id === greetFont}" style="${fontCss(id) || 'font-family:var(--hf,inherit)'}">${esc(n)}</button>`; }).join('')}</div></div>` : '<div class="alert warn">خط العبارة يحتاج تنفيذ ملف <b>118_greeting_font.sql</b> في Supabase.</div>'}
+          <button class="btn sm" type="submit">${icon('check')} حفظ العبارة والخط</button> <button class="btn sm ghost" type="button" id="gr-plain">حذف التشكيل</button></form>
         <div class="card"><h2>الأرقام الظاهرة للعامة والطالبات</h2>
           <div class="muted" style="font-size:.85rem;margin-bottom:.5rem">الإدارة والمعلمات والمشرفات يشوفون كل الأرقام دايمًا. الرقم المخفي يطلع لكم عليه 🔒.</div>
           <div class="table-wrap"><table><thead><tr><th>الرقم</th><th>يظهر للعامة والطالبات</th></tr></thead><tbody>
@@ -113,7 +126,16 @@ export async function adminPane(el, tabKey, query = {}) {
       if (!t.dataset.sec && !t.dataset.pub) return;
       try { if (t.dataset.pub) PUB = { ...PUB, [t.dataset.pub]: t.checked }; else L = { ...L, [t.dataset.sec]: t.checked }; L = { ...L, public: PUB }; await saveSetting('home_layout', L, 'الأقسام الظاهرة في الصفحة الرئيسية'); invalidate('settings'); toast('تم الحفظ'); } catch (err) { toastError(err); }
     });
+    const clean = v => v.replace(/\s+/g, ' ').trim();
+    d.addEventListener('input', e => { if (e.target.id === 'gr-in') d.querySelector('#gr-pv h1').textContent = greeting(session.profile.full_name, clean(e.target.value)); });
     d.addEventListener('submit', async e => {
+      if (e.target.id === 'gr-form') {
+        e.preventDefault(); const inp = e.target.querySelector('#gr-in'), b = e.target.querySelector('[type=submit]'), v = clean(inp.value); b.disabled = true;
+        try { await saveBranding({ greeting: v }); greet = v; setGreet(v); inp.value = v || GREET;
+          if (greetFonts && greetFont !== (type.greet_font || '')) { await run(sb.from('site_type').update({ greet_font: greetFont || null }).eq('id', true).select().single()); type.greet_font = greetFont; await loadThemes(); }
+          toast('تم الحفظ'); } catch (err) { toastError(err); }
+        b.disabled = false; return;
+      }
       if (e.target.id !== 'tag-form') return; e.preventDefault();
       const inp = e.target.querySelector('#tag-in'), b = e.target.querySelector('button'), v = inp.value.replace(/\s+/g, ' ').trim(); b.disabled = true;
       try { await saveBranding({ tagline: v }); tagline = v; inp.value = v; applyBranding(undefined, v); toast(v ? 'تم حفظ العبارة' : 'تم إخفاء العبارة'); } catch (err) { toastError(err); }
@@ -125,6 +147,8 @@ export async function adminPane(el, tabKey, query = {}) {
         if (b.id === 'logo-edit') return iconPicker({ title: 'أيقونة الموقع', current: logo, max: 256, onSave: async v => {
           await saveBranding({ logo: v }); logo = v; applyBranding(v); toast('تم حفظ أيقونة الموقع'); paint();
         } });
+        if ('gfont' in b.dataset) { greetFont = b.dataset.gfont; b.parentNode.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); d.querySelector('#gr-pv h1').style.fontFamily = greetFont ? fontStack(greetFont) : 'var(--hf, inherit)'; return; }
+        if (b.id === 'gr-plain') { const i = d.querySelector('#gr-in'); i.value = i.value.replace(/[\u064B-\u0652\u0670]/g, ''); i.dispatchEvent(new Event('input', { bubbles: true })); return; }
         if ('nimg' in b.dataset) { const v = b.dataset.nimg ? null : ''; await saveBranding({ name_image: v }); nameImg = v; applyNameImage(v); toast('تم الحفظ'); return paint(); }
         if (b.id === 'ann-add') return annForm(null);
         const r = b.closest('[data-ann]'); if (!r) return; const a = anns.find(x => x.id === r.dataset.ann);

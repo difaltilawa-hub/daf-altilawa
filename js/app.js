@@ -1,7 +1,7 @@
 import { sb, configured, session, run, arabicError, invalidate, rolesOf, isAdmin, isSupervisor, isTeacher, isStaff, seesAll, canEdit, canOpen, isMyTeacherPage } from './db.js';
 import { icon } from './icons.js';
 import { esc, $, toast, loader, modal } from './ui.js';
-import { nameOf, positionOf } from './staff.js';
+import { nameOf, positionOf, setGreet } from './staff.js';
 import { avatarHtml, iconPicker } from './imagepick.js';
 import { ensureSaved, resumePending } from './savequeue.js';
 import { initUndo } from './undo.js';
@@ -103,7 +103,7 @@ export function applyBranding(logo, tagline) {
   setFavicon();
 }
 async function loadBranding() {
-  try { const { data } = await sb.rpc('get_site_branding'); LOGO = data?.logo || null; TAGLINE = data?.tagline || ''; NAME_IMG = data?.name_image; } catch { LOGO = null; TAGLINE = ''; }
+  try { const { data } = await sb.rpc('get_site_branding'); LOGO = data?.logo || null; TAGLINE = data?.tagline || ''; NAME_IMG = data?.name_image; setGreet(data?.greeting); } catch { LOGO = null; TAGLINE = ''; }
   setFavicon();
 }
 

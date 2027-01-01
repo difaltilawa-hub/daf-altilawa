@@ -56,8 +56,11 @@ export const baseCss = () => css(BASE);
 const PLAIN = '"IBM Plex Sans Arabic", "Tajawal", "Segoe UI", Tahoma, sans-serif';
 /** خطوط جاهزة مجانية من Google Fonts */
 export const READY_FONTS = [['g:messiri', 'المسيري', 'El Messiri'], ['g:marhey', 'مرحي', 'Marhey']];
+/** خطوط مجانية واضحة للفعاليات وعبارة الترحيب، زيادة على خطوط الموقع */
+export const EXTRA_FONTS = [['x:tajawal', 'تجوال', 'Tajawal'], ['x:almarai', 'المراعي', 'Almarai'], ['x:cairo', 'القاهرة', 'Cairo'], ['x:baloo', 'بالو', 'Baloo Bhaijaan 2'], ['x:amiri', 'أميري', 'Amiri']];
+const google = f => READY_FONTS.find(r => r[0] === f) || EXTRA_FONTS.find(r => r[0] === f);
 const started = new Map();
-const familyOf = f => READY_FONTS.find(r => r[0] === f)?.[2] || 'daf-' + f;
+const familyOf = f => google(f)?.[2] || 'daf-' + f;
 const bytes = b64 => Uint8Array.from(atob(b64), c => c.charCodeAt(0));
 /** وزن واحد لكل السماكات حتى لا يضيف المتصفح سماكة مصطنعة تشوّه الخط */
 export async function addFont(id, buf) { const f = await new FontFace('daf-' + id, buf, { weight: '100 900', display: 'swap' }).load(); document.fonts.add(f); started.set(id, Promise.resolve(true)); }
@@ -71,20 +74,20 @@ async function fetchFont(id) {
 }
 export function useFont(f) {
   if (!f || started.has(f)) return started.get(f) || Promise.resolve(true);
-  const g = READY_FONTS.find(r => r[0] === f);
-  const p = g ? new Promise(ok => { const l = document.createElement('link'); l.rel = 'stylesheet'; l.onload = l.onerror = ok; l.href = `https://fonts.googleapis.com/css2?family=${g[2].replace(' ', '+')}:wght@400;600;700&display=swap`; document.head.append(l); })
+  const g = google(f);
+  const p = g ? new Promise(ok => { const l = document.createElement('link'); l.rel = 'stylesheet'; l.onload = l.onerror = ok; l.href = `https://fonts.googleapis.com/css2?family=${g[2].replaceAll(' ', '+')}:wght@${f[0] === 'x' ? '400;700' : '400;600;700'}&display=swap`; document.head.append(l); })
     : /^[0-9a-f-]{36}$/.test(f) ? fetchFont(f).catch(e => { console.warn('font', e); started.delete(f); }) : Promise.resolve();
   started.set(f, p); return p;
 }
 
 /** قيمة font-family لخط مختار، أو خط الموقع الأصلي */
 export const fontStack = f => f ? `"${familyOf(f)}", ${PLAIN}` : PLAIN;
-/** متغيرات خطوط الموقع: { brand_font, head_font, sub_font, name_font, body_font, size }. بدون أي اختيار لا شيء، فيبقى الموقع كما هو */
+/** متغيرات خطوط الموقع: { brand_font, greet_font, head_font, sub_font, name_font, body_font, size }. بدون أي اختيار لا شيء، فيبقى الموقع كما هو */
 export function fontsCss(f, always = false) {
-  const used = [f?.head_font, f?.sub_font, f?.name_font, f?.body_font, f?.brand_font]; used.forEach(useFont);
+  const used = [f?.head_font, f?.sub_font, f?.name_font, f?.body_font, f?.brand_font, f?.greet_font]; used.forEach(useFont);
   if (!always && !used.some(Boolean) && (f?.size || 100) === 100) return '';
   const [hf, sf, mf, body] = used.map(fontStack), bf = f?.brand_font ? fontStack(f.brand_font) : hf; // «دفء التلاوة»: بدون اختيار مثل العناوين الرئيسية (تحديث 116)
-  return css({ font: body, bf, hf, sf, mf, nf: body, hs: (f.size || 100) / 100 });
+  return css({ font: body, bf, hf, sf, mf, nf: body, hs: (f.size || 100) / 100, ...(f.greet_font && { gf: fontStack(f.greet_font) }) });
 }
 /** ألوان شكل الدورة: t = { main, side, bg } */
 export const themeCss = t => css(palette(t).vars);

@@ -105,7 +105,7 @@ export function renderArea(root, token, d, area, { tab, guides, booking, moved, 
   if (tab === 'guides') return import('./guides.js').then(m => m.guidesPage(body, guides)).catch(toastError);
 
   // ---- الرئيسية: نفس رئيسية الموقع التي يراها الزوار وطاقم العمل (تحديث 099)
-  body.innerHTML = `<div class="one-font"><div class="sa-hi"><h1>أهلًا ${esc(d.name)}</h1></div><div id="sa-home">${loader()}</div></div>`;
+  body.innerHTML = `<div class="one-font"><div class="sa-hi"><h1>أهلا ${esc(d.name)}</h1></div><div id="sa-home">${loader()}</div></div>`;
   return homeInto(body.querySelector('#sa-home'));
 }
 async function homeInto(box) {

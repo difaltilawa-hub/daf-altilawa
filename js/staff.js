@@ -5,9 +5,13 @@ import { ROLE_SHORT } from './constants.js';
 import { avatarHtml, iconPicker } from './imagepick.js';
 
 export const nameOf = p => p.full_name || 'اكتبي اسمك';
-/** المنصب فقط بدون وصف الصلاحيات، و«مدير» و«مشرف عام» كما طلبتها الإدارة (تحديث 116) */
-const POSITION = { ...ROLE_SHORT, admin: 'مدير', general_supervisor: 'مشرف عام' };
-export const positionOf = p => rolesOf(p).map(r => POSITION[r]).join(' + ');
+/** عبارة الترحيب في الصفحة الرئيسية للطاقم، تكتبها الإدارة والاسم يضاف بعدها (تحديث 118). بدون تشكيل لأن بعض الخطوط لا تدعمه */
+export const GREET = 'أهلا بك';
+let greet = '';
+export const setGreet = v => { greet = v || ''; };
+export const greeting = (name, text = greet) => [text || GREET, name].filter(Boolean).join(' ');
+/** المنصب فقط بدون وصف الصلاحيات، بالمؤنث دائمًا */
+export const positionOf = p => rolesOf(p).map(r => ROLE_SHORT[r]).join(' + ');
 /** تحديث الاسم والصورة في القائمة الجانبية بعد تغييرهما */
 export const showMe = () => { const p = session.profile, a = document.querySelector('.user-chip [data-name]'); if (!a) return; a.textContent = nameOf(p); document.querySelector('#my-avatar').innerHTML = avatarHtml(p.avatar, p.full_name, 34); };
 

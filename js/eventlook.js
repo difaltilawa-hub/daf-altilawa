@@ -1,17 +1,12 @@
 // خط ولون عنوان الفعالية ونص الطالبات (تحديث 113): الاختيار تحت كل خانة في إعدادات الفعالية، وعرضه في صفحة الطالبات
 import { sb, rpc } from './db.js';
 import { esc } from './ui.js';
-import { READY_FONTS, useFont, fontStack, rgb2lab } from './theme.js';
+import { READY_FONTS, EXTRA_FONTS as EXTRA, useFont, fontStack, rgb2lab } from './theme.js';
 
-// خطوط مجانية واضحة للفعاليات فقط، زيادة على خطوط الموقع
-const EXTRA = [['x:tajawal', 'تجوال', 'Tajawal'], ['x:almarai', 'المراعي', 'Almarai'], ['x:cairo', 'القاهرة', 'Cairo'], ['x:baloo', 'بالو', 'Baloo Bhaijaan 2'], ['x:amiri', 'أميري', 'Amiri']];
 const COLORS = [['#a23b5f', 'وردي'], ['#8a2f2f', 'عنابي'], ['#8a5a14', 'ذهبي'], ['#2f6b45', 'أخضر'], ['#1f5f7a', 'أزرق'], ['#5b3f8c', 'بنفسجي'], ['#333333', 'أسود']];
-const HEX = /^#[0-9a-f]{6}$/, asked = new Set();
-const load = f => { const x = EXTRA.find(r => r[0] === f); if (!x) return f && f !== 'plain' && useFont(f); if (asked.has(f)) return; asked.add(f);
-  const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = `https://fonts.googleapis.com/css2?family=${x[2].replaceAll(' ', '+')}:wght@400;700&display=swap`; document.head.append(l); };
-const family = f => { const x = EXTRA.find(r => r[0] === f); return x ? `"${x[2]}", ${fontStack(null)}` : fontStack(f === 'plain' ? null : f); };
+const HEX = /^#[0-9a-f]{6}$/;
 // بدون اختيار: العنوان كما كان بخط عناوين الموقع، ونص الطالبات بخط الموقع الأصلي الواضح
-const cssOf = (k, { font, color } = {}) => { load(font); return [font || k === 'about' ? `font-family:${family(font)}` : '', HEX.test(color || '') ? `color:${color}` : ''].filter(Boolean).join(';'); };
+const cssOf = (k, { font, color } = {}) => { useFont(font); return [font || k === 'about' ? `font-family:${fontStack(font)}` : '', HEX.test(color || '') ? `color:${color}` : ''].filter(Boolean).join(';'); };
 /** يوضع داخل الوسم. k: title أو about */
 export const lookAttr = (look, k) => { const c = cssOf(k, look?.[k] || {}); return c ? ` style="${esc(c)}"` : ''; };
 
@@ -25,7 +20,7 @@ export const lookField = (k, look) => { const v = look?.[k] || {}; return `<div 
 export function mountLook(form) {
   let mine = []; const boxes = [...form.querySelectorAll('[data-el]')];
   const draw = b => { const k = b.dataset.el, font = form[`${k}_font`], color = form[`${k}_color`], all = [['', 'تلقائي'], ...mine, ...(k === 'title' ? [['plain', 'خط الموقع الأصلي']] : []), ...EXTRA, ...READY_FONTS];
-    b.querySelector('[data-fonts]').innerHTML = all.map(([id, n]) => { load(id); return `<button type="button" data-font="${esc(id)}" aria-pressed="${font.value === id}" style="${esc(cssOf(k, { font: id }))}">${esc(n)}</button>`; }).join('');
+    b.querySelector('[data-fonts]').innerHTML = all.map(([id, n]) => { useFont(id); return `<button type="button" data-font="${esc(id)}" aria-pressed="${font.value === id}" style="${esc(cssOf(k, { font: id }))}">${esc(n)}</button>`; }).join('');
     b.querySelectorAll('[data-c]').forEach(x => x.setAttribute('aria-pressed', x.dataset.c === color.value));
     b.querySelector('.el-own').classList.toggle('on', !!color.value && !COLORS.some(c => c[0] === color.value));
     b.querySelector('[data-light]').hidden = !HEX.test(color.value) || rgb2lab([1, 3, 5].map(i => parseInt(color.value.slice(i, i + 2), 16)))[0] < .68;

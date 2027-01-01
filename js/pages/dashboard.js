@@ -1,7 +1,7 @@
 import { sb, run, rpc, getCourses, currentCourseOf, getSettings, invalidate, isAdmin, isSupervisor, isTeacher, canEdit, canOpen, session } from '../db.js';
 import { esc, options, pct, courseBadge, fmtDate, emptyState } from '../ui.js';
 import { icon } from '../icons.js';
-import { positionOf } from '../staff.js';
+import { positionOf, greeting } from '../staff.js';
 
 // أقسام الصفحة الرئيسية (تتحكم فيها المديرة والمشرفة العامة من «إعدادات الإدارة»)
 export const HOME_SECTIONS = [['announcements', 'الإعلانات والصور'], ['stats', 'بطاقات الإحصائيات'], ['quick_links', 'روابط سريعة (التقارير والصفحات)'],
@@ -56,7 +56,7 @@ export async function render(el) {
   // المستخدمة انتقلت لصفحة ثانية أثناء التحميل: لا نكتب فوقها
   if (location.hash.replace(/^#\/?/, '').split('?')[0] !== '') return;
   const tid = session.profile?.teacher_id, name = session.profile?.full_name;
-  el.innerHTML = `<div class="one-font"><div class="page-head"><div><h1>أهلًا بكِ${name ? ` ${esc(name)}` : ''}</h1><div class="sub" style="margin-top:0">${esc(positionOf(session.profile))}</div></div>
+  el.innerHTML = `<div class="one-font"><div class="page-head"><div><h1 class="greet">${esc(greeting(name))}</h1><div class="sub" style="margin-top:0">${esc(positionOf(session.profile))}</div></div>
       <div class="actions">${isSupervisor() ? `<a class="btn" href="#/supervision">${icon('flower')} مجموعاتي</a>` : ''}${isTeacher() && tid ? `<a class="btn" href="#/teacher/${tid}">${icon('user')} صفحتي</a>` : ''}</div></div>
     ${isTeacher() && !tid ? '<div class="alert warn">لم يُربط حسابك بسجل معلمة بعد. تواصلي مع الإدارة.</div>' : ''}
     ${canEdit('courses') && !(d.courses || []).length ? `<div class="alert">لا توجد دورات بعد. ابدئي بـ <a href="#/courses">إنشاء دورة</a> ثم <a href="#/import">استيراد قائمة الطالبات</a>.</div>` : ''}

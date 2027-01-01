@@ -99,7 +99,7 @@ export async function fontsPane(el) {
     if (b.dataset.use) { const k = b.dataset.use, v = valOf(k, id); S[k] = S[k] === v ? null : v; return change(); }
     try {
       if ('del' in b.dataset) {
-        const used = uses.filter(([k]) => S[k] === id).map(u => u[1]);
+        const used = uses.filter(([k]) => S[k] === id).map(u => u[1]); if (S.greet_font === id) used.push('عبارة الترحيب');
         if (!(await confirmDialog(`حذف الخط «${nameOf(id)}» من الموقع؟${used.length ? ` مستخدم في: ${used.join('، ')}، وترجع لخط الموقع الأصلي.` : ''}`, { danger: true, confirmText: 'حذف' }))) return;
         await run(sb.from('site_fonts').delete().eq('id', id)); for (const [k] of uses) if (S[k] === id) S[k] = null;
         fonts = fonts.filter(f => f.id !== id); await loadThemes(); toast('تم حذف الخط'); draw();
