@@ -4,7 +4,6 @@ import { esc, options, mapOptions, courseBadge, participationBadge, fmtDate, emp
 import { icon } from '../icons.js';
 import { PARTICIPATION, REQ_KINDS, isUnsetLevel } from '../constants.js';
 import { normalizeName } from '../normalize.js';
-import { isAbsentStatus } from '../lapsed.js';
 import { loadNotes, notesHtml, asNote } from '../teachernotes.js';
 import { openEnrollForm, openLevelChange, openStatusChange, tagButtons, bindTagEvents, notesBlock, bindNoteEvents, openStudentForm } from '../components.js';
 import { openCourseForm } from './courses.js';
@@ -89,7 +88,6 @@ export async function render(el, { id }) {
   // المتميزات: تظهر في الأرقام بعد انتهاء الدورة أو إرسال رسالتهن، مثل الصفحة الرئيسية (تحديث 089)
   const loadExc = async () => { excN = (await loadStaffExcellence()).filter(x => x.course_id === id).length; const s = el.querySelector('#stats'); if (s) s.innerHTML = statsHtml(); };
   await load();
-  let absentN = 0; // المتوقفات عن الدورة: كانت معنا وليس اسمها هنا
 
   const isActiveTag = (sid, t) => { const v = tagVals.get(sid)?.get(t.id); return !!(v && (v.value_bool || v.value_text)); };
   const filtered = () => {
@@ -105,7 +103,8 @@ export async function render(el, { id }) {
     const s = (l, v, c = '') => `<div class="stat ${c}"><div class="label">${esc(l)}</div><div class="value">${v}</div></div>`;
     return s('إجمالي المشاركات', enr.length, 'accent')
       + lvUsed(enr.filter(e => e.participation_status !== 'withdrawn')).filter(l => !isUnsetLevel(l.name)).map(l => s(l.name, cnt(e => e.current_level_id === l.id && e.participation_status !== 'withdrawn'))).join('')
-      + Object.entries(PARTICIPATION).map(([k, v]) => s(v.label, cnt(e => e.participation_status === k) + (k === 'paused' ? absentN : 0), k === 'withdrawn' ? 'err' : k === 'paused' ? 'warn' : '')).join('')
+      + Object.entries(PARTICIPATION).filter(([k]) => k !== 'paused' || cnt(e => e.participation_status === k)) // «متوقفة»: من طالبات الدورة فقط، ولا تظهر صفرًا (تحديث 111)
+        .map(([k, v]) => s(v.label, cnt(e => e.participation_status === k), k === 'withdrawn' ? 'err' : k === 'paused' ? 'warn' : '')).join('')
       + (juzN ? s('أتممن جزءًا أو أكثر', juzN, 'ok') : '') + (certN ? s('أخذن الشهادة', certN, 'ok') : '') + (excN ? s('المتميزات', excN, 'accent') : '')
       + tags.filter(t => t.value_type !== 'text')
         .filter(t => t.name !== 'الشهادة' || cnt(e => isActiveTag(e.student_id, t))) // علامة «الشهادة» اليدوية: لا تظهر صفرًا بجانب «أخذن الشهادة»
@@ -141,15 +140,7 @@ export async function render(el, { id }) {
     if (tr && e) { const i = [...tr.parentNode.children].indexOf(tr); tr.outerHTML = rowHtml(e, i); }
     el.querySelector('#stats').innerHTML = statsHtml();
   };
-  // من كانت معنا وليس اسمها في هذه الدورة (تحديث 050)
-  async function drawAbsent() {
-    const list = await rpc('course_absent', { p_course: id }).catch(() => []), box = el.querySelector('#absent'); if (!box) return;
-    const part = (key, title, hint) => { const l = list.filter(r => isAbsentStatus(r.missed) === key).sort((a, b) => a.missed - b.missed || arCompare(a.full_name, b.full_name));
-      return l.length ? `<details class="card bc" data-absent="${key}" ${foldAttr(id, key)}>${foldBody(`${title} (${l.length})`, hint, `<div style="display:flex;flex-wrap:wrap;gap:.4rem .6rem">${l.map(r => `<a class="badge ${key === 'lapsed' ? 'err' : 'warn'}" href="#/student/${r.student_id}">${esc(r.full_name)}</a>`).join('')}</div>`)}</details>` : ''; };
-    box.innerHTML = part('paused', '⏸️ المتوقفات عن هذه الدورة', 'كانت معنا وما سجلت من دورة إلى 3 دورات') + part('lapsed', '🔕 المنقطعات', 'ما سجلت 4 دورات أو أكثر');
-    absentN = list.filter(r => isAbsentStatus(r.missed) === 'paused').length; el.querySelector('#stats').innerHTML = statsHtml();
-  }
-  const reloadAll = async () => { await load(); drawTable(); drawAbsent(); mountDue(el.querySelector('#due'), course); showExc(); };
+  const reloadAll = async () => { await load(); drawTable(); mountDue(el.querySelector('#due'), course); showExc(); };
 
   el.innerHTML = `
     <div class="page-head">
@@ -165,6 +156,7 @@ export async function render(el, { id }) {
     <div class="actions no-print" style="margin-bottom:1rem">
       ${[['attendance', `attendance?course=${id}`, 'checklist', 'الحضور والإنجاز'], ['juz', `juz?course=${id}`, 'book', 'الأجزاء'], ['reports', `reports?type=enrollments&course=${id}`, 'chart', 'تقرير الدورة']]
         .filter(x => canOpen(x[0])).map(x => `<a class="btn ghost sm" href="#/${x[1]}">${icon(x[2])} ${x[3]}</a>`).join('')}
+      ${isAdmin() ? '<button class="btn ghost sm" id="events">🎉 الفعاليات</button>' : ''}
       ${canEdit('teacher_evals') ? '<button class="btn ghost sm" id="reached-paste">🏁 أين وصلت الطالبات</button>' : ''}
       ${canEdit('courses') ? `<button class="btn ghost sm" id="reqs">${icon('calendar')} إدارة الاستحقاقات</button><button class="btn ghost sm" id="edit">${icon('edit')} تعديل الدورة</button>` : ''}
       <button class="btn ghost sm" id="exp">${icon('download')} تصدير القائمة</button>
@@ -184,15 +176,12 @@ export async function render(el, { id }) {
         <thead><tr><th class="num">#</th><th>الطالبة</th><th>المستوى الحالي</th><th>المشاركة</th><th>العلامات</th><th>ملاحظات هذه الدورة</th>${isAdmin() ? '<th></th>' : ''}</tr></thead>
         <tbody id="rows"></tbody>
       </table></div>`)}</details>
-    ${isAdmin() ? '<div id="events" class="no-print"></div>' : ''}
     <div id="due" class="no-print"></div>
-    <div id="exc" class="no-print"></div>
-    <div id="absent" class="no-print"></div>`;
+    <div id="exc" class="no-print"></div>`;
   drawTable();
   mountStaff(el.querySelector('#staff'), course);
   mountDue(el.querySelector('#due'), course); // المستحقات للاختبار (تحديث 058)
-  drawAbsent();
-  if (isAdmin()) mountEvents(el.querySelector('#events'), course); // الفعاليات (تحديث 110)
+  if (isAdmin()) mountEvents(el.querySelector('#events'), course); // زر الفعاليات (تحديث 110 و111)
   const showExc = () => { loadExc(); return mountExcellence(el.querySelector('#exc'), course, loadExc); };
   showExc(); // المتميزات ورسالتهن (تحديث 089)
 

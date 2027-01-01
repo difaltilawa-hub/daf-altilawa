@@ -4,7 +4,6 @@ import { rpc, isAdmin } from '../db.js';
 import { setPageCourse } from '../theme.js';
 import { esc, options, formModal, modal, toast, toastError, confirmDialog, emptyState, loader } from '../ui.js';
 import { icon } from '../icons.js';
-import { foldAttr, foldBody } from '../fold.js';
 import { makkahTime } from '../uploads.js';
 import { refreshBell } from '../alerts.js';
 import { toMakkah, fromMakkah } from '../countdown.js';
@@ -15,15 +14,19 @@ const ok = p => p.entries.filter(x => x.status === 'ok'), waiting = p => p.entri
 const eventRow = (e, course) => { const w = sum(e.pages || [], p => waiting(p).length);
   return `<div class="bc-row"><span style="font-size:1.5rem" aria-hidden="true">📷</span><div><b>${esc(e.title)}</b> ${badge(e)}<small>${course ? `${esc(e.course)} · ` : ''}الصور: ${sum(e.pages || [], p => ok(p).length)}${w ? ` · بانتظار القبول: ${w}` : ''}</small></div><a class="btn sm ghost" href="#/events/${e.id}">فتح</a></div>`; };
 
-/** قسم «الفعاليات» داخل صفحة الدورة */
-export async function mountEvents(box, course) {
-  const put = (n, inner) => { box.innerHTML = `<details class="card bc" id="c-events" ${foldAttr(course.id, 'c-events')}>${foldBody(`🎉 الفعاليات${n}`, '', inner)}</details>`; };
-  put('', loader());
-  try {
-    const list = await rpc('my_events', { p_course: course.id });
-    put(` (${list.length})`, `<div class="bc-bar"><button type="button" class="btn sm" data-new>${icon('plus')} إضافة فعالية</button></div>${list.map(e => eventRow(e)).join('') || '<div class="bc-none">ما أضفتِ فعالية لهذه الدورة بعد</div>'}`);
-    box.querySelector('[data-new]').addEventListener('click', () => eventForm(null, course.id, id => { location.hash = '#/events/' + id; }));
-  } catch (e) { put('', `<div class="alert ${noSql(e) ? 'warn' : 'err'}" style="margin:0">${noSql(e) ? NEED_SQL : esc(e.message)}</div>`); }
+/** زر «الفعاليات» أعلى صفحة الدورة (تحديث 111): يعرض عددها، ويفتح نافذة فيها فعاليات الدورة وإضافة فعالية */
+export function mountEvents(btn, course) {
+  const get = () => rpc('my_events', { p_course: course.id }), count = l => { btn.textContent = `🎉 الفعاليات${l.length ? ` (${l.length})` : ''}`; };
+  get().then(count).catch(() => {}); // الخطأ يظهر داخل النافذة عند فتحها
+  btn.addEventListener('click', async () => {
+    const m = modal({ title: `🎉 فعاليات ${course.name}`, body: loader() });
+    m.body.addEventListener('click', e => { if (e.target.closest('a')) m.close(); });
+    try {
+      const list = await get(); count(list);
+      m.body.innerHTML = `<div class="bc-bar"><button type="button" class="btn sm" data-new>${icon('plus')} إضافة فعالية</button></div>${list.map(e => eventRow(e)).join('') || '<div class="bc-none">ما أضفتِ فعالية لهذه الدورة بعد</div>'}`;
+      m.body.querySelector('[data-new]').addEventListener('click', () => { m.close(); eventForm(null, course.id, id => { location.hash = '#/events/' + id; }); });
+    } catch (e) { m.body.innerHTML = `<div class="alert ${noSql(e) ? 'warn' : 'err'}" style="margin:0">${noSql(e) ? NEED_SQL : esc(e.message)}</div>`; }
+  });
 }
 
 /** إعدادات الفعالية */
