@@ -1,6 +1,6 @@
 // الحجز المسبق (تحديث 103): مطابقة أوقات الفترات، ونص القائمة، وبطاقة الطالبة
 import { sb } from './db.js';
-import { esc, toast, confirmDialog } from './ui.js';
+import { esc, toast, confirmDialog, modal } from './ui.js';
 
 // ------------------------------------------------ وقت الفترة
 const digits = t => String(t || '').replace(/[٠-٩۰-۹]/g, c => c.charCodeAt(0) & 15).replace(/[\u064B-\u0652\u0640]/g, '');
@@ -70,6 +70,9 @@ export function periodFor(b, list) {
   return ok.length === 1 ? ok[0].id : '';
 }
 
+/** تأكيد إلغاء حجز. زر الرجوع «رجوع» حتى لا يلتبس بالإلغاء نفسه */
+export const askCancel = (html, go) => new Promise(res => { let ok = false; const m = modal({ title: 'إلغاء الحجز', body: `<p style="margin:0">${html}</p>`, foot: `<button class="btn danger" data-ok>${go}</button><button class="btn ghost" data-close>رجوع</button>`, onClose: () => res(ok) });
+  m.el.querySelector('[data-ok]').onclick = () => { ok = true; m.close(); }; });
 // ------------------------------------------------ صفحة الطالبة
 export const loadBooking = token => sb.rpc('student_booking', { p_token: token }).then(r => r.error ? null : r.data, () => null);
 export const bookingWaits = b => (b?.offers || []).filter(o => o.open && o.status === 'waiting');
@@ -78,25 +81,30 @@ const css = `<style>.bk-when{font-size:1.1rem;font-weight:700;color:var(--rose-8
 const box = p => `<div class="bk-box"><b>المعلمة ${esc(p.teacher)}</b><div class="bk-when">${esc(whenText(p))}</div>${p.time ? `<small class="muted">${esc(p.name)}</small>` : ''}</div>`;
 export function bookingPage(body, token, b, again) {
   const head = `${css}<div class="section-title">📌 الحجز المسبق: ${esc(b.course.name)}</div>`;
-  if (b.mine) { body.innerHTML = `${head}<div class="bk-c" data-mine><h2>✅ مكانك محجوز</h2>${box(b.mine)}<p class="muted" style="margin:0">للتغيير تواصلي مع مشرفتك.</p></div>`; return; }
+  const ts = [...new Map(b.periods.map(p => [p.tid, p.teacher]))], choices = () => ts.map(([id, t]) => `<div class="bk-t">المعلمة ${esc(t)}</div>${b.periods.filter(p => p.tid === id).map(p => `<label class="bk-o"><input type="radio" name="bk" value="${p.id}"><span><b>${esc(whenText(p))}</b>${p.time ? `<small>${esc(p.name)}</small>` : ''}</span></label>`).join('')}`).join('');
+  // محجوزة: المتميزة تغيّر فترتها، واللي ثبّتت تغيّر ردها، ما دام الحجز مفتوحًا (تحديث 106)
+  const mine = () => `<div class="bk-c" data-mine ${b.edit ? `data-offer="${b.edit.id}"` : ''}><h2>✅ مكانك محجوز</h2>${box(b.mine)}${!b.edit ? '<p class="muted" style="margin:0">للتغيير تواصلي مع مشرفتك.</p>'
+    : b.edit.kind === 'fix' ? '<button type="button" class="btn ghost" data-no>ما عاد يناسبني هذا الوقت</button>'
+    : b.periods.length ? `<button type="button" class="btn secondary" data-more>تغيير الفترة</button><div data-list hidden>${choices()}<button type="button" class="btn" data-yes disabled>الانتقال إلى هذه الفترة</button></div>` : '<p class="muted" style="margin:0">ما فيه فترات ثانية متاحة الآن.</p>'}</div>`;
   const card = o => {
     const closed = o.open ? '' : `<p>${o.full ? 'اكتمل العدد في هذه الفترة.' : 'انتهى وقت الحجز.'} تواصلي مع مشرفتك.</p>`;
     if (o.kind === 'fix') return !o.period ? '' : `<div class="bk-c" data-offer="${o.id}"><h2>🔄 ${esc(b.ask)}</h2>${box(o.period)}${o.was && o.was !== o.period.time ? `<p class="muted" style="margin:0" data-was>وقتك معها في الدورة السابقة: ${esc(o.was)}</p>` : ''}${closed || (o.status === 'no' ? '<p>وصل ردك: ما يناسبك هذا الوقت.</p><button type="button" class="btn secondary" data-yes>غيّرت رأيي، أبغى أستمر</button>'
       : '<button type="button" class="btn" data-yes>نعم، أبغى أستمر</button><button type="button" class="btn ghost" data-no>ما يناسبني هذا الوقت</button>')}</div>`;
-    const ts = [...new Map(b.periods.map(p => [p.tid, p.teacher]))];
-    return `<div class="bk-c" data-offer="${o.id}"><h2>🎖 أنتِ من المتميزات، اختاري فترتك قبل الجميع</h2>${closed || (b.periods.length ? `${o.status === 'no' ? '<p>وصل ردك: ما يناسبك شيء منها. تقدرين تختارين الآن إذا غيّرتِ رأيك.</p>' : ''}${ts.map(([id, t]) => `<div class="bk-t">المعلمة ${esc(t)}</div>${b.periods.filter(p => p.tid === id).map(p => `<label class="bk-o"><input type="radio" name="bk" value="${p.id}"><span><b>${esc(whenText(p))}</b>${p.time ? `<small>${esc(p.name)}</small>` : ''}</span></label>`).join('')}`).join('')}
+    return `<div class="bk-c" data-offer="${o.id}"><h2>🎖 أنتِ من المتميزات، اختاري فترتك قبل الجميع</h2>${closed || (b.periods.length ? `${o.status === 'no' ? '<p>وصل ردك: ما يناسبك شيء منها. تقدرين تختارين الآن إذا غيّرتِ رأيك.</p>' : ''}${choices()}
       <button type="button" class="btn" data-yes disabled>حجز هذه الفترة</button>${o.status === 'no' ? '' : '<button type="button" class="btn ghost" data-no>ما يناسبني شيء منها</button>'}` : '<p>اكتملت كل الفترات. تواصلي مع مشرفتك.</p>')}</div>`;
   };
   // من وصلها الاثنان ترى المفتوح منهما فقط
-  body.innerHTML = head + b.offers.filter(o => o.open || !b.offers.some(x => x.open)).map(card).join('');
+  body.innerHTML = head + (b.mine ? mine() : b.offers.filter(o => o.open || !b.offers.some(x => x.open)).map(card).join(''));
   body.onchange = e => { if (e.target.name === 'bk') e.target.closest('[data-offer]').querySelector('[data-yes]').disabled = false; };
   body.onclick = async e => {
+    const more = e.target.closest('[data-more]'); if (more) { more.nextElementSibling.hidden = false; more.remove(); return; }
     const btn = e.target.closest('[data-yes],[data-no]'); if (!btn || !btn.closest('[data-offer]')) return;
     const c = btn.closest('[data-offer]'), yes = btn.matches('[data-yes]'), pick = c.querySelector('[name=bk]:checked'), p = b.periods.find(x => x.id === pick?.value);
-    if (yes && p && !await confirmDialog(`تحجزين عند المعلمة ${p.teacher}، ${whenText(p)}؟`, { title: 'تأكيد الحجز', confirmText: 'حجز' })) return;
+    if (yes && p && !await confirmDialog(`${b.mine ? 'تنتقلين إلى' : 'تحجزين عند'} المعلمة ${p.teacher}، ${whenText(p)}؟${b.mine ? ' ومكانك الأول يصير متاحًا لغيرك.' : ''}`, { title: b.mine ? 'تغيير الفترة' : 'تأكيد الحجز', confirmText: b.mine ? 'انتقال' : 'حجز' })) return;
+    if (!yes && b.mine && !await askCancel(`ينلغي مكانك عند المعلمة ${esc(b.mine.teacher)}، ${esc(whenText(b.mine))}.`, 'إلغاء حجزي')) return;
     c.querySelectorAll('button').forEach(x => { x.disabled = true; });
     let r; try { r = await sb.rpc('student_book', { p_token: token, p_offer: c.dataset.offer, p_yes: yes, p_period: p?.id || null }); } catch (x) { r = { error: x }; }
-    if (r.error) toast(r.error.code === 'P0001' ? r.error.message : 'ما وصل ردك. تأكدي من الإنترنت وحاولي مرة ثانية.', 'error', 6000); else toast(yes ? 'تم حجز مكانك 🌸' : 'وصل ردك');
+    if (r.error) toast(r.error.code === 'P0001' ? r.error.message : 'ما وصل ردك. تأكدي من الإنترنت وحاولي مرة ثانية.', 'error', 6000); else toast(yes ? (b.mine ? 'تم تغيير فترتك 🌸' : 'تم حجز مكانك 🌸') : 'وصل ردك');
     again();
   };
 }

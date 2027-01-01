@@ -85,8 +85,7 @@ export async function render(el, { query = {} }) {
   const busy = new Set(), opened = new Set(); // طالبات يجري حفظهن، وقوائم مفتوحة
   const course = () => courses.find(c => c.id === st.course);
 
-  el.innerHTML = `${CSS}<nav class="tabs no-print"><a class="tab-link" href="#/supervision">🌸 المجموعات</a><a class="tab-link" href="#/tours" aria-current="page" style="color:var(--rose-700);border-bottom-color:var(--rose-600)">🔎 الجولات</a></nav>
-    <div class="page-head tr-head"><div><h1>الجولات</h1></div>
+  el.innerHTML = `${CSS}<div class="page-head tr-head"><div><h1>الجولات</h1></div>
       <div class="actions"><button class="btn secondary tr-ic" data-copy="now" title="نسخ تقرير المنجزات" aria-label="نسخ تقرير المنجزات">✔️</button><button class="btn secondary tr-ic" data-copy="left" title="نسخ تقرير المتبقيات" aria-label="نسخ تقرير المتبقيات">✖️</button>
         <button class="btn ghost tr-ic" id="tr-set" title="إعدادات الجولات" aria-label="إعدادات الجولات">⚙️</button><button class="btn" id="tr-new">🔄 تصفير العدّاد</button></div></div>
     <div id="tr-sql"></div>
@@ -243,7 +242,7 @@ export async function render(el, { query = {} }) {
     busy.delete(sid); if ($('#tr-body')) draw();
   });
   el.addEventListener('pointerdown', () => { touched = Date.now(); }, true);
-  const timer = setInterval(() => { if (!$('#tr-body')) return clearInterval(timer); if (!document.hidden) refresh().catch(() => {}); }, EVERY); // تعذّر مرة: يعيد وحده
+  const timer = setInterval(() => { if (!el.isConnected || !$('#tr-body')) return clearInterval(timer); if (!document.hidden) refresh().catch(() => {}); }, EVERY); // تعذّر مرة: يعيد وحده
   // ما سجّلته المشرفات والصفحة مفتوحة يظهر عند الرجوع إليها
   const back = () => { if (!el.isConnected || !$('#tr-body')) return document.removeEventListener('visibilitychange', back); if (!document.hidden && quiet()) load({ full: true, keep: true }).catch(() => {}); };
   document.addEventListener('visibilitychange', back);

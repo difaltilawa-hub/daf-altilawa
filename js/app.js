@@ -7,6 +7,7 @@ import { ensureSaved, resumePending } from './savequeue.js';
 import { initUndo } from './undo.js';
 import { updateReady, updateOr, recover } from './update.js';
 import { loadThemes, applyTheme, pageStart, pageEnd, leavePages } from './theme.js';
+import { sectionTabs, sectionNav } from './sections.js';
 import { bellHtml, bellRoute, openBell } from './alerts.js';
 import { installBtnHtml, reloadBtnHtml, bindInstall, installStrip, openStudentHome } from './install.js';
 
@@ -22,7 +23,6 @@ const routes = {
   copies: () => import('./pages/copies.js'),
   makeups: () => import('./pages/makeups.js'),
   booking: () => import('./pages/booking.js'),
-  actions: () => import('./pages/actions.js'),
   teachers: () => import('./pages/teachers.js'),
   teacher: () => import('./pages/teacher.js'),
   combined: () => import('./pages/combined.js'),
@@ -47,12 +47,10 @@ const NAV = [
   ['courses', 'calendar', 'الدورات'],
   ['teachers', 'user', 'المعلمات'],
   ['supervision', 'flower', 'المشرفات والمتابعة'],
-  ['missing', 'clock', 'بيانات ناقصة', 'admin'],
   ['import-reports', 'upload', 'إدراج تقارير قديمة', 'old_reports'], // للمديرة زرها في الإعدادات (تحديث 046)
-  ['attendance', 'checklist', 'الحضور والإنجاز'],
+  ['attendance', 'checklist', 'الحضور والإنجاز', 'not-admin'], // للإدارة داخل «المشرفات والمتابعة»، ومعه «بيانات ناقصة» (تحديث 105)
   ['juz', 'book', 'إنجاز الأجزاء'],
-  ['copies', 'pen', 'متابعة النسخ', 'admin'],
-  ['makeups', 'swap', 'التعويضات', 'admin'],
+  ['makeups', 'swap', 'التعويضات والنسخ', 'admin'], // ومعها «متابعة النسخ» (تحديث 105)
   ['booking', 'seat', 'الحجز المسبق', 'admin'],
   ['reports', 'chart', 'التقارير'],
   null,
@@ -65,11 +63,11 @@ const ALL_GROUPS = 'supervision?all=1';
 /** عناصر القائمة حسب صلاحيات الحساب. النص وحده عنوان فوق مجموعة عناصر (تحديث 045) */
 function navItems() {
   const sup = isSupervisor(), te = isTeacher();
-  if (!sup && !te && seesAll()) return NAV.filter(n => !n || !n[3] || (n[3] === 'admin' ? isAdmin() : !isAdmin() && canEdit(n[3])));
+  if (!sup && !te && seesAll()) return NAV.filter(n => !n || !n[3] || (n[3] === 'admin' ? isAdmin() : !isAdmin() && (n[3] === 'not-admin' || canEdit(n[3]))));
   if (!isStaff() && !te) return SUP_NAV;
   if (!isStaff() && !sup) return [NAV[0], ['messages', 'inbox', 'الرسائل'], MY_PAGE(), ['makeups', 'swap', 'التعويضات'], ['account', 'settings', 'حسابي']];
   // أكثر من صلاحية، أو إدخال أقسام محددة
-  const staff = NAV.filter(n => n && n[0] && n[3] !== 'admin' && n[0] !== 'settings' && (n[3] ? canEdit(n[3]) : seesAll() || (n[0] === 'supervision' ? canEdit('groups') : n[0] === 'teachers' ? canEdit('teachers') || canEdit('teacher_evals') : canOpen(n[0]))) && isStaff())
+  const staff = NAV.filter(n => n && n[0] && n[3] !== 'admin' && n[0] !== 'settings' && (n[3] && n[3] !== 'not-admin' ? canEdit(n[3]) : seesAll() || (n[0] === 'supervision' ? canEdit('groups') : n[0] === 'teachers' ? canEdit('teachers') || canEdit('teacher_evals') : canOpen(n[0]))) && isStaff())
     .map(n => sup && n[0] === 'supervision' ? [ALL_GROUPS, n[1], 'كل المجموعات'] : n);
   return [NAV[0], ...(sup || te ? [['messages', 'inbox', 'الرسائل']] : []),
     ...(sup ? ['🌸 عملي كمشرفة', ...SUP_NAV.filter(n => ['supervision', 'missing', 'makeups', 'booking'].includes(n[0]) || (n[0] === 'teachers' && !staff.some(s => s[0] === 'teachers')))] : []),
@@ -235,7 +233,7 @@ function renderShell() {
     </aside>
     <div class="main">
       <div class="topbar"><button class="btn ghost icon" id="menu-btn" aria-label="القائمة">${icon('menu')}</button><b style="color:var(--rose-800)">دفء التلاوة</b><span style="display:flex;gap:.3rem">${reloadBtnHtml()}${bellHtml('top')}</span></div>
-      <main class="content" id="view"></main>
+      <div id="sec-tabs"></div><main class="content" id="view"></main>
     </div>
   </div>`;
   $('#logout').onclick = async () => { if (onTeacherPage() && !(await ensureSaved())) return; await sb.auth.signOut(); };
@@ -270,12 +268,17 @@ async function route() {
   if (isTeacher() && !isStaff() && !isSupervisor() && !canOpen(page, id)) { const h = session.profile.teacher_id ? '#/teacher/' + session.profile.teacher_id : '#/'; if (location.hash !== h) { history.replaceState(null, '', h); } page = session.profile.teacher_id ? 'teacher' : ''; id = session.profile.teacher_id || null; query = {}; }
   // أكثر من صلاحية أو أقسام محددة: ما هو خارجها يرجع للصفحة الرئيسية
   if (routes[page] && !canOpen(page, id)) { toast('هذا القسم ليس ضمن صلاحيات حسابك', 'warn'); history.replaceState(null, '', '#/'); page = ''; id = null; query = {}; }
+  if (!routes[page]) { history.replaceState(null, '', '#/'); page = ''; id = null; query = {}; } // رابط صفحة لم تعد موجودة
   shownHash = location.hash;
   const loaderFn = routes[page] || routes[''];
-  const view = $('#view'); if (!view) return;
+  const old = $('#view'); if (!old) return;
+  // مكان جديد لكل صفحة: صفحة سابقة لم يكتمل تحميلها لا تكتب فوق التي فُتحت بعدها (تحديث 105)
+  const view = old.cloneNode(false); old.replaceWith(view);
+  $('#sec-tabs').innerHTML = sectionTabs(page); const inSection = sectionNav(page);
   document.querySelectorAll('#nav a').forEach(a => {
     const p = a.dataset.page, own = isMyTeacherPage(id);
     if (page === 'supervision' && query.all && isSupervisor()) return a.classList.toggle('active', p === ALL_GROUPS);
+    if (inSection) return a.classList.toggle('active', p === inSection);
     a.classList.toggle('active', p === page || (p === 'students' && page === 'student') || (p === 'courses' && page === 'course') || (p === 'teachers' && ['teacher', 'combined', 'import-teacher'].includes(page) && !own) || (p.startsWith('teacher/') && page === 'teacher' && own) || (p === 'supervision' && ['sgroup', 'tours'].includes(page)) || (p === 'settings' && ['admin-setup', 'import-reports', 'report-settings'].includes(page)) || (p === 'courses' && page === 'import'));
   });
   view.innerHTML = loader();

@@ -165,7 +165,6 @@ function profileHtml(P, { staff }) {
   enr.sort(byNewest);
   const doneJuz = new Set(juzP.filter(j => j.completed).map(j => j.juz_no));
   const passedJuz = new Set(juzT.filter(t => t.result === 'passed').map(t => t.juz_no));
-  const failedJuz = new Set(juzT.filter(t => t.result === 'failed').map(t => t.juz_no));
   const certJuz = new Set(certs.filter(c => c.issued).map(c => c.juz_no));
   const cfiles = new Map(files.map(f => [f.certificate_id, f]));
   return `
@@ -192,7 +191,6 @@ function profileHtml(P, { staff }) {
         <div class="jz-summary">
           <div><b>الأجزاء المنجزة:</b> ${juzChips(doneJuz)}</div>
           <div><b>اجتازت الاختبار:</b> ${juzChips(passedJuz, 'ok')}</div>
-          <div><b>لم تجتز الاختبار:</b> ${juzChips(failedJuz, 'err')}</div>
           <div><b>الشهادات:</b> ${juzChips(certJuz, 'info')}</div>
           ${cfiles.size ? `<div><b>ملفات الشهادات:</b> ${certs.filter(c => cfiles.has(c.id)).sort((a, b) => a.juz_no - b.juz_no).map(c => `<button type="button" class="badge info clickable" data-cfile="${c.id}" title="${esc(cfiles.get(c.id).file_name)}">📄 ${esc(juzLabel(c.juz_no))}</button>`).join(' ')}</div>` : ''}
         </div>

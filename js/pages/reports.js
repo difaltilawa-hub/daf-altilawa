@@ -1,5 +1,5 @@
 import { noteOf } from '../copytext.js';
-import { generalChecker, isAbsentStatus, GENERAL_ALL } from '../lapsed.js';
+import { isAbsentStatus } from '../lapsed.js';
 import { sb, run, rpc, fetchAll, getCourses, getLevels, levelsForCourse, getTags, getFieldOptions, getSettings, getSettingsFor, currentCourseOf } from '../db.js';
 import { esc, options, mapOptions, emptyState, fmtDate, toast, toastError, arCompare, today } from '../ui.js';
 import { icon } from '../icons.js';
@@ -12,29 +12,28 @@ const P = k => PARTICIPATION[k]?.label || k;
 const yesno = b => b ? 'نعم' : 'لا';
 
 const REPORTS = {
-  students: { label: 'جميع الطالبات', filters: ['gstatus', 'q'] },
   enrollments: { label: 'الطالبات المشاركات في دورة (حسب الحالة/المستوى/العلامة)', filters: ['course', 'status', 'level', 'tag', 'q'] },
   transitions: { label: 'الطالبات اللاتي انتقلن بين المستويات', filters: ['courseAll', 'direction', 'q'] },
   levels_date: { label: 'مستوى الطالبات في تاريخ محدد (مع بداية ونهاية الدورة)', filters: ['course', 'date', 'level'] },
   tags: { label: 'حاملات علامة معينة (مقعد مجاني، اختبار، شهادة...)', filters: ['courseAll', 'tagReq', 'q'] },
-  attendance: { label: 'تقرير الحضور والغياب', filters: ['course', 'status', 'level', 'q'] },
-  cards: { label: 'تقرير بطاقات الإنجاز', filters: ['course', 'status', 'level', 'q'] },
-  juz: { label: 'تقرير إنجاز الأجزاء', filters: ['courseAll', 'juz', 'completion', 'level', 'q'] },
-  tests: { label: 'تقرير اختبارات الأجزاء', filters: ['courseAll', 'juz', 'testResult', 'level', 'q'] },
-  certificates: { label: 'الطالبات اللاتي اجتزن وأخذن الشهادة', filters: ['courseAll', 'juz', 'q'] },
+  attendance: { label: 'تقرير الحضور وبطاقات الإنجاز', filters: ['course', 'status', 'level', 'q'] },
+  juz: { label: 'تقرير الأجزاء والاختبارات والشهادات', filters: ['courseAll', 'juz', 'completion', 'testResult', 'level', 'q'] },
   year_juz: { label: 'الأجزاء التي أنجزتها كل طالبة خلال عام', filters: ['year', 'q'] },
   teachers: { label: 'طالبات المعلمات حسب الفترة', filters: ['courseAll', 'teacher', 'q'] },
   compare: { label: 'مقارنة نتائج الدورات', filters: [] },
   journey: { label: 'تقرير شامل لمسيرة طالبة', filters: ['student'] },
 };
 
+// تقارير دُمجت في غيرها (تحديث 105): روابطها القديمة تفتح التقرير الجديد
+const MERGED = { cards: 'attendance', tests: 'juz', certificates: 'juz' };
+
 export async function render(el, { query }) {
   const [courses, levels, tags] = await Promise.all([getCourses(), getLevels(true), getTags()]);
   const cur = currentCourseOf(courses);
   const coursesDesc = [...courses].reverse();
   let students = null, teachersList = null;
-  const f = { type: query.type || 'enrollments', course: query.course || cur?.id || '', status: '', level: '', tag: '', direction: '', date: today(),
-    juz: '', completion: '', testResult: '', gstatus: '', q: '', year: String(new Date().getFullYear()), student: query.student || '', teacher: '' };
+  const f = { type: MERGED[query.type] || (REPORTS[query.type] ? query.type : 'enrollments'), course: query.course || cur?.id || '', status: '', level: '', tag: '', direction: '', date: today(),
+    juz: '', completion: '', testResult: query.type === 'certificates' ? 'passed' : '', q: '', year: String(new Date().getFullYear()), student: query.student || '', teacher: '' };
   let result = null;
 
   el.innerHTML = `
@@ -56,7 +55,6 @@ export async function render(el, { query }) {
       course: () => `<div><label>الدورة</label><select data-f="course">${options(coursesDesc, f.course)}</select></div>`,
       courseAll: () => `<div><label>الدورة</label><select data-f="course">${options(coursesDesc, f.course, { empty: 'كل الدورات' })}</select></div>`,
       status: () => `<div><label>حالة المشاركة</label><select data-f="status">${mapOptions(PARTICIPATION, f.status, 'الكل')}</select></div>`,
-      gstatus: () => `<div><label>الحالة العامة</label><select data-f="gstatus">${mapOptions(GENERAL_ALL, f.gstatus, 'الكل')}</select></div>`,
       level: () => `<div><label>المستوى الحالي</label><select data-f="level">${options(levels, f.level, { empty: 'الكل' })}</select></div>`,
       tag: () => `<div><label>العلامة</label><select data-f="tag">${options(tags.filter(t => t.value_type !== 'text' || true), f.tag, { empty: 'الكل' })}</select></div>`,
       tagReq: () => `<div><label>العلامة *</label><select data-f="tag">${options(tags, f.tag || tags[0]?.id)}</select></div>`,
@@ -102,13 +100,6 @@ export async function render(el, { query }) {
 
   async function build() {
     const t = f.type;
-    if (t === 'students') {
-      const rows = await fetchAll(() => sb.from('students').select('student_no, full_name, phone, registered_on, general_status, enrollments(course_id)').order('student_no'));
-      const check = await generalChecker(), stOf = r => check((r.enrollments || []).map(e => e.course_id), r.general_status).key;
-      return { columns: ['الرقم', 'اسم الطالبة', 'رقم التواصل', 'تاريخ التسجيل', 'الحالة العامة', 'عدد الدورات'],
-        rows: rows.filter(r => (!f.gstatus || stOf(r) === f.gstatus) && qMatch(r.full_name)).sort((a, b) => arCompare(a.full_name, b.full_name))
-          .map(r => [r.student_no, r.full_name, r.phone || '', r.registered_on, GENERAL_ALL[stOf(r)].label, (r.enrollments || []).length]) };
-    }
     if (t === 'enrollments') {
       needCourse();
       const [enr, tv] = await Promise.all([fetchAll(() => sb.from('v_enrollments').select('*').eq('course_id', f.course)), fetchAll(() => sb.from('enrollment_tags').select('*').eq('course_id', f.course))]);
@@ -148,38 +139,33 @@ export async function render(el, { query }) {
         columns: ['الرقم', 'اسم الطالبة', 'الدورة', 'المستوى', 'حالة المشاركة', 'القيمة', 'آخر تحديث'],
         rows: list.map(({ v, e }) => [e.student_no, e.full_name, e.course_name, e.current_level_name || '', P(e.participation_status), v.value_bool ? '✓' : v.value_text, (v.updated_at || '').slice(0, 10)]) };
     }
-    if (t === 'attendance' || t === 'cards') {
+    if (t === 'attendance') {
       needCourse();
       const [sum, em] = await Promise.all([fetchAll(() => sb.from('v_attendance_summary').select('*').eq('course_id', f.course)), enrMap(f.course)]);
       const list = sum.map(s => ({ s, e: em.get(s.student_id + '|' + s.course_id) })).filter(x => x.e && (!f.status || x.e.participation_status === f.status) && levelOk(x.e) && qMatch(x.e.full_name))
         .sort((a, b) => arCompare(a.e.full_name, b.e.full_name));
-      if (t === 'cards') {
-        const tot = list.reduce((a, x) => a + x.s.cards_done, 0), el2 = list.reduce((a, x) => a + x.s.cards_eligible, 0);
-        return { title: courseName(f.course), summary: `بطاقات منجزة: ${tot} من ${el2}`, columns: ['الرقم', 'اسم الطالبة', 'المستوى', 'حالة المشاركة', 'بطاقات منجزة', 'بطاقات مستحقة', 'نسبة الإنجاز %'],
-          rows: list.map(({ s, e }) => [e.student_no, e.full_name, e.current_level_name || '', P(e.participation_status), s.cards_done, s.cards_eligible, s.cards_eligible ? Math.round(1000 * s.cards_done / s.cards_eligible) / 10 : '']) };
-      }
       const p = list.reduce((a, x) => a + x.s.present, 0), ex = list.reduce((a, x) => a + x.s.absent_excused, 0), un = list.reduce((a, x) => a + x.s.absent_unexcused, 0);
-      return { title: courseName(f.course), summary: `حضور: ${p} — غياب بعذر: ${ex} — غياب دون عذر: ${un} — نسبة الحضور: ${p + ex + un ? Math.round(1000 * p / (p + ex + un)) / 10 : 0}%`,
-        columns: ['الرقم', 'اسم الطالبة', 'المستوى', 'حالة المشاركة', 'الاستحقاقات المحتسبة', 'حاضرة/منجزة', 'غياب بعذر', 'غياب دون عذر', 'غير مسجل', 'لقاءات التلاوة', 'نسبة الحضور %'],
-        rows: list.map(({ s, e }) => [e.student_no, e.full_name, e.current_level_name || '', P(e.participation_status), s.eligible, s.present, s.absent_excused, s.absent_unexcused, s.unrecorded, `${s.meetings_present}/${s.meetings_eligible}`, s.attendance_rate ?? '']) };
+      return { title: courseName(f.course), summary: `حضور: ${p} — غياب بعذر: ${ex} — غياب دون عذر: ${un} — نسبة الحضور: ${p + ex + un ? Math.round(1000 * p / (p + ex + un)) / 10 : 0}% — بطاقات منجزة: ${list.reduce((a, x) => a + x.s.cards_done, 0)} من ${list.reduce((a, x) => a + x.s.cards_eligible, 0)}`,
+        columns: ['الرقم', 'اسم الطالبة', 'المستوى', 'حالة المشاركة', 'الاستحقاقات المحتسبة', 'حاضرة/منجزة', 'غياب بعذر', 'غياب دون عذر', 'غير مسجل', 'لقاءات التلاوة', 'نسبة الحضور %', 'بطاقات منجزة', 'بطاقات مستحقة', 'نسبة إنجاز البطاقات %'],
+        rows: list.map(({ s, e }) => [e.student_no, e.full_name, e.current_level_name || '', P(e.participation_status), s.eligible, s.present, s.absent_excused, s.absent_unexcused, s.unrecorded, `${s.meetings_present}/${s.meetings_eligible}`, s.attendance_rate ?? '',
+          s.cards_done, s.cards_eligible, s.cards_eligible ? Math.round(1000 * s.cards_done / s.cards_eligible) / 10 : '']) };
     }
-    if (t === 'juz' || t === 'tests' || t === 'certificates') {
+    if (t === 'juz') {
       const sel = tb => { let q = sb.from(tb).select('*'); if (f.course) q = q.eq('course_id', f.course); if (f.juz) q = q.eq('juz_no', +f.juz); return q; };
       const [prog, tests, certs, em] = await Promise.all([fetchAll(() => sel('juz_progress')), fetchAll(() => sel('juz_tests')), fetchAll(() => sel('certificates')), enrMap(f.course)]);
       const key = x => x.student_id + '|' + x.course_id + '|' + x.juz_no;
       const T = new Map(tests.map(x => [key(x), x])), C = new Map(certs.map(x => [key(x), x])), Pm = new Map(prog.map(x => [key(x), x]));
       // الاجتياز والشهادة شيء واحد (تحديث 072)
-      const issued = certs.filter(c => c.issued), res = r => r.c?.issued ? 'passed' : r.t?.result || 'not_tested', noTest = issued.filter(c => !T.has(key(c)));
-      const base = t === 'juz' ? prog : t === 'tests' ? [...tests, ...noTest] : [...tests.filter(x => x.result === 'passed' || C.get(key(x))?.issued), ...noTest];
+      const res = r => r.c?.issued ? 'passed' : r.t?.result || 'not_tested';
+      // صف واحد لكل طالبة وجزء ودورة: من الإنجاز والاختبار والشهادة معًا (تحديث 105)
+      const base = [...new Map([...prog, ...tests.filter(x => x.result !== 'not_tested' || x.score), ...certs.filter(c => c.issued)].map(x => [key(x), x])).values()];
       let list = base.map(x => ({ x, e: em.get(x.student_id + '|' + x.course_id), p: Pm.get(key(x)), t: T.get(key(x)), c: C.get(key(x)) }))
         .filter(r => r.e && qMatch(r.e.full_name) && levelOk(r.e));
-      if (t === 'juz' && f.completion) list = list.filter(r => f.completion === 'done' ? r.p?.completed : f.completion === 'notdone' ? !r.p?.completed : (r.p?.completed && res(r) !== 'passed'));
-      if (t === 'tests' && f.testResult) list = list.filter(r => res(r) === f.testResult);
+      if (f.completion) list = list.filter(r => f.completion === 'done' ? r.p?.completed : f.completion === 'notdone' ? !r.p?.completed : (r.p?.completed && res(r) !== 'passed'));
+      if (f.testResult) list = list.filter(r => res(r) === f.testResult);
       list.sort((a, b) => a.x.juz_no - b.x.juz_no || arCompare(a.e.full_name, b.e.full_name));
       const distinctDone = new Set(list.filter(r => r.p?.completed).map(r => r.x.student_id + '|' + r.x.juz_no)).size;
-      const summary = t === 'juz' ? `السجلات: ${list.length} — أجزاء منجزة (دون تكرار للطالبة نفسها): ${distinctDone} — عدد الطالبات: ${new Set(list.map(r => r.x.student_id)).size}`
-        : t === 'tests' ? `اجتزن: ${list.filter(r => res(r) === 'passed').length} — لم يجتزن: ${list.filter(r => res(r) === 'failed').length}`
-        : `اجتزن وأخذن الشهادة: ${list.length}`;
+      const summary = `أجزاء منجزة (دون تكرار للطالبة نفسها): ${distinctDone} — اجتزن وأخذن الشهادة: ${list.filter(r => res(r) === 'passed').length} — لم يجتزن: ${list.filter(r => res(r) === 'failed').length} — عدد الطالبات: ${new Set(list.map(r => r.x.student_id)).size}`;
       return { summary, columns: ['الرقم', 'اسم الطالبة', 'الدورة', 'المستوى', 'الجزء', 'أتمّت الجزء', 'تاريخ الإتمام', 'الاختبار والشهادة', 'ملاحظات الاختبار'],
         rows: list.map(r => [r.e.student_no, r.e.full_name, r.e.course_name, r.e.current_level_name || '', juzLabel(r.x.juz_no), r.p ? (r.p.completed ? 'نعم' : 'لا') : '—', r.p?.completed_on || '',
           TEST_RESULTS[res(r)].label, r.t?.score || '']) };

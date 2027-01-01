@@ -25,7 +25,7 @@ export async function render(el, { query }) {
 
   el.innerHTML = `
     <div class="page-head"><div><h1>📥 رفع تقارير المعلمات السابقة</h1><div class="sub">الصقي تقارير لقاء واحد لكل فترات المعلمة، فيعبّي الموقع القائمة المنسدلة الثانية من رمز النسخ ورمز المايك</div></div>
-      <div class="actions"><a class="btn ghost" href="#/teachers">المعلمات</a>${canEdit('old_reports') ? '<a class="btn ghost" href="#/import-reports">تقارير المشرفات القديمة</a>' : ''}</div></div>
+      <div class="actions"><a class="btn ghost" href="#/teachers">المعلمات</a></div></div>
     <div class="card"><div class="filters" style="margin-bottom:0">
       <div><label for="it-course">الدورة</label><select id="it-course">${options([...courses].reverse(), st.course, { empty: '— اختاري الدورة —' })}</select></div>
       <div class="grow"><label for="it-teacher">المعلمة</label><select id="it-teacher"></select></div>

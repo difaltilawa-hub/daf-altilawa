@@ -23,7 +23,7 @@ export async function render(el, { query }) {
   const groups = GROUPS.filter(g => admin || !g.admin).map(g => ({ ...g, items: g.items.filter(i => admin ? i[3] !== 'viewer' : (!ADMIN_KEYS.includes(i[0]) && !ADMIN_ONLY.includes(i[0]))) })).filter(g => g.items.length);
   const all = groups.flatMap(g => g.items.map(i => i[0]));
   let tab = all.includes(query.tab) ? query.tab : all[0];
-  el.innerHTML = `<div class="page-head"><div><h1>الإعدادات</h1><div class="sub">${admin ? 'كل إعدادات الموقع في مكان واحد. اختاري القسم من القائمة.' : 'عرض فقط — التعديل متاح للمديرة'}</div></div>${admin ? '<div class="actions"><a class="btn secondary" href="#/import-reports">📥 إدراج تقارير قديمة</a></div>' : ''}</div>
+  el.innerHTML = `<div class="page-head"><div><h1>الإعدادات</h1><div class="sub">${admin ? 'كل إعدادات الموقع في مكان واحد. اختاري القسم من القائمة.' : 'عرض فقط — التعديل متاح للمديرة'}</div></div>${admin ? '<div class="actions"><a class="btn secondary" href="#/import-reports">📥 التقارير القديمة</a></div>' : ''}</div>
     <div class="set-layout">
       <nav class="set-menu card">${groups.map(g => `<div class="set-group"><div class="set-gtitle">${g.title}</div>${g.items.map(([k, ic, l]) => `<button type="button" data-tab="${k}" class="${k === tab ? 'active' : ''}"><span class="set-ic">${ic}</span><span>${l}</span></button>`).join('')}</div>`).join('')}</nav>
       <div class="set-body"><div id="pane"></div></div>

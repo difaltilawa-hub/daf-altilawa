@@ -6,14 +6,14 @@ import { ROLE_SHORT } from '../constants.js';
 import { plainName } from '../normalize.js';
 import { setPageCourse } from '../theme.js';
 import { countText, studentsText, periodOrder } from '../bycourse.js';
-import { matchPeriod, listText, whenText } from '../booking.js';
+import { matchPeriod, listText, whenText, askCancel } from '../booking.js';
 import { openUpload } from '../bookinglists.js';
 
 const CSS = `<style>
 .bk-bar{display:flex;gap:.6rem;flex-wrap:wrap;align-items:center;margin-bottom:1rem}.bk-p{margin-bottom:.9rem}.bk-h{display:flex;gap:.8rem;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;margin-bottom:.7rem}.bk-h h2{margin:0;font-size:1.1rem}.bk-h small{color:var(--muted);display:block}
 .bk-to{min-width:min(300px,100%)}.bk-to label{font-size:.82rem;color:var(--muted)}.bk-to select{width:100%}.bk-l{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(250px,100%),1fr));gap:.5rem}
-.bk-s{display:flex;align-items:center;gap:.55rem;min-height:44px;border:1px solid var(--grey-pink-light);border-radius:12px;padding:.4rem .7rem;background:#fff;margin:0;font-weight:400}.bk-s .nm{flex:1;min-width:0;overflow-wrap:anywhere}.bk-s input{width:18px;height:18px;flex:none;accent-color:var(--rose-600)}.bk-s small{display:block;color:var(--muted)}
-.bk-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(330px,100%),1fr));gap:.9rem;align-items:start}.bk-per{border:1px solid var(--rose-200);border-radius:14px;padding:.85rem 1rem;background:#fff}.bk-per .top{display:flex;justify-content:space-between;gap:.5rem;align-items:flex-start}.bk-per h3{margin:0;font-size:1rem}.bk-per ol{margin:.2rem 0 .6rem;padding-inline-start:1.6rem}.bk-per .hd{font-weight:700;color:var(--rose-800);margin-top:.6rem}.bk-per .acts{display:flex;gap:.5rem;flex-wrap:wrap}.bk-per small{color:var(--muted)}
+.bk-s{display:flex;align-items:center;gap:.55rem;min-height:44px;border:1px solid var(--grey-pink-light);border-radius:12px;padding:.4rem .7rem;background:#fff;margin:0;font-weight:400}.bk-s .nm{flex:1;min-width:0;overflow-wrap:anywhere}.bk-s input{width:18px;height:18px;flex:none;accent-color:var(--rose-600)}.bk-s small{display:block;color:var(--muted)}.bk-s:has(.bk-a){flex-wrap:wrap}.bk-a{display:flex;gap:.45rem;flex:1 0 100%}.bk-a .btn{flex:1;justify-content:center;min-height:38px}
+.bk-x{display:flex;gap:.7rem;align-items:center;justify-content:space-between;flex-wrap:wrap}.bk-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(330px,100%),1fr));gap:.9rem;align-items:start}.bk-per{border:1px solid var(--rose-200);border-radius:14px;padding:.85rem 1rem;background:#fff}.bk-per .top{display:flex;justify-content:space-between;gap:.5rem;align-items:flex-start}.bk-per h3{margin:0;font-size:1rem}.bk-per ol{margin:.2rem 0 .6rem;padding-inline-start:1.6rem}.bk-per .hd{font-weight:700;color:var(--rose-800);margin-top:.6rem}.bk-per .acts{display:flex;gap:.5rem;flex-wrap:wrap}.bk-per small{color:var(--muted)}
 .bk-w{display:grid;grid-template-columns:1fr 84px 84px;align-items:stretch}.bk-w>*{padding:.45rem 0;border-bottom:1px solid var(--grey-pink-light);min-height:44px;display:flex;align-items:center}.bk-w .nm{flex-direction:column;align-items:flex-start;justify-content:center;overflow-wrap:anywhere}.bk-w label{justify-content:center;margin:0}.bk-w .h{font-size:.82rem;color:var(--muted);text-align:center;justify-content:center}.bk-w input{width:20px;height:20px;accent-color:var(--rose-600)}.bk-w small{color:var(--muted)}</style>`;
 const by = (a, b) => arCompare(a.name, b.name), noSql = e => ['PGRST202', '42883'].includes(e?.raw?.code);
 const WHY = { time: ['ok', 'الوقت متطابق'], name: ['warn', 'الوقت غير مكتوب، تطابق الاسم فقط'], hand: ['info', 'اخترتيها بيدك'], diff: ['grey', 'بدون تثبيت'] };
@@ -56,9 +56,13 @@ export async function render(el, { query = {} } = {}) {
   const where = id => { const p = per(id); return p ? `${p.teacher} · ${whenText(p)}` : ''; };
   // حالة الطالبة: محجوزة الآن، أو ردّها، أو لم يُرسل لها
   const state = (o, placed) => placed ? ['ok', o?.status === 'yes' ? '✅ وافقت' : '✅ لها مكان', where(placed)] : !o ? null : o.status === 'yes' ? ['grey', 'أُزيلت من الفترة', ''] : o.status === 'no' ? ['grey', 'اعتذرت', ''] : ['warn', '⏳ بانتظار ردها', ''];
+  // رد الطالبة في الواتساب: تثبيت، أو إلغاء (قبل الحجز أو بعده)
+  const acts = (s, o) => { const b = (k, c, t) => `<button type="button" class="btn sm ${c}" data-${k}="${o.id}" aria-label="${t} ${esc(plainName(s.name))}">${t}</button>`;
+    const l = !o ? [] : s.placed ? (o.status === 'yes' && o.period === s.placed ? [...(o.kind === 'top' ? [b('yes', 'secondary', 'تغيير الفترة')] : []), b('no', 'ghost', 'إلغاء')] : []) : [b('yes', 'secondary', 'تثبيت'), ...(o.status === 'waiting' ? [b('no', 'ghost', 'إلغاء')] : [])];
+    return l.length ? `<span class="bk-a">${l.join('')}</span>` : ''; };
   const can = k => k === 'top' ? me.top : adm; // من ترسل
   const row = (k, s, o, { pick, more = '' } = {}) => { const x = state(o, s.placed), sub = [x?.[2] || more, o?.by && `سجّلته ${o.by}`].filter(Boolean).map(esc).join('<br>');
-    return x ? `<div class="bk-s" data-s="${s.id}"><span class="nm">${esc(plainName(s.name))}${sub ? `<small>${sub}</small>` : ''}</span><span class="badge ${x[0]}">${x[1]}</span>${o && !s.placed ? `<button type="button" class="btn sm ghost" data-reply="${o.id}" title="تسجيل ردها" aria-label="تسجيل رد ${esc(plainName(s.name))}">✏️</button>` : ''}</div>`
+    return x ? `<div class="bk-s" data-s="${s.id}"><span class="nm">${esc(plainName(s.name))}${sub ? `<small>${sub}</small>` : ''}</span><span class="badge ${x[0]}">${x[1]}</span>${acts(s, o)}</div>`
       : !can(k) ? `<div class="bk-s" data-s="${s.id}"><span class="nm">${esc(plainName(s.name))}</span><span class="badge grey">لم يُرسل لها</span></div>`
       : `<label class="bk-s" data-s="${s.id}"><input type="checkbox" data-pick="${s.id}" ${pick && !off.has(s.id) ? 'checked' : ''} ${pick ? '' : 'disabled'}><span class="nm">${esc(plainName(s.name))}</span></label>`; };
   const stat = (t, n, c = '', h = '') => `<div class="stat ${c}"><div class="label">${t}</div><div class="value">${n}</div>${h ? `<div class="hint">${h}</div>` : ''}</div>`;
@@ -70,7 +74,7 @@ export async function render(el, { query = {} } = {}) {
     return out; };
   const bar = (kind, n) => { const open = B[kind + '_open'], sent = B.offers.some(o => o.kind === kind);
     return `<div class="bk-bar">${can(kind) ? `<button type="button" class="btn" data-send ${n && !busy ? '' : 'disabled'}>${icon('inbox')} إرسال للمحددات (${n})</button>` : ''}
-      ${sent ? `<button type="button" class="btn secondary" data-remind>📋 نسخ تذكير للواتساب</button>${can(kind) ? `<button type="button" class="btn ghost" data-open="${open ? 0 : 1}">${open ? '🔒 إغلاق' : '🔓 فتح'} ${kind === 'fix' ? 'تثبيت الحجز' : 'حجز المتميزات'}</button>` : ''}${open ? '' : '<span class="badge grey">مغلق، الطالبات ما يقدرن يردّن</span>'}` : ''}</div>`; };
+      ${sent ? `<button type="button" class="btn secondary" data-remind>📋 نسخ تذكير للواتساب</button>${can(kind) ? `<button type="button" class="btn ghost" data-open="${open ? 0 : 1}">${open ? '🔒 إغلاق' : '🔓 فتح'} ${kind === 'fix' ? 'تثبيت الحجز' : 'حجز المتميزات'}</button>` : ''}${open || !(B.fix_open || B.top_open) ? '' : '<span class="badge grey">مغلق، الطالبات ما يقدرن يردّن</span>'}` : ''}</div>`; };
 
   const fix = () => {
     const old = B.old.filter(o => o.students.length), left = old.reduce((a, o) => a + o.students.filter(s => !s.placed && !offer('fix', s.id) && target(o).to).length, 0);
@@ -107,13 +111,14 @@ export async function render(el, { query = {} } = {}) {
     setPageCourse(st.c);
     const tabs = [['fix', '🔄 تثبيت الحجز'], ['top', '🎖 حجز المتميزات'], ['lists', '📋 قوائم المعلمات']].filter(x => x[0] !== 'top' || me.top);
     el.innerHTML = `${head}${list.length > 1 ? `<div class="filters"><div><label for="bk-c">الدورة الجديدة</label><select id="bk-c">${options(list, st.c)}</select></div></div>` : ''}
-      <div class="tabs">${tabs.map(([k, t]) => `<button type="button" data-tab="${k}" class="${st.tab === k ? 'active' : ''}">${t}</button>`).join('')}</div><div id="bk-body">${{ fix, top, lists }[st.tab]()}</div>`;
+      <div class="tabs">${tabs.map(([k, t]) => `<button type="button" data-tab="${k}" class="${st.tab === k ? 'active' : ''}">${t}</button>`).join('')}</div>${B.fix_open || B.top_open ? adm ? '<div class="alert bk-x"><span>الحجز مفتوح: المتميزة تقدر تغيّر فترتها، واللي ثبّتت تقدر تغيّر ردها.</span><button type="button" class="btn" data-open="0" data-k="all">🔒 إغلاق الحجز</button></div>' : '' : B.offers.length ? '<div class="alert">🔒 الحجز مغلق: ما تقدر أي طالبة تعدّل حجزها، والتعديل للمشرفات والإدارة فقط.</div>' : ''}<div id="bk-body">${{ fix, top, lists }[st.tab]()}</div>`;
   };
   const refresh = async () => { await load(); if (el.querySelector('#bk-body')) draw(); };
-  const reply = o => { const fixed = o.kind === 'fix', p = per(o.period), avail = B.periods.filter(x => x.active && (x.free == null || x.free > 0));
-    formModal({ title: `رد ${plainName(o.name)}`, submitText: 'حفظ',
-      fields: `<div class="field"><label>وش كان ردها؟</label><select name="v">${fixed ? `<option value="yes">وافقت${p ? `: ${esc(where(p.id))}` : ''}</option>` : avail.map(x => `<option value="${x.id}">${esc(where(x.id))}</option>`).join('')}<option value="no">اعتذرت</option></select></div>`,
-      onSubmit: async d => { await rpc('booking_answer', { p_offer: o.id, p_yes: d.v !== 'no', p_period: fixed || d.v === 'no' ? null : d.v }); toast('تم حفظ ردها'); await refresh(); } }); };
+  const answer = async (o, yes, period, msg) => { await rpc('booking_answer', { p_offer: o.id, p_yes: yes, p_period: period }); toast(msg); await refresh(); };
+  const choose = o => { const l = B.periods.filter(x => x.active && x.id !== o.placed && (x.free == null || x.free > 0)); if (!l.length) return toast('اكتملت كل الفترات', 'warn');
+    formModal({ title: `${o.placed ? 'تغيير فترة' : 'تثبيت'} ${plainName(o.name)}`, submitText: o.placed ? 'تغيير' : 'تثبيت', fields: `<div class="field"><label for="bk-v">الفترة اللي اختارتها</label><select id="bk-v" name="v" required><option value="">اختاري الفترة</option>${l.map(x => `<option value="${x.id}">${esc(where(x.id))}</option>`).join('')}</select></div>`,
+      onSubmit: d => answer(o, true, d.v, `${o.placed ? 'تم تغيير فترة' : 'تم تثبيت'} ${plainName(o.name)}`) }); };
+  const sure = o => askCancel(`ينلغي حجز <b>${esc(plainName(o.name))}</b> عند المعلمة ${esc(where(o.placed))}، ويرجع المقعد فاضي.`, 'إلغاء حجزها');
   const edit = p => formModal({ title: `${p.teacher} · ${p.name}`, submitText: 'حفظ',
     fields: `<div class="field"><label>الأيام</label><input name="days" maxlength="100" list="bk-days" value="${esc(p.days)}" placeholder="الاثنين / الأربعاء"><datalist id="bk-days">${[...new Set(['الأحد / الثلاثاء', 'الاثنين / الأربعاء', ...B.periods.map(x => x.days).filter(Boolean)])].map(x => `<option value="${esc(x)}">`).join('')}</datalist></div>
       <div class="field"><label>الوقت</label><input name="time" maxlength="100" value="${esc(p.time)}" placeholder="12:30 - 2:00 الظهر"></div>
@@ -131,12 +136,13 @@ export async function render(el, { query = {} } = {}) {
       if (b.matches('[data-settings]')) await settings();
       else if (b.dataset.tab) { st.tab = b.dataset.tab; off = new Set(); draw(); await refresh(); }
       else if (b.dataset.up) openUpload({ course: st.c, all: B.periods, periods: B.periods.filter(p => p.tid === b.dataset.up), onSaved: refresh });
-      else if (b.dataset.reply) reply(B.offers.find(o => o.id === b.dataset.reply));
+      else if (b.dataset.yes) { const o = B.offers.find(x => x.id === b.dataset.yes); if (o.kind === 'top') return choose(o); b.disabled = true; await answer(o, true, null, `تم تثبيت ${plainName(o.name)}`); }
+      else if (b.dataset.no) { const o = B.offers.find(x => x.id === b.dataset.no); if (o.placed && !await sure(o)) return; b.disabled = true; await answer(o, false, null, `تم إلغاء ${o.placed ? 'حجز ' : ''}${plainName(o.name)}`); }
       else if (b.dataset.edit) edit(per(b.dataset.edit));
       else if (b.dataset.copyP) await copy(textOf(per(b.dataset.copyP)), 'تم نسخ الفترة ✅');
       else if (b.dataset.copyT) await copy(B.periods.filter(p => p.tid === b.dataset.copyT).map(textOf).join('\n\n\n'), 'تم نسخ القائمة ✅');
       else if (b.matches('[data-remind]')) await copy(`${st.tab === 'fix' ? '📌 بدأ تثبيت الحجز عند معلماتكن للدورة القادمة' : '🎖 بدأ حجز المتميزات للدورة القادمة'}.\nادخلي صفحتك في الموقع، ومن القائمة اختاري «الرسائل»:\n${location.origin + location.pathname}#/student-area?tab=msgs`, 'تم نسخ التذكير ✅');
-      else if (b.dataset.open) { b.disabled = true; await rpc('booking_open', { p_course: st.c, p_kind: st.tab, p_open: b.dataset.open === '1' }); await refresh(); }
+      else if (b.dataset.open) { const k = b.dataset.k || st.tab; if (k === 'all' && !await confirmDialog('بعد الإغلاق ما تقدر أي طالبة ترد أو تعدّل حجزها، ويبقى التعديل للمشرفات والإدارة فقط.', { title: 'إغلاق الحجز', confirmText: 'إغلاق الحجز' })) return; b.disabled = true; await rpc('booking_open', { p_course: st.c, p_kind: k, p_open: b.dataset.open === '1' }); await refresh(); }
       else if (b.matches('[data-send]')) { const kind = st.tab, rows = sends();
         if (!await confirmDialog(`${kind === 'fix' ? 'يوصل سؤال الاستمرار مع المعلمة' : 'توصل الفترات المتاحة'} إلى ${countText(rows.length, 'طالبة واحدة', 'طالبتين', 'طالبات', 'طالبة')} في صفحاتهن، مع إشعار على جوال اللي مفعّلته.`, { title: 'إرسال الحجز المسبق', confirmText: 'إرسال' })) return;
         busy = true; draw(); let n; try { n = await rpc('booking_send', { p_course: st.c, p_from: B.from.id, p_kind: kind, p_rows: rows }); } finally { busy = false; }

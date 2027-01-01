@@ -84,7 +84,7 @@ export async function render(el) {
     // دورات المعلمة: كل دورة لها فيها فترات، ودورتها المختارة. والدورات غير المنتهية تظهر حتى لو كانت فارغة
     const groups = groupByCourse(courses, list, t => [...(t.teacher_periods || []).map(p => p.course_id), t.course_id].filter(Boolean), c => (canEdit('teachers') && c.status !== 'finished') || combined.list.some(cp => cp.course_id === c.id));
     el.innerHTML = `
-      <div class="page-head"><div><h1>المعلمات</h1><div class="sub">معلمات كل دورة وفتراتهن، الدورة الأحدث أولًا</div></div>${canEdit('teacher_evals') ? '<div class="actions"><a class="btn secondary" href="#/import-teacher">📥 رفع تقارير سابقة</a></div>' : ''}</div>
+      <div class="page-head"><div><h1>المعلمات</h1><div class="sub">معلمات كل دورة وفتراتهن، الدورة الأحدث أولًا</div></div>${canEdit('teacher_evals') ? '<div class="actions"><a class="btn secondary" href="#/import-teacher">📥 التقارير القديمة</a></div>' : ''}</div>
       <div id="by-course">${groups.length ? coursesHtml('teachers', groups, {
         sub: g => { const n = g.items.reduce((a, t) => a + periodsIn(t, g.course).length, 0), s = g.items.reduce((a, t) => a + sum(periodsIn(t, g.course)), 0);
           return !g.items.length ? 'لا توجد معلمات بعد' : teachersText(g.items.length) + (g.course ? ` · ${periodsText(n)} · ${studentsText(s)}` : ''); },
