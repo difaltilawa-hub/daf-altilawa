@@ -3,6 +3,7 @@
 import { rpc } from './db.js';
 import { esc, toast, toastError, confirmDialog, formModal, loader } from './ui.js';
 import { setPageCourse } from './theme.js';
+import { lookAttr } from './eventlook.js';
 import { ranked, MEDAL, HEART, picLoader, picImg, readPic, viewer, untilHtml, likesText, noSql } from './events.js';
 
 const KEY = 'daf_device', NAME = 'daf_event_name';
@@ -54,14 +55,14 @@ export async function renderEvent(root, token, brand) {
 
   /** الأعلى تصويتًا، أو التي اختارتها الإدارة عند التعادل */
   const best = () => { const t = ranked(d.entries).filter(x => x.rank === 1); return d.entries.find(x => x.id === d.winner) || (t.length === 1 ? t[0] : null); };
-  const sig = () => JSON.stringify([d.stage, d.adding, d.title, d.about, d.until, d.mine, d.name, d.view, !!d.entries.length, d.stage === 'ended' && best()?.id]);
+  const sig = () => JSON.stringify([d.stage, d.adding, d.title, d.about, d.look, d.until, d.mine, d.name, d.view, !!d.entries.length, d.stage === 'ended' && best()?.id]);
   function draw() {
     const st = d.stage, vote = d.view === 'likes', one = best();
     shape = sig();
     const line = st === 'vote' ? (vote ? 'اضغطي على القلب في كل صورة تعجبك. تقدرين تختارين أكثر من صورة.' : '') : st === 'ended' ? (vote ? 'انتهى التصويت. شكرًا لمشاركتكن 🌸' : 'انتهت الفعالية. شكرًا لمشاركتكن 🌸')
       : d.adding ? (d.view === 'none' ? 'أرسلي صورتك من هنا.' : `أرسلي صورتك من هنا. تظهر الصور للجميع ${vote ? 'عند بدء التصويت' : 'بعد انتهاء الإرسال'}.`) : st === 'collect' ? `انتهى وقت إرسال الصور.${vote ? ' انتظري بدء التصويت 🌸' : ''}` : 'نجهّز الفعالية، وتبدأ قريبًا 🌸';
     const mine = d.adding || d.mine.length ? `<div class="card" id="ev-add"><div class="card-head"><h2>صوري</h2>${d.adding && d.mine.length < 3 ? '<button type="button" class="btn" id="ev-send">📷 إضافة صورة</button>' : ''}</div>${d.mine.length ? d.mine.map(x => `<div class="ev-mine">${picImg(x.id, x.name)}<div><b>${esc(x.name)}</b><br><span class="badge ${STATUS[x.status][1]}">${STATUS[x.status][0]}</span></div>${d.adding ? `<button type="button" class="btn sm ghost" data-unsend="${x.id}">حذف</button>` : ''}</div>`).join('') : '<p class="muted" style="margin:0">ما أرسلتِ صورة بعد.</p>'}</div>` : '';
-    el.innerHTML = `<div class="card ev-head"><h1>${esc(d.title)}</h1><span class="ev-g">${esc(d.name)}</span>${d.about ? `<p>${esc(d.about)}</p>` : ''}${line ? `<p class="muted" id="ev-line">${line}</p>` : ''}${d.until ? `<div style="margin-top:1rem">${untilHtml(d, st === 'vote' ? (vote ? 'ينتهي التصويت بعد' : 'تنتهي الفعالية بعد') : 'ينتهي إرسال الصور بعد')}</div>` : ''}</div>
+    el.innerHTML = `<div class="card ev-head"><h1${lookAttr(d.look, 'title')}>${esc(d.title)}</h1><span class="ev-g">${esc(d.name)}</span>${d.about ? `<p class="ev-about"${lookAttr(d.look, 'about')}>${esc(d.about)}</p>` : ''}${line ? `<p class="muted" id="ev-line"${lookAttr({ about: { font: d.look?.about?.font } }, 'about')}>${line}</p>` : ''}${d.until ? `<div style="margin-top:1rem">${untilHtml(d, st === 'vote' ? (vote ? 'ينتهي التصويت بعد' : 'تنتهي الفعالية بعد') : 'ينتهي إرسال الصور بعد')}</div>` : ''}</div>
       ${st === 'ended' && vote && one ? `<div class="card ev-head" id="ev-win"><h2 style="margin:0">🏆 الأعلى تصويتًا: ${esc(one.name)}</h2>${one.likes ? `<div class="muted">${likesText(one.likes)}</div>` : ''}</div>` : ''}
       ${d.entries.length ? '' : mine}
       ${d.entries.length ? '<div class="ev-wall" id="ev-wall"></div>' : ['vote', 'ended'].includes(st) && d.view !== 'none' ? '<div class="card" style="text-align:center">لا توجد صور بعد</div>' : ''}
