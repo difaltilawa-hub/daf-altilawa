@@ -7,7 +7,7 @@ import { sb, session, rpc, isAdmin, isSupervisor, isTeacher } from './db.js';
 import { esc, modal, toast, toastError, fmtDateTime } from './ui.js';
 import { isApp, isIOS, isPhone, installApp } from './install.js';
 
-const FLAG = 'dt_push_', HIDE = 'dt_push_hide';
+const FLAG = 'dt_push_', HIDE = 'dt_push_hide', HIDE_ST = 'dt_push_hide_st';
 const get = k => { try { return localStorage.getItem(k); } catch { return null; } }, put = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch { /* بدون تخزين */ } };
 const kind = who => who.token ? 'student' : 'staff', call = (who, f, args = {}) => who.token ? rpc('student_push_' + f, { p_token: who.token, ...args }) : rpc('my_push_' + f, args);
 // علامة هذا الجهاز: لأي حساب فُعّلت الإشعارات. للطالبة رقم جلستها يتغير، فيكفي أنها مفعّلة
@@ -80,7 +80,7 @@ export function openPush(who = {}) {
       : on ? `<div class="alert ok">✅ الإشعارات مفعّلة في هذا الجهاز.</div><div class="actions"><button type="button" class="btn sm secondary" id="pu-test">إرسال إشعار تجربة</button><button type="button" class="btn sm ghost" id="pu-off">إيقافها في هذا الجهاز</button></div>`
       : `<p>تصلك على شاشة الجهاز حتى والتطبيق مقفل. فعّليها مرة واحدة من كل جهاز.</p><button type="button" class="btn" id="pu-on" style="width:100%;justify-content:center">تفعيل الإشعارات</button>`;
     box.innerHTML = `${state}${info.key && !broken && supported() && info.kinds.length ? `<div class="section-title" style="margin-top:1.1rem">ما يصلني</div>${info.kinds.map(([k, l]) => `<label class="pu-k"><input type="checkbox" data-k="${k}" ${off.has(k) ? '' : 'checked'}> ${esc(l)}</label>`).join('')}` : ''}${adminHtml(info)}`;
-    const on_ = (id, f) => { const b = box.querySelector(id); if (b) b.onclick = async () => { b.disabled = true; try { await f(); } catch (e) { if (e.noService) broken = true; else toastError(e); } if (box.isConnected) draw(); }; };
+    const on_ = (id, f) => { const b = box.querySelector(id); if (b) b.onclick = async () => { b.disabled = true; try { await f(); } catch (e) { if (e.noService) { broken = true; if (who.token) put(HIDE_ST, '1'); } else toastError(e); } if (who.token) paintStudent(); if (box.isConnected) draw(); }; };
     on_('#pu-app', async () => { m.close(); installApp(); });
     // طلب الإذن أول شيء بعد الضغطة مباشرة: الآيفون يرفضه إذا سبقه انتظار
     on_('#pu-on', async () => { const p = await Notification.requestPermission(); if (p !== 'granted') return; await register(who, info.key); document.querySelectorAll('.push-strip').forEach(e => e.remove()); toast('تم تفعيل الإشعارات'); });
@@ -115,12 +115,20 @@ export function bindPush(root) {
   b.onclick = () => openPush();
   rpc('my_push_info').then(i => { if (!b.isConnected) return; b.hidden = !i.key && !i.admin; return refresh({}, i, document.querySelector('#view')); }).catch(e => { if (!missing(e)) console.warn('push', e); else if (isAdmin()) b.hidden = false; });
 }
-/** صفحة الطالبة: يجدد تسجيل جهازها، وزر الإشعارات في «حسابي» فقط (تحديث 099) */
+/** صفحة الطالبة: شريط في رئيسيتها، وبند «الإشعارات» في قائمتها وحالته، وزر «حسابي» (تحديث 122). يجدد تسجيل الجهاز المفعّل */
+let student = null, serviceOn = false;
+function paintStudent() {
+  if (!student || !serviceOn || !student.root.isConnected) return;
+  const { root, who } = student, on = supported() && isOn(who), can = supported() || (isIOS() && !isApp()), open = e => { e.preventDefault(); openPush(who); }; // الآيفون: من المتصفح تفتح النافذة على طريقة إضافة التطبيق
+  const box = root.querySelector('#sa-push'); if (box) { box.hidden = false; box.querySelector('#st-push').onclick = open; }
+  const nav = root.querySelector('#sa-pn'); if (nav) { nav.hidden = false; nav.onclick = e => { root.querySelector('#sa-shade').click(); open(e); }; const t = nav.querySelector('.badge'); t.hidden = !can; t.className = 'badge ' + (on ? 'ok' : 'warn'); t.textContent = on ? 'مفعّلة' : 'غير مفعّلة'; }
+  const slot = root.querySelector('#sa-strip'); if (!slot) return;
+  if (on || !can || get(HIDE_ST)) { slot.replaceChildren(); return; }
+  if (slot.firstChild) return;
+  slot.innerHTML = '<div class="app-strip sa-push-strip no-print"><span><b>🔔 فعّلي الإشعارات</b><br>تصلك رسائل مشرفتك والحجز المسبق وكل جديد</span><button type="button" class="btn sm" data-go>تفعيل</button><button type="button" class="x" aria-label="إخفاء">×</button></div>';
+  slot.querySelector('[data-go]').onclick = open; slot.querySelector('.x').onclick = () => { put(HIDE_ST, '1'); slot.replaceChildren(); };
+}
 export function bindStudentPush(root, token) {
-  const who = { token };
-  rpc('student_push_info', { p_token: token }).then(i => {
-    if (!i.key) return;
-    const box = root.querySelector('#sa-push'); if (box) { box.hidden = false; box.querySelector('#st-push').onclick = () => openPush(who); }
-    return refresh(who, i, null);
-  }).catch(e => { if (!missing(e)) console.warn('push', e); });
+  const who = { token }; student = { root, who }; paintStudent();
+  rpc('student_push_info', { p_token: token }).then(i => { serviceOn = !!i.key; if (!i.key) return; paintStudent(); return refresh(who, i, null); }).catch(e => { if (!missing(e)) console.warn('push', e); });
 }
