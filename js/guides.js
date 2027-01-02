@@ -1,6 +1,6 @@
 // «الشروحات» (تحديث 100): عرض الفيديو والشرح المكتوب. تستعملها صفحة الطالبة والمعاينة في الإعدادات
 import { esc } from './ui.js';
-import { rich } from './rich.js';
+import { rich, plain } from './rich.js';
 import { SUPABASE_URL } from './config.js';
 
 if (!document.getElementById('gd-css')) document.head.insertAdjacentHTML('beforeend', `<style id="gd-css">
@@ -27,12 +27,12 @@ export const fileUrl = path => `${SUPABASE_URL}/storage/v1/object/public/guides/
 export function guideHtml(x) {
   const v = !x.file && x.url && embedOf(x.url);
   return `${x.file ? `<video class="gd-f" controls playsinline preload="none" controlslist="nodownload" ${x.w && x.h ? `style="aspect-ratio:${+x.w}/${+x.h}"` : ''} ${/^data:image\/jpeg/.test(x.poster || '') ? `poster="${esc(x.poster)}"` : ''} src="${esc(fileUrl(x.file))}"></video>`
-    : v ? `<div class="gd-v ${v.tall ? 'tall' : ''}"><iframe src="${esc(v.src)}" title="${esc(x.title)}" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" allow="encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe></div>`
+    : v ? `<div class="gd-v ${v.tall ? 'tall' : ''}"><iframe src="${esc(v.src)}" title="${esc(plain(x.title))}" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" allow="encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe></div>`
     : x.url && isLink(x.url) ? `<a class="btn secondary" href="${esc(x.url)}" target="_blank" rel="noopener">▶️ فتح الفيديو</a>` : ''}${x.text ? `<p class="gd-t">${rich(x.text)}</p>` : ''}`;
 }
 /** صفحة الطالبة: g من student_guides */
 export function guidesPage(body, g) {
   body.innerHTML = `<div class="page-head"><div><h1>الشروحات</h1>${g.level ? `<div class="sub">${esc(g.level)}</div>` : ''}</div></div>
-    ${g.items.length ? g.items.map(x => `<div class="card gd-item"><h2>${esc(x.title)}</h2>${guideHtml(x)}</div>`).join('')
+    ${g.items.length ? g.items.map(x => `<div class="card gd-item"><h2>${rich(x.title)}</h2>${guideHtml(x)}</div>`).join('')
       : `<div class="card" id="gd-none" style="text-align:center">${g.has_level ? 'شرح مستواك يجهز قريبًا.' : 'يظهر لك الشرح هنا بعد تحديد مستواك.'}</div>`}`;
 }

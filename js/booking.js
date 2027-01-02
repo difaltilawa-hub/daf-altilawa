@@ -1,5 +1,6 @@
 // الحجز المسبق (تحديث 103): مطابقة أوقات الفترات، ونص القائمة، وبطاقة الطالبة
 import { sb } from './db.js';
+import { rich } from './rich.js';
 import { esc, toast, confirmDialog, modal } from './ui.js';
 
 // ------------------------------------------------ وقت الفترة
@@ -88,7 +89,7 @@ export function bookingPage(body, token, b, again) {
     : b.periods.length ? `<button type="button" class="btn secondary" data-more>تغيير الفترة</button><div data-list hidden>${choices()}<button type="button" class="btn" data-yes disabled>الانتقال إلى هذه الفترة</button></div>` : '<p class="muted" style="margin:0">ما فيه فترات ثانية متاحة الآن.</p>'}</div>`;
   const card = o => {
     const closed = o.open ? '' : `<p>${o.full ? 'اكتمل العدد في هذه الفترة.' : 'انتهى وقت الحجز.'} تواصلي مع مشرفتك.</p>`;
-    if (o.kind === 'fix') return !o.period ? '' : `<div class="bk-c" data-offer="${o.id}"><h2>🔄 ${esc(b.ask)}</h2>${box(o.period)}${o.was && o.was !== o.period.time ? `<p class="muted" style="margin:0" data-was>وقتك معها في الدورة السابقة: ${esc(o.was)}</p>` : ''}${closed || (o.status === 'no' ? '<p>وصل ردك: ما يناسبك هذا الوقت.</p><button type="button" class="btn secondary" data-yes>غيّرت رأيي، أبغى أستمر</button>'
+    if (o.kind === 'fix') return !o.period ? '' : `<div class="bk-c" data-offer="${o.id}"><h2>🔄 ${rich(b.ask)}</h2>${box(o.period)}${o.was && o.was !== o.period.time ? `<p class="muted" style="margin:0" data-was>وقتك معها في الدورة السابقة: ${esc(o.was)}</p>` : ''}${closed || (o.status === 'no' ? '<p>وصل ردك: ما يناسبك هذا الوقت.</p><button type="button" class="btn secondary" data-yes>غيّرت رأيي، أبغى أستمر</button>'
       : '<button type="button" class="btn" data-yes>نعم، أبغى أستمر</button><button type="button" class="btn ghost" data-no>ما يناسبني هذا الوقت</button>')}</div>`;
     return `<div class="bk-c" data-offer="${o.id}"><h2>🎖 أنتِ من المتميزات، اختاري فترتك قبل الجميع</h2>${closed || (b.periods.length ? `${o.status === 'no' ? '<p>وصل ردك: ما يناسبك شيء منها. تقدرين تختارين الآن إذا غيّرتِ رأيك.</p>' : ''}${choices()}
       <button type="button" class="btn" data-yes disabled>حجز هذه الفترة</button>${o.status === 'no' ? '' : '<button type="button" class="btn ghost" data-no>ما يناسبني شيء منها</button>'}` : '<p>اكتملت كل الفترات. تواصلي مع مشرفتك.</p>')}</div>`;

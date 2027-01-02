@@ -1,6 +1,7 @@
 // صفحة الطالبة (تحديث 098): الرئيسية، مسيرتي، متابعة إنجازي، الرسائل. ومن تحديث 099: قائمة جانبية في الجوال والكمبيوتر، والرئيسية هي رئيسية الموقع، و«حسابي».
 // «مسيرتي» هي ملف الطالبة نفسه (renderStudentProfile) بدون تغيير.
 import { sb } from './db.js';
+import { plain } from './rich.js';
 import { esc, fmtDate, modal, toast, toastError, loader, confirmDialog } from './ui.js';
 import { icon } from './icons.js';
 import { themeAttr } from './theme.js';
@@ -68,7 +69,7 @@ export function renderArea(root, token, d, area, { tab, guides, booking, moved, 
   const lv = guides?.change, alerts = alertsOf(area, unread), more = !!guides?.items.length;
   if (lv) alerts.unshift({ k: 'lv|' + lv.id, ic: '📶', t: `${lv.first ? 'تم تحديد مستواكِ:' : 'تم تغيير مستواكِ إلى'} ${esc(lv.name)}`, s: more ? 'راجعي طريقة الإنجاز' : '', tab: more ? 'guides' : 'profile' });
   alerts.unshift(...studentMoveAlerts(moved)); // نقلها إلى فترة أو معلمة ثانية (تحديث 108)
-  for (const o of bookingWaits(booking)) alerts.unshift({ must: true, ic: o.kind === 'fix' ? '🔄' : '🎖', t: o.kind === 'fix' ? esc(booking.ask) : 'حجز المتميزات مفتوح لك', s: o.kind === 'fix' ? `المعلمة ${o.period?.teacher || ''} · ${whenText(o.period || {})}` : 'اختاري الفترة اللي تناسبك', tab: 'msgs' }); // تحديث 103
+  for (const o of bookingWaits(booking)) alerts.unshift({ must: true, ic: o.kind === 'fix' ? '🔄' : '🎖', t: o.kind === 'fix' ? esc(plain(booking.ask)) : 'حجز المتميزات مفتوح لك', s: o.kind === 'fix' ? `المعلمة ${o.period?.teacher || ''} · ${whenText(o.period || {})}` : 'اختاري الفترة اللي تناسبك', tab: 'msgs' }); // تحديث 103
   const fresh = alerts.filter(a => a.must || !seen.has(a.k)), owes = alerts.some(a => a.must && a.go);
   const logo = root.closest('.public-wrap')?.querySelector('.public-top .brand-logo')?.innerHTML || icon('book');
   const top = topOf(root); if (top) { top._links ??= top.innerHTML; top.innerHTML = `<button type="button" class="sa-bell" id="sa-bell" aria-label="${fresh.length ? `التنبيهات: ${fresh.length}` : 'التنبيهات'}">${BELL}${fresh.length ? `<i>${fresh.length}</i>` : ''}</button>`; }

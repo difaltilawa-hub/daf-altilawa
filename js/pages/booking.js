@@ -1,5 +1,6 @@
 // الحجز المسبق (تحديث 103): تثبيت الحجز عند المعلمة نفسها، ثم حجز المتميزات، وقائمة كل معلمة للنسخ. من تظهر له الصفحة: من إعداداتها.
 import { sb, run, rpc, isAdmin, getCourses, invalidate, session } from '../db.js';
+import { mountRich } from '../rich.js';
 import { esc, options, emptyState, toast, toastError, arCompare, confirmDialog, formModal, modal } from '../ui.js';
 import { icon } from '../icons.js';
 import { ROLE_SHORT } from '../constants.js';
@@ -27,11 +28,11 @@ async function copy(text, msg) { try { await navigator.clipboard.writeText(text)
 async function openSettings(saved) {
   const d = await rpc('my_booking_settings'), l = d.people.sort(by);
   formModal({ title: 'إعدادات الحجز المسبق', submitText: 'حفظ',
-    fields: `<div class="field"><label for="bk-ask">السؤال الذي يصل للطالبة</label><textarea id="bk-ask" name="ask" rows="2" maxlength="120">${esc(d.ask)}</textarea></div>
+    fields: `<div class="field"><label for="bk-ask">السؤال الذي يصل للطالبة</label><textarea id="bk-ask" name="ask" rows="2" maxlength="400">${esc(d.ask)}</textarea></div>
       <div class="field"><label>من تظهر لها الصفحة</label>${l.length ? `<div class="bk-w"><span class="h"></span><span class="h">تظهر لها الصفحة</span><span class="h">ترى حجز المتميزات</span>
         ${l.map(p => `<span class="nm">${esc(p.name)}<small>${p.roles.map(r => ROLE_SHORT[r]).join(' + ')}</small></span><label><input type="checkbox" data-w="page" value="${p.id}" aria-label="تظهر الصفحة: ${esc(p.name)}" ${p.page ? 'checked' : ''}></label><label><input type="checkbox" data-w="top" value="${p.id}" aria-label="ترى حجز المتميزات: ${esc(p.name)}" ${p.top ? 'checked' : ''} ${p.page ? '' : 'disabled'}></label>`).join('')}</div>` : '<p class="muted">لا توجد حسابات مشرفات مفعّلة بعد.</p>'}
         <small class="muted">أنتِ ترين كل شيء دائمًا. ومن لم تحدديها ما تظهر لها الصفحة في القائمة.</small></div>`,
-    onOpen: f => f.addEventListener('change', e => { if (e.target.dataset.w !== 'page') return; const t = f.querySelector(`[data-w=top][value="${e.target.value}"]`); t.disabled = !e.target.checked; if (t.disabled) t.checked = false; }),
+    onOpen: f => { mountRich(f.ask); f.addEventListener('change', e => { if (e.target.dataset.w !== 'page') return; const t = f.querySelector(`[data-w=top][value="${e.target.value}"]`); t.disabled = !e.target.checked; if (t.disabled) t.checked = false; }); },
     onSubmit: async (v, f) => { const ids = k => [...f.querySelectorAll(`[data-w=${k}]:checked`)].map(x => x.value);
       await rpc('booking_settings_save', { p_ask: v.ask, p_page: ids('page'), p_top: ids('top') }); toast('تم حفظ الإعدادات'); await saved(); } });
 }

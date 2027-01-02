@@ -4,7 +4,7 @@ import { esc, formModal, confirmDialog, toast, toastError } from '../ui.js';
 import { icon } from '../icons.js';
 import { isUnsetLevel } from '../constants.js';
 import { guideHtml, isLink } from '../guides.js';
-import { mountRich } from '../rich.js';
+import { rich, mountRich } from '../rich.js';
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from '../config.js';
 
 const KEY = 'level_guides', MAX = 50, mb = n => (n / 1048576).toFixed(n < 10485760 ? 1 : 0);
@@ -55,17 +55,17 @@ export async function guidesPane(p) {
     const any = Object.values(all).some(l => l.length);
     p.innerHTML = `<div class="card"><h2>🎬 الشروحات</h2><p class="muted" style="margin:0">أضيفي لكل مستوى شرحه، والطالبة ترى شرح مستواها فقط في بند «الشروحات». ${any ? '' : '<b>البند مخفي عن الطالبات حتى تضيفي أول شرح.</b>'}</p></div>
       ${levels.map(l => { const list = all[l.id] || []; return `<div class="card" data-lv="${l.id}"><div class="card-head"><h2>${esc(l.name)}</h2><button type="button" class="btn sm" data-add>${icon('plus')} إضافة شرح</button></div>
-        ${list.length ? list.map((x, i) => `<div class="gd-row" data-id="${esc(x.id)}" style="border-top:1px solid var(--grey-pink-light);padding:.9rem 0"><div class="card-head"><b>${esc(x.title)}</b><span style="display:flex;gap:.3rem">${i ? '<button type="button" class="btn sm ghost" data-up title="تقديم">↑</button>' : ''}<button type="button" class="btn sm ghost" data-edit>${icon('edit')} تعديل</button><button type="button" class="btn sm danger" data-del>حذف</button></span></div><div style="max-width:460px">${guideHtml(x)}</div></div>`).join('') : '<div class="muted">ما فيه شرح لهذا المستوى.</div>'}</div>`; }).join('')}`;
+        ${list.length ? list.map((x, i) => `<div class="gd-row" data-id="${esc(x.id)}" style="border-top:1px solid var(--grey-pink-light);padding:.9rem 0"><div class="card-head"><b>${rich(x.title)}</b><span style="display:flex;gap:.3rem">${i ? '<button type="button" class="btn sm ghost" data-up title="تقديم">↑</button>' : ''}<button type="button" class="btn sm ghost" data-edit>${icon('edit')} تعديل</button><button type="button" class="btn sm danger" data-del>حذف</button></span></div><div style="max-width:460px">${guideHtml(x)}</div></div>`).join('') : '<div class="muted">ما فيه شرح لهذا المستوى.</div>'}</div>`; }).join('')}`;
   };
   const form = (lv, x) => {
     const box = {};
     formModal({ title: x ? 'تعديل الشرح' : `شرح ${levels.find(l => l.id === lv).name}`, onClose: () => box.xhr?.abort(), fields: `
-      <div class="field"><label>العنوان *</label><input name="title" required maxlength="100" value="${esc(x?.title || '')}" placeholder="مثال: كيف أنجز بطاقتي؟"></div>
+      <div class="field"><label>العنوان *</label><input name="title" required maxlength="400" value="${esc(x?.title || '')}" placeholder="مثال: كيف أنجز بطاقتي؟"></div>
       <div class="field"><label>${x?.file ? 'تغيير المقطع' : 'مقطع الفيديو'}</label><input type="file" name="video" accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.m4v,.webm"><div class="help">من جوالك أو جهازك، بحد ${MAX} ميجا.</div>
         ${x?.file ? '<label class="check"><input type="checkbox" name="drop"> حذف المقطع الحالي</label>' : ''}<div data-up-state role="status"></div></div>
       <div class="field"><label>الشرح المكتوب</label><textarea name="text" rows="7" maxlength="6000">${esc(x?.text || '')}</textarea></div>
       <details ${x?.url ? 'open' : ''}><summary>عندي رابط بدل المقطع</summary><div class="field"><input name="url" dir="ltr" inputmode="url" maxlength="500" aria-label="رابط الفيديو" value="${esc(x?.url || '')}" placeholder="https://"></div></details>`,
-      onOpen: form => mountRich(form.text),
+      onOpen: form => { mountRich(form.elements.title); mountRich(form.text); },
       onSubmit: async (f, form) => {
         const file = f.video?.size ? f.video : null, say = t => { form.querySelector('[data-up-state]').innerHTML = t ? `<div class="alert" style="margin:.6rem 0 0">${t}</div>` : ''; };
         const y = { ...(f.drop ? {} : x), id: x?.id || crypto.randomUUID(), title: f.title.trim(), url: f.url.trim(), text: f.text.trim() };

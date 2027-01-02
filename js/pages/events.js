@@ -1,6 +1,6 @@
 // الفعاليات للإدارة والمشرفات (تحديث 110): #/events قائمة، و#/events/<id> فعالية واحدة بكل صفحات مجموعاتها.
 // الإدارة ترى كل المجموعات وتدير الفعالية. المشرفة ترى صفحة مجموعتها: تنسخ الرابط وتقبل الصور وتضيفها.
-import { rich, plain, mountRich } from '../rich.js';
+import { rich, plain, mountRich, withLook } from '../rich.js';
 import { rpc, isAdmin } from '../db.js';
 import { setPageCourse } from '../theme.js';
 import { esc, options, formModal, modal, toast, toastError, confirmDialog, emptyState, loader } from '../ui.js';
@@ -8,7 +8,7 @@ import { icon } from '../icons.js';
 import { makkahTime } from '../uploads.js';
 import { refreshBell } from '../alerts.js';
 import { toMakkah, fromMakkah } from '../countdown.js';
-import { lookField, mountLook, saveLook } from '../eventlook.js';
+import { dropLook } from '../eventlook.js';
 import { stageText, pageUrl, ranked, MEDAL, HEART, picLoader, picImg, readPic, viewer, copyText, likesText, noSql, NEED_SQL } from '../events.js';
 
 const badge = e => { const [t, c] = stageText(e); return `<span class="badge ${c}">${t}</span>`; };
@@ -36,22 +36,21 @@ function eventForm(e, courseId, done) {
   const time = (k, label, help) => `<div class="field" data-f="${k}"><label for="ef-${k}">${label}</label><input type="datetime-local" id="ef-${k}" name="${k}" value="${toMakkah(e?.[k])}"><div class="help">${help}</div></div>`;
   const sw = (k, label, help, on) => `<div class="field" data-f="${k}"><label class="check"><input type="checkbox" name="${k}" ${on ? 'checked' : ''}> ${label}</label><div class="help">${help}</div></div>`;
   formModal({ title: e ? 'إعدادات الفعالية' : 'إضافة فعالية تصوير', submitText: e ? 'حفظ' : 'إنشاء الفعالية', fields: `
-    <div class="field"><label for="ef-t">اسم الفعالية</label><input id="ef-t" name="title" required maxlength="300" value="${esc(e?.title || '')}" placeholder="مثال: مسابقة أجمل صورة">${lookField('title', e?.look)}</div>
-    <div class="field"><label for="ef-a">نص للطالبات (اختياري)</label><textarea id="ef-a" name="about" rows="3" maxlength="2000" placeholder="فكرة الفعالية وشروطها">${esc(e?.about || '')}</textarea>${lookField('about', e?.look)}</div>
+    <div class="field"><label for="ef-t">اسم الفعالية</label><input id="ef-t" name="title" required maxlength="300" value="${esc(withLook(e?.title, e?.look?.title))}" placeholder="مثال: مسابقة أجمل صورة"></div>
+    <div class="field"><label for="ef-a">نص للطالبات (اختياري)</label><textarea id="ef-a" name="about" rows="3" maxlength="2000" placeholder="فكرة الفعالية وشروطها">${esc(withLook(e?.about, e?.look?.about))}</textarea></div>
     ${sw('can_add', 'الطالبات يضفن صورهن من الرابط', 'بدونه تضيف الصور الإدارة والمشرفة فقط.', e ? e.can_add : true)}
     ${sw('approve', 'لا تظهر صورة الطالبة إلا بعد القبول', 'تقبلها مشرفتها أو الإدارة.', e ? e.approve : true)}
     <div class="field"><label for="ef-v">ماذا ترى الطالبات؟</label><select id="ef-v" name="view">${options([{ id: 'likes', name: 'الصور مع التصويت' }, { id: 'show', name: 'الصور بدون تصويت' }, { id: 'none', name: 'لا يرين صور بعضهن' }], e?.view || 'likes')}</select></div>
     <div class="field"><label for="ef-w">الصفحات</label><select id="ef-w" name="whole">${options([{ id: '', name: 'صفحة ورابط لكل مجموعة' }, { id: '1', name: 'صفحة واحدة لكل طالبات الدورة' }], e?.whole ? '1' : '')}</select></div>
     ${time('collect_until', 'آخر موعد لإرسال الصور (اختياري)', 'بتوقيت مكة. يظهر للطالبات عداد، ويقفل الإرسال وحده.')}
     ${time('ends_at', 'موعد انتهاء التصويت (اختياري)', 'بتوقيت مكة. يظهر للطالبات عداد، وينتهي التصويت وحده. بدون موعد تنهينه بالزر.')}`,
-  onOpen: f => { mountRich(f.title); mountRich(f.about); mountLook(f); const sync = () => { f.querySelector('[data-f=approve]').hidden = f.querySelector('[data-f=collect_until]').hidden = !f.can_add.checked; f.querySelector('[data-f=ends_at] label').textContent = `موعد انتهاء ${f.view.value === 'likes' ? 'التصويت' : 'الفعالية'} (اختياري)`; }; f.addEventListener('change', sync); sync(); },
+  onOpen: f => { mountRich(f.title); mountRich(f.about); const sync = () => { f.querySelector('[data-f=approve]').hidden = f.querySelector('[data-f=collect_until]').hidden = !f.can_add.checked; f.querySelector('[data-f=ends_at] label').textContent = `موعد انتهاء ${f.view.value === 'likes' ? 'التصويت' : 'الفعالية'} (اختياري)`; }; f.addEventListener('change', sync); sync(); },
   onSubmit: async f => {
     const c = f.can_add ? fromMakkah(f.collect_until) : null, v = fromMakkah(f.ends_at);
     if (c && v && c >= v) { toast('موعد انتهاء التصويت لازم يكون بعد آخر موعد لإرسال الصور', 'warn'); return false; }
     if ([[c, e?.collect_until], [v, e?.ends_at]].some(([a, b]) => a && new Date(a) <= new Date() && a !== (b && new Date(b).toISOString()))) { toast('اختاري موعدًا لم يأتِ بعد', 'warn'); return false; }
     const id = await rpc('event_save', { p_id: e?.id || null, p_course: courseId, p_title: f.title, p_about: f.about, p_can_add: f.can_add, p_approve: f.approve, p_view: f.view, p_whole: !!f.whole, p_collect_until: c, p_ends_at: v });
-    try { await saveLook(id, f, e?.look); toast(e ? 'تم الحفظ' : 'أُنشئت الفعالية'); }
-    catch (err) { toast(noSql(err) ? 'حُفظت الفعالية، أما الخط واللون فيحتاجان تنفيذ ملف 113_event_look.sql في Supabase' : `حُفظت الفعالية، ولم يُحفظ الخط واللون: ${err.message}`, 'warn', 8000); }
+    await dropLook(id, e?.look); toast(e ? 'تم الحفظ' : 'أُنشئت الفعالية');
     done(id); } });
 }
 

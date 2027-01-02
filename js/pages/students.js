@@ -3,7 +3,7 @@ import { generalChecker, courseSequence, missedText, stateBadge, GENERAL_ALL } f
 import { esc, options, fmtDate, emptyState, loader, today, arCompare, debounce, confirmDialog, modal, toast, toastError } from '../ui.js';
 import { icon } from '../icons.js';
 import { normalizeName, plainName } from '../normalize.js';
-import { isUnsetLevel } from '../constants.js';
+import { isUnsetLevel, PARTICIPATION } from '../constants.js';
 import { openStudentForm, courseWeekNow, need065 } from '../components.js';
 import { exportXlsx } from '../xlsx.js';
 import { absentOptions, metInWeek, prevReachedHtml } from '../reached.js';
@@ -11,6 +11,7 @@ import { openContactsPaste } from '../contactspaste.js';
 import { loadStaffExcellence, starList } from '../excellence.js';
 import { loadLevelUp, isFirstLevel } from '../levelup.js';
 import { openNameClean, openTwoNames } from '../names.js';
+import { studentsText } from '../bycourse.js';
 
 // خيارات الصفحة (تحديث 071): كل خيار يعرض من يخصه ببياناته الكاملة. الأجزاء لها صفحتها
 const STATES = { '': ['كل الطالبات', '👩‍🎓'], active: ['نشطة', '🌸'], paused: ['متوقفة', '⏸️'], lapsed: ['منقطعة', '🍂'], withdrawn: ['منسحبة', '👋'], star: ['متميزات', '🌟'], archived: ['مؤرشفة', '🗂️'] };
@@ -48,6 +49,47 @@ async function attendedMeetings(ids) {
   return out;
 }
 const loadStudents = () => fetchAll(() => sb.from('students').select('id, student_no, full_name, phone, registered_on, general_status, enrollments(course_id, participation_status, withdrawn_on, current_level_id)').order('student_no'));
+
+/** رموز الدخول لطالبات دورة واحدة أو للكل، ومن لم تفعّل حسابها منهن (تحديث 123). «فعّلت» = أنشأت كلمة سر */
+async function openCodes(courses) {
+  const [rows, on] = await Promise.all([
+    fetchAll(() => sb.from('students').select('id, student_no, full_name, login_code, phone, general_status, enrollments(course_id, participation_status)').order('student_no')),
+    rpc('student_active_accounts').then(x => new Set(x || []), () => null), // null: ملف 123 لم يُنفَّذ بعد
+  ]);
+  const all = rows.filter(s => s.general_status !== 'archived');
+  const list = [...courses].sort((a, b) => b.course_no - a.course_no), has = c => all.some(s => s.enrollments.some(e => e.course_id === c.id));
+  const first = list.find(c => c.status === 'running' && has(c)) || list.find(c => c.status === 'finished' && has(c)) || list.find(has);
+  const m = modal({
+    title: '🔑 رموز الدخول',
+    body: `<div class="field"><label for="cd-course">الدورة</label><select id="cd-course">${list.map(c => `<option value="${esc(c.id)}"${c === first ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}<option value="">كل الطالبات</option></select></div>
+      <div class="field"><label for="cd-who">الطالبات</label><select id="cd-who"${on ? '' : ' disabled'}></select>${on ? '' : '<div class="help">لمعرفة من فعّلت حسابها نفّذي ملف 123_active_accounts.sql في Supabase.</div>'}</div>
+      <label id="cd-left-box" style="display:flex;gap:.5rem;align-items:center"><input type="checkbox" id="cd-left" style="width:auto"> <span></span></label>
+      <p id="cd-n" style="font-weight:700;margin:.8rem 0 .1rem"></p><p id="cd-kinds" class="muted" style="margin:0 0 .5rem"></p>
+      <div class="help">الحساب المفعّل: دخلت الطالبة وأنشأت كلمة سر، فصارت تدخل بها بدل الرمز.</div>`,
+    foot: `<button class="btn" id="cd-get">${icon('download')} تنزيل الملف</button><button class="btn ghost" data-close>إغلاق</button>`,
+  });
+  const $ = s => m.el.querySelector(s), cid = () => $('#cd-course').value, who = () => $('#cd-who').value;
+  const partOf = s => s.enrollments.find(e => e.course_id === cid())?.participation_status;
+  const group = () => cid() ? all.filter(s => partOf(s) && ($('#cd-left').checked || partOf(s) !== 'withdrawn')).sort((a, b) => arCompare(a.full_name, b.full_name)) : all;
+  const picked = () => group().filter(s => !who() || on.has(s.id) === (who() === 'on'));
+  const show = () => {
+    const g = group(), yes = on ? g.filter(s => on.has(s.id)).length : 0, keep = who(), out = cid() ? all.filter(s => partOf(s) === 'withdrawn').length : 0;
+    $('#cd-who').innerHTML = `<option value="">الكل (${g.length})</option>${on ? `<option value="off">لم تُفعَّل حساباتهن (${g.length - yes})</option><option value="on">حساباتهن مفعّلة (${yes})</option>` : ''}`; $('#cd-who').value = keep;
+    $('#cd-left-box').style.display = out ? 'flex' : 'none'; $('#cd-left-box span').textContent = `مع المنسحبات من الدورة (${out})`;
+    const p = picked(), n = k => p.filter(s => partOf(s) === k).length;
+    $('#cd-n').textContent = p.length ? `في الملف: ${studentsText(p.length)}` : !g.length ? 'لا توجد طالبات في هذه الدورة' : who() === 'off' ? 'كل الحسابات مفعّلة 🌸' : 'لا يوجد حساب مفعّل بعد';
+    $('#cd-kinds').textContent = cid() ? [['new', 'جديدات'], ['returned', 'عائدات'], ['continuing', 'مستمرات'], ['paused', 'متوقفات'], ['withdrawn', 'منسحبات']].filter(([k]) => n(k)).map(([k, x]) => `${x}: ${n(k)}`).join(' · ') : '';
+    $('#cd-get').disabled = !p.length;
+  };
+  $('#cd-course').addEventListener('change', () => { $('#cd-left').checked = false; show(); }); $('#cd-who').addEventListener('change', show); $('#cd-left').addEventListener('change', show); show();
+  $('#cd-get').addEventListener('click', () => {
+    const c = courses.find(x => x.id === cid()), cols = [
+      ['رقم الطالبة', s => s.student_no], ['الاسم', s => s.full_name], ['رمز الدخول', s => s.login_code || ''], ['آخر 4 أرقام من الجوال', s => (s.phone || '').replace(/\D/g, '').slice(-4)],
+      ...(c ? [['حالتها في الدورة', s => PARTICIPATION[partOf(s)]?.label || '']] : []), ...(on ? [['الحساب', s => on.has(s.id) ? 'مفعّل' : 'لم يُفعَّل']] : [])];
+    exportXlsx([cols.map(x => x[0]), ...picked().map(s => cols.map(x => x[1](s)))], `رموز الدخول - ${c ? c.name : 'كل الطالبات'}${who() === 'off' ? ' - لم تُفعَّل' : who() === 'on' ? ' - مفعّلة' : ''}`, 'الرموز');
+    m.close();
+  });
+}
 
 export async function render(el, { query }) {
   let students = await loadStudents(), check = await generalChecker(), info = null; // info: المعلمات وأين وصلت، تُحمَّل بعد ظهور القائمة
@@ -324,12 +366,7 @@ export async function render(el, { query }) {
   });
   $('#contacts')?.addEventListener('click', () => openContactsPaste({ onSaved: reload }).catch(toastError));
   el.querySelector('#add')?.addEventListener('click', () => openStudentForm(null, reload));
-  el.querySelector('#codes')?.addEventListener('click', async () => {
-    try {
-      const all = await fetchAll(() => sb.from('students').select('student_no, full_name, login_code, phone, general_status').order('student_no'));
-      exportXlsx([['رقم الطالبة', 'الاسم', 'رمز الدخول', 'آخر 4 أرقام من الجوال'], ...all.filter(x => x.general_status !== 'archived').map(x => [x.student_no, x.full_name, x.login_code || '', (x.phone || '').replace(/\D/g, '').slice(-4)])], 'رموز دخول الطالبات', 'الرموز');
-    } catch (e) { toastError(e); }
-  });
+  el.querySelector('#codes')?.addEventListener('click', () => openCodes(courses).catch(toastError));
   el.querySelector('#exp').addEventListener('click', () => {
     const cs = cols().filter(c => c[2]), rows = [cs.map(c => c[0]), ...filtered().map(r => cs.map(c => c[2](r)))], title = state.view === 'up' && state.up === 'moved' ? 'انتقلن للمستوى الثاني' : (STATES[state.view] || GAPS[state.view] || UP[state.view])[0];
     exportXlsx(rows, state.view ? `الطالبات - ${title.replace(/[«»]/g, '')}` : 'الطالبات', 'الطالبات');

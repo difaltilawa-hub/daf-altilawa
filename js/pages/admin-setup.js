@@ -58,7 +58,7 @@ export async function adminPane(el, tabKey, query = {}) {
       d.innerHTML = `<div class="grid-2">
         <div class="card"><div class="card-head"><h2>أيقونة الموقع</h2><button class="btn sm" id="logo-edit">${icon('edit')} تغيير الأيقونة</button></div>
           <div style="display:flex;gap:1rem;align-items:center">${avatarHtml(logo || '📖', '', 72)}<div class="muted" style="font-size:.9rem">تظهر في أعلى القائمة الجانبية، وفي صفحة الدخول، وفي تبويب المتصفح. يمكن اختيار إيموجي أو رفع صورة (يفضَّل مربعة).</div></div>
-          <form id="tag-form" style="margin-top:1.1rem"><div class="field" style="margin-bottom:.5rem"><label for="tag-in">العبارة تحت اسم «دفء التلاوة»</label><input id="tag-in" maxlength="160" value="${esc(tagline)}" placeholder="اكتبي عبارتكم القصيرة هنا"></div>
+          <form id="tag-form" style="margin-top:1.1rem"><div class="field" style="margin-bottom:.5rem"><label for="tag-in">العبارة تحت اسم «دفء التلاوة»</label><input id="tag-in" maxlength="300" value="${esc(tagline)}" placeholder="اكتبي عبارتكم القصيرة هنا"></div>
             <div class="muted" style="font-size:.85rem;margin-bottom:.6rem">تظهر تحت الاسم في كل الموقع: القائمة الجانبية وصفحة الدخول وصفحة الزوار والطالبات. إذا تركتيها فاضية ما يظهر شي تحت الاسم.</div>
             <button class="btn sm" type="submit">${icon('check')} حفظ العبارة</button></form>
           <div style="margin-top:1.1rem"><b>«دفء التلاوة» أعلى الجوال</b>
@@ -93,7 +93,7 @@ export async function adminPane(el, tabKey, query = {}) {
     const annForm = a => {
       let img = a?.image || null;
       const m = modal({ title: a ? 'تعديل الإعلان' : 'إعلان جديد', wide: true, body: `
-        <div class="field"><label>العنوان</label><input id="an-title" maxlength="250" value="${esc(a?.title || '')}"></div>
+        <div class="field"><label>العنوان</label><input id="an-title" maxlength="400" value="${esc(a?.title || '')}"></div>
         <div class="field"><label>النص (اختياري)</label><textarea id="an-body" rows="3">${esc(a?.body || '')}</textarea></div>
         <div class="field"><label>رابط (اختياري، يبدأ بـ https://)</label><input id="an-link" dir="ltr" value="${esc(a?.link || '')}"></div>
         <div class="field"><label>الصورة</label><div id="an-prev" style="margin-bottom:.4rem">${img ? `<img src="${img}" style="max-width:100%;max-height:220px;border-radius:12px">` : '<span class="muted">لا توجد صورة</span>'}</div>
