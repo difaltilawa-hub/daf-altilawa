@@ -18,7 +18,7 @@ export const TABS = NAV.map(n => n[0]);
 
 if (!document.getElementById('sa-css')) document.head.insertAdjacentHTML('beforeend', `<style id="sa-css">
 .sa{display:grid;grid-template-columns:210px minmax(0,1fr);gap:1.4rem;align-items:start}.sa-nav{position:sticky;top:84px;display:grid;gap:.3rem;background:#fff;border:1px solid var(--grey-pink-light);border-radius:16px;padding:.6rem}
-.sa-nav a{display:flex;align-items:center;gap:.7rem;padding:.65rem .8rem;border-radius:11px;color:var(--text);font-weight:600;text-decoration:none;position:relative}.sa-nav a:hover{background:var(--rose-50)}.sa-nav a.active{background:var(--rose-100);color:var(--rose-700)}.sa-nav svg{width:22px;height:22px;flex:none}.sa-nav a[hidden],.sa-nav .badge[hidden]{display:none}.sa-nav .badge{margin-inline-start:auto;font-size:.72rem}
+.sa-nav a{display:flex;align-items:center;gap:.7rem;padding:.65rem .8rem;border-radius:11px;color:var(--text);font-weight:600;text-decoration:none;position:relative}.sa-nav a:hover{background:var(--rose-50)}.sa-nav a.active{background:var(--rose-100);color:var(--rose-700)}.sa-nav svg{width:22px;height:22px;flex:none}
 .sa-nav .st-count{position:static;margin-inline-start:auto;background:var(--err);color:#fff;border-radius:99px;min-width:20px;padding:0 .3rem;font:700 .75rem/20px sans-serif;text-align:center}.sa-dot{width:10px;height:10px;border-radius:50%;background:var(--err);margin-inline-start:auto}
 .sa-bell{position:relative;border:0;background:none;color:var(--rose-700);padding:.5rem;cursor:pointer;border-radius:10px}.sa-bell svg{width:26px;height:26px;display:block}.sa-bell i{position:absolute;top:0;inset-inline-start:0;background:var(--err);color:#fff;border-radius:99px;min-width:20px;padding:0 .3rem;font:700 .75rem/20px sans-serif;text-align:center}
 .sa-hi{display:flex;align-items:center;gap:.8rem;margin:0 0 1rem}.sa-hi h1{margin:0;font-size:1.45rem}.sa .brand-logo{flex:none}
@@ -73,7 +73,7 @@ export function renderArea(root, token, d, area, { tab, guides, booking, moved, 
   const fresh = alerts.filter(a => a.must || !seen.has(a.k)), owes = alerts.some(a => a.must && a.go);
   const logo = root.closest('.public-wrap')?.querySelector('.public-top .brand-logo')?.innerHTML || icon('book');
   const top = topOf(root); if (top) { top._links ??= top.innerHTML; top.innerHTML = `<button type="button" class="sa-bell" id="sa-bell" aria-label="${fresh.length ? `التنبيهات: ${fresh.length}` : 'التنبيهات'}">${BELL}${fresh.length ? `<i>${fresh.length}</i>` : ''}</button>`; }
-  root.innerHTML = `<div class="sa"><nav class="sa-nav" aria-label="القائمة">${NAV.filter(n => n[0] !== 'guides' || guides?.any).map(([k, t, p]) => `<a href="#" data-sttab="${k}" class="${k === tab ? 'active' : ''}" ${k === tab ? 'aria-current="page"' : ''}>${I(p)}<span>${t}</span>${k === 'msgs' && unread && tab !== 'msgs' ? `<span class="nav-count st-count">${unread}</span>` : (k === 'track' && owes) || (k === 'msgs' && !unread && bookingWaits(booking).length) ? '<span class="sa-dot" title="عليك شيء هنا"></span>' : ''}</a>`).join('').replace('<a href="#" data-sttab="account"', `<a href="#" id="sa-pn" hidden>${BELL}<span>الإشعارات</span><span class="badge"></span></a>$&`)}</nav><div class="sidebar-backdrop" id="sa-shade" hidden></div>
+  root.innerHTML = `<div class="sa"><nav class="sa-nav" aria-label="القائمة">${NAV.filter(n => n[0] !== 'guides' || guides?.any).map(([k, t, p]) => `<a href="#" data-sttab="${k}" class="${k === tab ? 'active' : ''}" ${k === tab ? 'aria-current="page"' : ''}>${I(p)}<span>${t}</span>${k === 'msgs' && unread && tab !== 'msgs' ? `<span class="nav-count st-count">${unread}</span>` : (k === 'track' && owes) || (k === 'msgs' && !unread && bookingWaits(booking).length) ? '<span class="sa-dot" title="عليك شيء هنا"></span>' : ''}</a>`).join('')}</nav><div class="sidebar-backdrop" id="sa-shade" hidden></div>
     <div class="sa-main"><div class="st-tabs"></div><div id="st-body"></div></div></div>`;
   const body = root.querySelector('#st-body');
   const nav = root.querySelector('.sa-nav'), shade = root.querySelector('#sa-shade'), menu = on => { nav.classList.toggle('open', on); shade.hidden = !on; };
@@ -84,6 +84,7 @@ export function renderArea(root, token, d, area, { tab, guides, booking, moved, 
     top.parentElement.querySelector('#sa-menu').onclick = () => menu(true);
     const brand = top.parentElement.querySelector('a[href="#/"]'); if (brand) brand.onclick = e => { e.preventDefault(); go('home'); }; // الشعار يفتح رئيسيتها
   }
+  push();
   const open = g => { body.replaceChildren(); uploadForm(body, token, area, g, () => go('track')); scrollTo(0, 0); root.querySelectorAll('[data-sttab]').forEach(a => a.classList.toggle('active', a.dataset.sttab === 'track')); };
   if (top) top.querySelector('#sa-bell').onclick = () => {
     const m = modal({ title: '🔔 التنبيهات', body: alerts.length ? alerts.map((a, i) => `<button type="button" class="sa-al ${fresh.includes(a) ? 'new' : ''}" data-al="${i}"><span aria-hidden="true">${a.ic}</span><span><b>${a.t}</b>${a.s ? `<small>${esc(a.s)}</small>` : ''}</span></button>`).join('') : '<div class="empty">ما عندك تنبيهات</div>', foot: '<button class="btn ghost" data-close>إغلاق</button>' });
@@ -93,7 +94,6 @@ export function renderArea(root, token, d, area, { tab, guides, booking, moved, 
   };
   body.addEventListener('click', e => { const b = e.target.closest('[data-up]'); if (b) { const [kind, w, dd] = b.dataset.up.split('|'); open({ kind, w: +w, d: +dd }); } const t = e.target.closest('[data-tab]'); if (t) go(t.dataset.tab); });
 
-  if (tab !== 'home' && tab !== 'account') push(); // الرئيسية: بعد رسم مكان الشريط
   if (tab === 'msgs') {
     if (!booking) return messages(body);
     body.innerHTML = '<div id="sa-book"></div><div id="sa-msgs"></div>'; // سؤال الحجز للدورة القادمة فوق الرسائل (تحديث 103)
@@ -102,12 +102,11 @@ export function renderArea(root, token, d, area, { tab, guides, booking, moved, 
   if (tab === 'profile') return import('./pages/profile.js').then(m => m.renderStudentProfile(body, token)).catch(toastError);
   if (tab === 'track') return track(body, token, area, logo);
 
-  if (tab === 'account') { account(body); return push(); }
+  if (tab === 'account') return account(body);
   if (tab === 'guides') return import('./guides.js').then(m => m.guidesPage(body, guides)).catch(toastError);
 
   // ---- الرئيسية: نفس رئيسية الموقع التي يراها الزوار وطاقم العمل (تحديث 099)
-  body.innerHTML = `<div class="one-font"><div class="sa-hi"><h1>أهلا ${esc(d.name)}</h1></div><div id="sa-strip"></div><div id="sa-home">${loader()}</div></div>`;
-  push();
+  body.innerHTML = `<div class="one-font"><div class="sa-hi"><h1>أهلا ${esc(d.name)}</h1></div><div id="sa-home">${loader()}</div></div>`;
   return homeInto(body.querySelector('#sa-home'));
 }
 async function homeInto(box) {
