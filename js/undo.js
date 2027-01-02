@@ -43,7 +43,7 @@ body:has(.tp-save) .undo-btn { bottom: 6.5rem; }
 @media (max-width: 640px) { body:has(.tp-save) .undo-btn { bottom: 9.8rem; } .undo-btn { padding: .45rem .75rem; font-size: .82rem; } }
 @media print { .undo-btn { display: none; } }`;
 
-let route = null, off = false, timer = null, wired = false;
+let route = null, off = false, timer = null, wired = false, signedIn = false;
 const list = n => run(sb.rpc('undo_list', { p_limit: n }));
 
 function button(show) {
@@ -54,16 +54,18 @@ function button(show) {
   b.innerHTML = '<b aria-hidden="true">↶</b> تراجع'; b.addEventListener('click', openUndo); document.body.appendChild(b);
 }
 async function refresh() {
-  if (off || !session.profile) return button(false);
-  try { button((await list(1)).length > 0); }
+  if (off || !signedIn || !session.profile) return button(false);
+  try { const any = (await list(1)).length > 0; button(any && signedIn); }
   catch (e) { if (['PGRST202', '42883', '42501'].includes(e.raw?.code)) { off = true; button(false); } } // الملف لم يُنفَّذ بعد
 }
 const later = () => { clearTimeout(timer); timer = setTimeout(refresh, 700); };
 
 export function initUndo(rerender) {
-  route = rerender; button(false);
+  route = rerender; signedIn = true; button(false);
   if (!wired) {
     wired = true; window.addEventListener('dt-wrote', later);
+    // بعد الخروج من حساب الإدارة لا يبقى الزر فوق صفحة الطالبة أو صفحة الزوار (تحديث 124)
+    sb.auth.onAuthStateChange((_, s) => { if (!s) { signedIn = false; clearTimeout(timer); button(false); } });
     const st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
     const said = sessionStorage.getItem('dt_undone'); if (said) { sessionStorage.removeItem('dt_undone'); toast(said); }
   }
